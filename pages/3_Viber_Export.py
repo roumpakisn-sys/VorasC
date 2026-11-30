@@ -204,15 +204,15 @@ def _group_viber_assignments(assignments, day_assignments):
         start = str(assignment.get("startTime") or "")[:5]
         end = str(assignment.get("endTime") or "")[:5]
         arrival = str(assignment.get("arrivalTime") or "")[:5]
-        key = (str(assignment.get("date") or "")[:10], project_id,
-               start, end, arrival, bool(assignment.get("is_general", False)))
         free_notes, contacts = placement_roles.split_notes(str(assignment.get("notes") or ""))
         free_notes, details = placement_details.split_notes(free_notes)
         free_notes, _ = placement_hours.split_notes(free_notes)
         free_notes, visit = periodic_visits.split_notes(free_notes)
+        visit_key = (visit["task_id"], visit["visit_id"]) if visit else None
         if visit:
-            key += (visit['task_id'], visit['visit_id'])
-            free_notes = ' · '.join(part for part in (visit['name'], free_notes) if part)
+            free_notes = ' · '.join(part for part in (visit["name"], free_notes) if part)
+        key = (str(assignment.get("date") or "")[:10], project_id, start, end,
+               arrival, bool(assignment.get("is_general", False)), visit_key)
         prepared.append((key, assignment, free_notes, contacts, details))
         if any(details.values()):
             known_details.setdefault(key, set()).add(tuple(details.values()))
@@ -223,7 +223,7 @@ def _group_viber_assignments(assignments, day_assignments):
         profiles = known_details.get(base_key, set())
         if not any(details.values()) and len(profiles) == 1:
             details = dict(zip(placement_details.LABELS, next(iter(profiles))))
-        _, project_id, start, end, arrival, _ = base_key
+        _, project_id, start, end, arrival, _, _ = base_key
         key = base_key + tuple(details.values())
         group = groups.setdefault(key, {
             "project": _project_name(project_id), "start": start, "end": end,
