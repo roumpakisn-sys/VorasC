@@ -180,6 +180,17 @@ class ViberPageTests(unittest.TestCase):
         self.assertFalse(app.exception)
         return app
 
+    def test_message_header_uses_the_greek_weekday_for_the_selected_date(self):
+        app = self.app()
+        for day, weekday in ((date(2026, 11, 30), "ΔΕΥΤΕΡΑ"), (date(2026, 12, 1), "ΤΡΙΤΗ")):
+            with self.subTest(day=day):
+                app.date_input[0].set_value(day).run()
+                self.assertFalse(app.exception)
+                self.assertEqual(
+                    app.code[0].value.splitlines()[0],
+                    f"📅 *Πρόγραμμα Εργασιών | {weekday} | {day:%d/%m/%Y}* 📅",
+                )
+
     def test_message_has_one_project_and_replacement_with_leave_footer(self):
         app = self.app()
         message = app.code[0].value

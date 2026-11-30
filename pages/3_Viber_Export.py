@@ -317,7 +317,9 @@ day_leaves = [
 ]
 
 # 2. Χτίσιμο Αυτόματου Μηνύματος (Έτοιμο για Copy-Paste)
-viber_msg = f"📅 *Πρόγραμμα Εργασιών - {target_date.strftime('%d/%m/%Y')}* 📅\n\n"
+weekday_names = ("ΔΕΥΤΕΡΑ", "ΤΡΙΤΗ", "ΤΕΤΑΡΤΗ", "ΠΕΜΠΤΗ", "ΠΑΡΑΣΚΕΥΗ", "ΣΑΒΒΑΤΟ", "ΚΥΡΙΑΚΗ")
+weekday = weekday_names[target_date.weekday()]
+viber_msg = f"📅 *Πρόγραμμα Εργασιών | {weekday} | {target_date:%d/%m/%Y}* 📅\n\n"
 
 if not groups and not (day_leaves and include_leaves):
     viber_msg += "Δεν υπάρχουν προγραμματισμένες βάρδιες/άδειες (ή δεν έχει επιλεγεί κανένα έργο).\n"
