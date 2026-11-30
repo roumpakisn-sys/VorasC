@@ -1,6 +1,7 @@
 """Live desktop and mobile Gantt charts and their exports."""
 
 import hashlib
+from datetime import timedelta
 
 import streamlit as st
 from st_click_detector import click_detector
@@ -14,8 +15,9 @@ import gantt_html
 import gantt_live_sync
 import gantt_search
 import placement_confirmation
+import stadium_tracking
 import utils
-from gantt_helpers import get_local_today
+from gantt_helpers import assignment_color, get_local_today
 
 
 def _refresh():
@@ -23,6 +25,37 @@ def _refresh():
     database.sync_data_incremental(silent=True)
     if st.session_state.get("last_sync_time") != previous_sync:
         utils.rebuild_schedule_indexes()
+
+
+def _stadium_absences(start_of_week, assignments):
+    state = st.session_state
+    if utils.supabase is None or not any(
+        row.get("employeeId") and stadium_tracking.is_yellow_bar({
+            "ColorHex": assignment_color(row, state.proj_map.get(row.get("projectId"))),
+        })
+        for offset in range(7)
+        for row in assignments.get(start_of_week + timedelta(days=offset), ())
+    ):
+        return frozenset()
+
+    key = (start_of_week, state.get("local_gantt_version", 0))
+    cached = state.get("gantt_stadium_absences")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    try:
+        rows = stadium_tracking.period_rows(
+            utils.supabase, "stadium_attendance", ("work_date", "assignment_id", "employee_id", "project_id"),
+            "work_date", start_of_week, start_of_week + timedelta(days=7),
+        )
+    except Exception as exc:
+        if getattr(exc, "code", "") not in ("PGRST205", "42P01"):
+            st.warning("Δεν φορτώθηκαν οι απουσίες του γηπέδου για αυτή την εβδομάδα.")
+        return frozenset()
+
+    absent = frozenset(stadium_tracking.attendance_key(row) for row in rows if row.get("did_work") is False)
+    state.gantt_stadium_absences = (key, absent)
+    return absent
 
 
 def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
@@ -38,6 +71,7 @@ def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
         start_of_week, zoom_factor, presentation_mode, state.get("local_gantt_version", 0),
         assignments, state.leaves, state.employees, state.projects,
         state.emp_map, state.proj_map,
+        stadium_absences=_stadium_absences(start_of_week, assignments),
     )
     return assignments, groups, export_data
 

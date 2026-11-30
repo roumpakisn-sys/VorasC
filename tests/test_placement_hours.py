@@ -40,6 +40,33 @@ class ActualHoursTests(unittest.TestCase):
         log = format_assignment_changes([self.row], [first])
         self.assertIn('Πραγματικές ώρες: (κενό) → 6.5', log)
 
+    def test_stadium_actual_hours_share_a_bar_and_only_no_shows_are_hidden(self):
+        import stadium_tracking as tracking
+
+        day = date(2026, 11, 16)
+        first = dict(row(), id="a", employeeId="e", colorHex="#f1c232",
+                     notes=hours.combine_notes("", 5))
+        second = dict(first, id="b", employeeId="e2", notes=hours.combine_notes("", 0))
+        records = [first, second]
+        _, groups, _ = chart(records, project_name="ΑΡΗΣ ΓΗΠΕΔΟ")
+        [intact] = groups.values()
+        self.assertIsNone(intact["ActualHours"])
+        self.assertEqual(intact["EmployeeIds"], ["e", "e2"])
+        absent = tracking.assignment_attendance_key(dict(second, date=day))
+        _, groups, exported = chart(records, project_name="ΑΡΗΣ ΓΗΠΕΔΟ", stadium_absences={absent})
+        [visible] = groups.values()
+        self.assertEqual(visible["Key"], intact["Key"])
+        self.assertEqual(visible["EmployeeIds"], ["e"])
+        self.assertEqual(visible["ScheduledEmployeeIds"], ["e", "e2"])
+        self.assertEqual(visible["AssignmentIds"], ["a", "b"])
+        self.assertNotIn("Ελένη", exported[0]["Προσωπικό"])
+        self.assertEqual(tracking.stadium_bars(groups, day), [visible])
+        _, empty_groups, _ = chart([second], project_name="ΑΡΗΣ ΓΗΠΕΔΟ", stadium_absences={absent})
+        [empty] = empty_groups.values()
+        self.assertFalse(empty["HasAssignedEmployee"])
+        self.assertEqual(empty["Employees"], ["ΧΩΡΙΣ ΠΡΟΣΩΠΙΚΟ"])
+        self.assertEqual([hours.counted_hours(r) for r in records], [5, 0])
+
     def test_employee_and_excel_reports_count_actual_and_zero_hours(self):
         rows = [{**self.row, 'notes': hours.combine_notes('', 6.5)},
                 {**self.row, 'id': 'b', 'notes': hours.combine_notes('', 0)},
