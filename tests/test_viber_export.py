@@ -5,7 +5,9 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 import unittest
+from uuid import UUID
 
+import periodic_visits
 import placement_roles
 import placement_details
 import placement_confirmation
@@ -61,6 +63,23 @@ class ViberGroupingTests(unittest.TestCase):
         self.assertEqual(group["employees"], ["Άννα"])
         self.assertEqual(group["notes"], [])
         self.assertEqual(self.groups([pending]), [])
+
+    def test_periodic_visit_groups_workers_and_keeps_other_visits_separate(self):
+        def visit_notes(visit_id):
+            return periodic_visits.combine_notes("", {
+                "task_id": str(UUID(int=1)),
+                "visit_id": str(UUID(int=visit_id)),
+                "name": "Περιοδική εργασία",
+            })
+
+        groups = self.groups([
+            assignment("a", "e1", notes=visit_notes(2)),
+            assignment("b", "e2", notes=visit_notes(2)),
+            assignment("c", "e1", notes=visit_notes(3)),
+            assignment("d", "e2"),
+        ])
+        self.assertEqual([g["employees"] for g in groups], [["Άννα", "Ελένη"], ["Άννα"], ["Ελένη"]])
+        self.assertEqual([g["notes"] for g in groups], [["Περιοδική εργασία"], ["Περιοδική εργασία"], []])
 
     def test_actual_unstaffed_shift_remains_unstaffed(self):
         group, = self.groups([assignment(notes="[Άδεια: Μαρία]")])
