@@ -44,7 +44,7 @@ class ActualHoursTests(unittest.TestCase):
         import stadium_tracking as tracking
 
         day = date(2026, 11, 16)
-        first = dict(row(), id="a", employeeId="e", colorHex="#f1c232",
+        first = dict(self.row, colorHex="#f1c232",
                      notes=hours.combine_notes("", 5))
         second = dict(first, id="b", employeeId="e2", notes=hours.combine_notes("", 0))
         records = [first, second]
