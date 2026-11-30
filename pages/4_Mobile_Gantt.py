@@ -829,7 +829,9 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                     key="mobile_edit_details" + edit_suffix, defaults=target_project_details, stacked=True
                 )
 
-                valid_emp_ids = normalize_id_list([eid for eid in target_group["EmployeeIds"] if eid])
+                valid_emp_ids = normalize_id_list(
+                    target_group.get("ScheduledEmployeeIds", target_group["EmployeeIds"])
+                )
                 note_emp_ids = []
 
                 for note in target_group.get("Notes_List", []):
@@ -872,11 +874,9 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                     key=f"mobile_edit_periodic{edit_suffix}", project_id=edit_proj,
                     default=target_visit_link['task_id'] if target_visit_link else None,
                 )
+                target_actual_hours = target_group.get("ActualHours")
                 edit_actual_hours = placement_hours.inputs(
-                    key=f"mobile_edit_actual_hours{edit_suffix}",
-                    default=placement_hours.split_notes(
-                        target_group.get("Notes_Raw") or target_group.get("Notes", "")
-                    )[1],
+                    key=f"mobile_edit_actual_hours{edit_suffix}", default=target_actual_hours,
                 )
                 edit_support_roles = placement_roles.inputs(
                     key="mobile_edit_roles_" + hashlib.sha1(selected_key.encode()).hexdigest()[:12],
@@ -961,7 +961,7 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                         st.error("Η ώρα λήξης πρέπει να είναι μετά την ώρα έναρξης.")
                     else:
                         selected_emp_ids = normalize_id_list(edit_emps)
-                        original_emp_ids = normalize_id_list([eid for eid in target_group["EmployeeIds"] if eid])
+                        original_emp_ids = valid_emp_ids
                         final_edit_proj_id, pending_new_project = _make_or_get_project(edit_proj, edit_custom_proj_name, edit_color)
                         emps_to_process = selected_emp_ids if selected_emp_ids else [""]
 
@@ -990,6 +990,12 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                                 if a.get("id") in target_group["AssignmentIds"]
                             ]
 
+                            worker_hours = {}
+                            if target_group.get("IsStadium") and edit_actual_hours == target_actual_hours:
+                                worker_hours = {
+                                    a.get("employeeId"): placement_hours.split_notes(a.get("notes"))[1]
+                                    for a in old_assigns
+                                }
                             new_assigns = []
                             for va in valid_assignments:
                                 if va["msg"] == "Allowed Overlap":
@@ -1016,7 +1022,7 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                                         placement_hours.combine_notes(
                                             placement_details.combine_notes(
                                                 placement_roles.combine_notes(final_notes, edit_support_roles), edit_project_details
-                                            ), edit_actual_hours
+                                            ), worker_hours.get(va["eid"], edit_actual_hours)
                                         ), edit_visit_link
                                     ),
                                     "is_cancelled": bool(e_is_cancelled),

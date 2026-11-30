@@ -35,6 +35,14 @@ def is_yellow_bar(group):
     return color == config.BASIC_COLORS["Κίτρινο"].lstrip("#").casefold()
 
 
+def is_stadium_bar(group):
+    if not is_yellow_bar(group):
+        return False
+    title = _normalized_label(f"{group['Project']} {group.get('ProjectDisplay') or ''}")
+    return (bool(STADIUM_WORDS.intersection(re.findall(r"[^\W_]+", title)))
+            or _normalized_label(group["Project"]) == _normalized_label(PRE_MATCH_PROJECT))
+
+
 def stadium_bars(groups, selected_day, *, include_unstaffed=False):
     """Find active yellow bars whose title refers to the stadium or a match."""
     bars = []
@@ -43,11 +51,7 @@ def stadium_bars(groups, selected_day, *, include_unstaffed=False):
             continue
         if not include_unstaffed and not group["HasAssignedEmployee"]:
             continue
-        if not is_yellow_bar(group):
-            continue
-        title = _normalized_label(f"{group['Project']} {group.get('ProjectDisplay') or ''}")
-        if (STADIUM_WORDS.intersection(re.findall(r"[^\W_]+", title))
-                or _normalized_label(group["Project"]) == _normalized_label(PRE_MATCH_PROJECT)):
+        if is_stadium_bar(group):
             bars.append(group)
 
     return sorted(bars, key=lambda group: (

@@ -58,6 +58,8 @@ def generate_gantt_chart(
     projects,
     emp_map,
     proj_map,
+    *,
+    stadium_absences=(),
 ):
     """
     Δημιουργεί τα δεδομένα του Gantt.
@@ -69,6 +71,7 @@ def generate_gantt_chart(
     import placement_confirmation
     import placement_hours
     import periodic_visits
+    import stadium_tracking
     export_data = []
     wk_groups = {}
 
@@ -89,12 +92,17 @@ def generate_gantt_chart(
         if not day_assigns:
             continue
 
+        absent_ids = {
+            row["id"] for row in day_assigns
+            if stadium_absences and isinstance(row, dict) and row.get("employeeId")
+            and stadium_tracking.assignment_attendance_key(row) in stadium_absences
+        }
         emp_day_assigns = {}
         for da in day_assigns:
             if not isinstance(da, dict):
                 continue
             eid = da.get("employeeId")
-            if eid:
+            if eid and da.get("id") not in absent_ids:
                 emp_day_assigns.setdefault(eid, []).append(da)
 
         groups = {}
@@ -113,6 +121,12 @@ def generate_gantt_chart(
             _, project_details = placement_details.split_notes(notes)
             _, actual_hours = placement_hours.split_notes(notes)
             _, periodic_link = periodic_visits.split_notes(notes)
+            project_display = placement_details.project_label(project_name, project_details)
+            if periodic_link:
+                project_display += ' | ' + periodic_link['name']
+            is_stadium = stadium_tracking.is_stadium_bar({
+                "Project": project_name, "ProjectDisplay": project_display, "ColorHex": c_hex,
+            })
             _, customer_confirmation = placement_confirmation.split_notes(notes)
             is_canc = bool(a.get("is_cancelled", False))
             c_reason = a.get("cancel_reason", "") or ""
@@ -130,7 +144,7 @@ def generate_gantt_chart(
                 f"{is_canc}_{c_reason}_{arrival_time}_{is_general}"
                 f"{placement_roles.group_suffix(support_roles)}"
                 f"{placement_details.group_suffix(project_details)}"
-                f"{placement_hours.group_suffix(actual_hours)}"
+                f"{placement_hours.group_suffix(None if is_stadium else actual_hours)}"
                 f"{periodic_visits.group_suffix(notes)}"
                 f"{placement_confirmation.group_suffix(customer_confirmation)}"
             )
@@ -142,10 +156,9 @@ def generate_gantt_chart(
                     "ProjectId": project_id,
                     "Date": curr_date,
                     "Project": project_name,
-                    "ProjectDisplay": placement_details.project_label(project_name, project_details) + (
-                        ' | ' + periodic_link['name'] if periodic_link else ''
-                    ),
+                    "ProjectDisplay": project_display,
                     "ProjectDetails": project_details,
+                    "IsStadium": is_stadium,
                     "ActualHours": actual_hours,
                     "CustomerConfirmation": customer_confirmation,
                     "ArrivalTime": arrival_time,
@@ -155,6 +168,7 @@ def generate_gantt_chart(
                     "End": _to_time_dt(end_time),
                     "Employees": [],
                     "EmployeeIds": [],
+                    "ScheduledEmployeeIds": [],
                     "AssignmentIds": [],
                     "ColorHex": c_hex,
                     "ColorName": c_name,
@@ -170,12 +184,18 @@ def generate_gantt_chart(
                     "HasAssignedEmployee": False,
                 }
 
+            if groups[key]["ActualHours"] != actual_hours:
+                groups[key]["ActualHours"] = None
+
             if notes and notes not in groups[key]["Notes_List"]:
                 groups[key]["Notes_List"].append(notes)
 
             employee_id = a.get("employeeId")
-            groups[key]["EmployeeIds"].append(employee_id)
+            groups[key]["ScheduledEmployeeIds"].append(employee_id)
             groups[key]["AssignmentIds"].append(a.get("id"))
+            if a.get("id") in absent_ids:
+                continue
+            groups[key]["EmployeeIds"].append(employee_id)
 
             if not employee_id:
                 # Δεν προσθέτουμε εδώ το "ΧΩΡΙΣ ΠΡΟΣΩΠΙΚΟ".

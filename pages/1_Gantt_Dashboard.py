@@ -813,7 +813,9 @@ if not presentation_mode:
                         # Μόνο οι πραγματικά τοποθετημένοι υπάλληλοι μπαίνουν ως προεπιλογή.
                         # Όσοι αναφέρονται μέσα σε notes τύπου [Άδεια: ...] / [Εμπλοκή: ...]
                         # μπαίνουν μόνο ως διαθέσιμες επιλογές, όχι ως ήδη επιλεγμένοι.
-                        valid_emp_ids = normalize_id_list([eid for eid in target_group["EmployeeIds"] if eid])
+                        valid_emp_ids = normalize_id_list(
+                            target_group.get("ScheduledEmployeeIds", target_group["EmployeeIds"])
+                        )
                         note_emp_ids = []
 
                         for note in target_group.get("Notes_List", []):
@@ -845,9 +847,7 @@ if not presentation_mode:
                         target_free_notes, _ = placement_details.split_notes(target_free_notes)
                         target_free_notes, _ = placement_hours.split_notes(target_free_notes)
                         target_free_notes, _ = periodic_visits.split_notes(target_free_notes)
-                        target_actual_hours = placement_hours.split_notes(
-                            target_group.get("Notes_Raw") or target_group.get("Notes", "")
-                        )[1]
+                        target_actual_hours = target_group.get("ActualHours")
                         edit_actual_hours = placement_hours.inputs(
                             key=f"edit_actual_hours_{edit_key}",
                             default=(edit_prefill.get("actual_hours") if edit_prefill else target_actual_hours),
@@ -1032,6 +1032,12 @@ if not presentation_mode:
                                 st.error("Η αρχική μπάρα έχει αλλάξει. Κάνε ανανέωση πριν από αποθήκευση.")
                                 st.stop()
 
+                            worker_hours = {}
+                            if target_group.get("IsStadium") and edit_actual_hours == target_actual_hours:
+                                worker_hours = {
+                                    a.get("employeeId"): placement_hours.split_notes(a.get("notes"))[1]
+                                    for a in old_assigns
+                                }
                             target_recurring_id = target_group.get("RecurringId")
                             try:
                                 visit_links = periodic_visits.links_for_dates(
@@ -1067,7 +1073,7 @@ if not presentation_mode:
                                             placement_hours.combine_notes(
                                                 placement_details.combine_notes(
                                                     placement_roles.combine_notes(c_notes, edit_support_roles), edit_project_details
-                                                ), edit_actual_hours
+                                                ), worker_hours.get(eid, edit_actual_hours)
                                             ), visit_links[current_edit_date]
                                         ),
                                         "is_cancelled": e_is_cancelled,
