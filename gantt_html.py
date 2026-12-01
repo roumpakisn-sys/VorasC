@@ -222,7 +222,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     companies = placement_company.COMPANIES.keys() & {group.get("Company") for group in wk_groups.values()}
     if companies:
         html += "<style>" + "".join(
-            f".gantt-company-logo[data-company='{company}']"
+            f".gantt-company-logo[data-company='{company}']::before"
             f"{{background-image:url('{placement_company.logo_url(company)}');}}"
             for company in sorted(companies)
         ) + "</style>"
@@ -266,17 +266,27 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           overflow-wrap:anywhere;
       }
       .gantt-company-logo {
-          flex:0 1 48px; min-width:0; max-width:32%; height:15px;
-          margin-inline-start:2px; border-radius:3px; pointer-events:none;
-          background-color:#0f172a; background-position:center;
-          background-size:contain; background-repeat:no-repeat;
+          flex:0 0 min(30%, 74px); min-width:0; align-self:stretch;
+          display:grid; place-items:center; box-sizing:border-box;
+          padding:3px min(5px, 2%); border-inline-end:1px solid rgb(148 163 184 / 35%);
+          background-color:#0f172a; pointer-events:none;
+      }
+      .gantt-company-logo::before {
+          content:""; width:100%; min-width:0; height:23px;
+          background-position:center; background-size:contain; background-repeat:no-repeat;
       }
       .gantt-company-logo[data-company='truework'] {
-          flex-basis:22px; background-color:#020333; background-size:500% auto; background-position:9% center;
+          flex-basis:min(28%, 38px); background-color:#020333;
       }
-      .gantt-company-logo[data-company='next_step'] { background-color:#fff; }
+      .gantt-company-logo[data-company='truework']::before {
+          max-width:26px; height:auto; aspect-ratio:4 / 3;
+          background-size:500% auto; background-position:9% center;
+      }
+      .gantt-company-logo[data-company='next_step'] { background-color:#f8fafc; }
       .gantt-company-logo[data-company='manifest'] { background-color:#000; }
-      .mygantt-bar[data-gantt-stacked] .gantt-company-logo { height:12px; }
+      .gantt-company-logo + .gantt-bar-content { padding-inline:5px; text-align:left; }
+      .mygantt-bar[data-gantt-stacked] .gantt-company-logo { flex-basis:29%; padding-inline:1px; }
+      .mygantt-bar[data-gantt-stacked] .gantt-company-logo + .gantt-bar-content { padding-inline:2px; }
       .gantt-floating-actions {
           appearance:none; position:fixed; z-index:9999; display:grid; place-items:center;
           box-sizing:border-box; width:24px; height:24px; padding:0;
