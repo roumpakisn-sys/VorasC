@@ -42,6 +42,7 @@ import gantt_search
 import gantt_staff_transfer
 import placement_roles
 import placement_details
+import placement_company
 import placement_confirmation
 import placement_hours
 import placement_text
@@ -298,7 +299,8 @@ def _form_clipboard_payload(*, first_date, mode, duration, extra_dates,
                             project_id, custom_project, employee_ids, color_name,
                             notes, is_general, use_arrival, arrival_time,
                             start_time, end_time, is_cancelled=False, cancel_reason="",
-                            support_roles=None, project_details=None, actual_hours=None, periodic_task_id=None):
+                            support_roles=None, project_details=None, actual_hours=None, periodic_task_id=None,
+                            company=""):
     return {
         "first_date": first_date,
         "mode": mode,
@@ -308,6 +310,7 @@ def _form_clipboard_payload(*, first_date, mode, duration, extra_dates,
         "custom_project": custom_project,
         "employee_ids": list(employee_ids),
         "color": color_name,
+        "company": company,
         "notes": notes,
         "support_roles": placement_roles.normalize(support_roles),
         "project_details": placement_details.normalize(project_details),
@@ -477,6 +480,10 @@ if not presentation_mode:
                         key=f"qa_notes_{qa_rc}",
                     )
 
+                add_company = placement_company.for_blue(
+                    placement_company.inputs(key=f"qa_company_{qa_rc}", default=qa_prefill.get("company", "")),
+                    config.BASIC_COLORS[color_choice],
+                )
                 is_general = st.checkbox(
                     "Γενικός", value=bool(qa_prefill.get("is_general", False)),
                     key=f"qa_general_{qa_rc}",
@@ -527,7 +534,7 @@ if not presentation_mode:
                         support_roles=add_support_roles,
                         project_details=add_project_details,
                         actual_hours=add_actual_hours,
-                        periodic_task_id=add_periodic_task,
+                        periodic_task_id=add_periodic_task, company=add_company,
                         use_arrival=use_arr, arrival_time=t_arrival,
                         start_time=t_start, end_time=t_end,
                     ))
@@ -622,6 +629,7 @@ if not presentation_mode:
                                     "is_general": bool(is_general),
                                 }
                                 new_assign["notes"] = placement_confirmation.combine_notes(new_assign["notes"], add_confirmation)
+                                new_assign["notes"] = placement_company.combine_notes(new_assign["notes"], add_company)
                                 new_assigns.append(new_assign)
 
                         periodic_visits.confirm_spacing([], new_assigns, add_spacing_key, override=add_spacing_override)
@@ -874,6 +882,13 @@ if not presentation_mode:
                                 key=f"edit_notes_{edit_key}",
                             )
 
+                        target_company = target_group.get("Company", "")
+                        edit_company = placement_company.for_blue(
+                            placement_company.inputs(
+                                key=f"edit_company_{edit_key}", default=edit_prefill.get("company", target_company),
+                            ),
+                            config.BASIC_COLORS[edit_color],
+                        )
                         e_arr, e_start, e_end = st.columns(3)
                         existing_arr = target_group.get("ArrivalTime", "")
                         with e_arr:
@@ -948,7 +963,7 @@ if not presentation_mode:
                                 support_roles=edit_support_roles,
                                 project_details=edit_project_details,
                                 actual_hours=edit_actual_hours,
-                                periodic_task_id=edit_periodic_task,
+                                periodic_task_id=edit_periodic_task, company=edit_company,
                                 use_arrival=use_arr_edit, arrival_time=new_t_arrival,
                                 start_time=new_t_start, end_time=new_t_end,
                                 is_cancelled=e_is_cancelled, cancel_reason=e_cancel_reason,
@@ -1008,6 +1023,7 @@ if not presentation_mode:
                                 and str_start == str(target_group["StartTime"])[:5]
                                 and str_end == str(target_group["EndTime"])[:5]
                                 and edit_color == target_group["ColorName"]
+                                and edit_company == target_company
                                 and edit_notes == target_clean_note
                                 and placement_roles.normalize(edit_support_roles) == placement_roles.normalize(target_support_roles)
                                 and placement_details.normalize(edit_project_details) == placement_details.normalize(target_project_details)
@@ -1087,6 +1103,9 @@ if not presentation_mode:
                                     }
                                     new_assignment["notes"] = placement_confirmation.combine_notes(
                                         new_assignment["notes"], edit_confirmation,
+                                    )
+                                    new_assignment["notes"] = placement_company.combine_notes(
+                                        new_assignment["notes"], edit_company,
                                     )
                                     new_assigns.append(new_assignment)
                                 if has_blocking_error:

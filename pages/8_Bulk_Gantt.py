@@ -80,6 +80,7 @@ def shift_times(record, delta):
 
 def bar_groups(assignments, projects, start_day, end_day, selected_projects, hide_cancelled):
     import periodic_visits
+    import placement_company
     import placement_confirmation
     import placement_hours
     project_lookup = {str(p.get("id")): p for p in projects}
@@ -103,6 +104,7 @@ def bar_groups(assignments, projects, start_day, end_day, selected_projects, hid
             bool(a.get("is_general", False)),
             placement_roles.group_suffix(placement_roles.split_notes(a.get("notes"))[1]),
             placement_details.group_suffix(placement_details.split_notes(a.get("notes"))[1]),
+            placement_company.for_blue(placement_company.split_notes(a.get("notes"))[1], color),
             placement_hours.group_suffix(placement_hours.split_notes(a.get("notes"))[1]),
             periodic_visits.group_suffix(a.get("notes")),
             placement_confirmation.split_notes(a.get("notes"))[1],
@@ -139,6 +141,8 @@ def build_delta(record, operation, options):
         note = options["notes"].strip()
         return {"notes": f"{previous} | {note}" if previous else note}
     if operation == "Αντικατάσταση παρατήρησης":
+        import placement_company
+
         # Preserve special contextual notes produced by leave/conflict handling.
         tags = re.findall(r"\[(?:Άδεια|Εμπλοκή):\s*[^\]]+\]", str(record.get("notes") or ""))
         text = options["notes"].strip()
@@ -153,7 +157,9 @@ def build_delta(record, operation, options):
             placement_details.combine_notes(placement_roles.combine_notes(text, roles), details), hours
         )
         _, pending = placement_confirmation.split_notes(record.get("notes"))
-        return {"notes": placement_confirmation.combine_notes(periodic_visits.combine_notes(notes, link), pending)}
+        notes = placement_confirmation.combine_notes(periodic_visits.combine_notes(notes, link), pending)
+        company = placement_company.split_notes(record.get("notes"))[1]
+        return {"notes": placement_company.combine_notes(notes, company)}
     raise ValueError("Άγνωστη ενέργεια")
 
 

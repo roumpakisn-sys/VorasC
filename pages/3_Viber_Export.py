@@ -193,6 +193,7 @@ def _group_viber_assignments(assignments, day_assignments):
     ordinary notes and separate contacts, hiding leave annotations under projects.
     This changes the export only, never the underlying assignment/leave records.
     """
+    import placement_company
     import placement_confirmation
     import placement_hours
     import periodic_visits
@@ -206,6 +207,7 @@ def _group_viber_assignments(assignments, day_assignments):
         arrival = str(assignment.get("arrivalTime") or "")[:5]
         free_notes, contacts = placement_roles.split_notes(str(assignment.get("notes") or ""))
         free_notes, details = placement_details.split_notes(free_notes)
+        free_notes, _ = placement_company.split_notes(free_notes)
         free_notes, _ = placement_hours.split_notes(free_notes)
         free_notes, visit = periodic_visits.split_notes(free_notes)
         visit_key = (visit["task_id"], visit["visit_id"]) if visit else None

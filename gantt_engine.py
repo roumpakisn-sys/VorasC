@@ -68,6 +68,7 @@ def generate_gantt_chart(
     Το πρώτο επιστρεφόμενο αντικείμενο κρατιέται για συμβατότητα με την παλιά Plotly έκδοση.
     """
     from gantt_helpers import assignment_color
+    import placement_company
     import placement_confirmation
     import placement_hours
     import periodic_visits
@@ -119,6 +120,8 @@ def generate_gantt_chart(
             notes = a.get("notes", "") or ""
             _, support_roles = placement_roles.split_notes(notes)
             _, project_details = placement_details.split_notes(notes)
+            _, company = placement_company.split_notes(notes)
+            company = placement_company.for_blue(company, c_hex)
             _, actual_hours = placement_hours.split_notes(notes)
             _, periodic_link = periodic_visits.split_notes(notes)
             project_display = placement_details.project_label(project_name, project_details)
@@ -144,6 +147,7 @@ def generate_gantt_chart(
                 f"{is_canc}_{c_reason}_{arrival_time}_{is_general}"
                 f"{placement_roles.group_suffix(support_roles)}"
                 f"{placement_details.group_suffix(project_details)}"
+                f"{'_company_' + company if company else ''}"
                 f"{placement_hours.group_suffix(None if is_stadium else actual_hours)}"
                 f"{periodic_visits.group_suffix(notes)}"
                 f"{placement_confirmation.group_suffix(customer_confirmation)}"
@@ -158,6 +162,7 @@ def generate_gantt_chart(
                     "Project": project_name,
                     "ProjectDisplay": project_display,
                     "ProjectDetails": project_details,
+                    "Company": company,
                     "IsStadium": is_stadium,
                     "ActualHours": actual_hours,
                     "CustomerConfirmation": customer_confirmation,
@@ -242,6 +247,7 @@ def generate_gantt_chart(
             for note in g["Notes_List"]:
                 note, _ = placement_roles.split_notes(note)
                 note, _ = placement_details.split_notes(note)
+                note, _ = placement_company.split_notes(note)
                 note, _ = placement_hours.split_notes(note)
                 note, _ = periodic_visits.split_notes(note)
                 note, _ = placement_confirmation.split_notes(note)

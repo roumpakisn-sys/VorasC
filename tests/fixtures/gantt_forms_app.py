@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import placement_roles
 import placement_details
+import placement_company
 import placement_confirmation
 import placement_hours
 import placement_text
@@ -52,7 +53,7 @@ for key, value in {
 }.items():
     st.session_state.setdefault(key, value)
 active_employee_ids = ["e1", "e2", "e3"]
-config = SimpleNamespace(BASIC_COLORS={"Πράσινο": "#15803d", "Μπλε": "#2563eb"})
+config = SimpleNamespace(BASIC_COLORS={"Πράσινο": "#15803d", "Μπλε": "#4a86e8"})
 wk_groups = {key: {
     "Date": date(2026, 11, 16 + i), "Project": "Δοκιμαστικό έργο", "ProjectId": "p1",
     "StartTime": "09:00" if i == 0 else "14:00", "EndTime": "12:00" if i == 0 else "16:00",

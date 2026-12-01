@@ -20,6 +20,7 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False):
     import gantt_email
+    import placement_company
     import placement_confirmation
 
     timeline_width_px = int(2400 * zoom_factor)
@@ -218,6 +219,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         </style>
         """
 
+    companies = placement_company.COMPANIES.keys() & {group.get("Company") for group in wk_groups.values()}
+    if companies:
+        html += "<style>" + "".join(
+            f".gantt-company-logo[data-company='{company}']"
+            f"{{background-image:url('{placement_company.logo_url(company)}');}}"
+            for company in sorted(companies)
+        ) + "</style>"
+
     html += """
     <style>
       :root[data-staff-theme="dark"] {
@@ -256,6 +265,18 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           pointer-events:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
           overflow-wrap:anywhere;
       }
+      .gantt-company-logo {
+          flex:0 1 48px; min-width:0; max-width:32%; height:15px;
+          margin-inline-start:2px; border-radius:3px; pointer-events:none;
+          background-color:#0f172a; background-position:center;
+          background-size:contain; background-repeat:no-repeat;
+      }
+      .gantt-company-logo[data-company='truework'] {
+          flex-basis:22px; background-color:#020333; background-size:500% auto; background-position:9% center;
+      }
+      .gantt-company-logo[data-company='next_step'] { background-color:#fff; }
+      .gantt-company-logo[data-company='manifest'] { background-color:#000; }
+      .mygantt-bar[data-gantt-stacked] .gantt-company-logo { height:12px; }
       .gantt-floating-actions {
           appearance:none; position:fixed; z-index:9999; display:grid; place-items:center;
           box-sizing:border-box; width:24px; height:24px; padding:0;
@@ -647,6 +668,15 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     base_text += f"<br><span style='color:#dc2626;'>[{html_utils.escape(cancel_reason_upper)}]</span>"
 
             bg_color = g["ColorHex"]
+            company = g.get("Company", "")
+            company_name = placement_company.COMPANIES.get(company)
+            company_logo = ""
+            if company_name:
+                base_text_plain += f" · {company_name}"
+                company_logo = (
+                    f"<span class='gantt-company-logo' data-company='{company}' role='img' "
+                    f"aria-label='{html_utils.escape(company_name, quote=True)}'></span>"
+                )
             tooltip = html_utils.escape(base_text_plain, quote=True)
             project_copy_attr = html_utils.escape(str(g["Project"]), quote=True)
             full_bar_copy_attr = html_utils.escape(base_text_plain, quote=True)
@@ -739,7 +769,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
                 f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
                 f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' title='{tooltip}'>"
-                f"<div class='gantt-bar-content'>{base_text}</div>"
+                f"{company_logo}<div class='gantt-bar-content'>{base_text}</div>"
                 f"{actions}</a>"
             )
 
