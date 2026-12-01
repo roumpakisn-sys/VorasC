@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, timedelta
 from hashlib import sha256
 
@@ -341,27 +342,23 @@ def sync_match_shift_hours(scheduled, bars):
         return set()
 
     occupied = {str(row["id"]) for row in state.assignments}
+    fixtures_per_day = Counter(row["match_date"] for row in published)
     updated_days = set()
     for (match_day, title), (start, end) in windows.items():
         try:
             bar = tracking.find_match_bar(
                 match_day, title, (start, end), bars.get(match_day, ()), occupied, deleted_match_shift_ids,
+                single_fixture=fixtures_per_day[match_day.isoformat()] == 1,
             )
-            if bar is None or (bar["StartTime"], bar["EndTime"]) == (start, end):
-                continue
-            ids = bar["AssignmentIds"]
-            recorded = client.table("stadium_attendance").select("assignment_id").eq(
-                "work_date", match_day.isoformat(),
-            ).eq("project_id", bar["ProjectId"]).in_("assignment_id", ids).limit(1).execute().data
         except Exception:
             st.warning(f"Δεν επιβεβαιώθηκε το ωράριο της βάρδιας στις {match_day:%d/%m/%Y}.")
             continue
-        if recorded:
-            st.warning(f"Η βάρδια στις {match_day:%d/%m/%Y} έχει καταχωρισμένες παρουσίες. Ελέγξτε το νέο ωράριο {start}–{end}.")
+        if bar is None:
             continue
 
-        before = [row for row in scheduled[match_day] if row["id"] in ids]
-        after = [dict(row, startTime=start, endTime=end) for row in before]
+        before, after = tracking.reschedule_match_bar(bar, scheduled[match_day], (start, end))
+        if not after:
+            continue
         if utils.save_assignment_batch(before, after) is None:
             st.warning(f"Εκκρεμεί το νέο ωράριο για {bar['Project']} στις {match_day:%d/%m/%Y} · {start}–{end}.")
             continue
