@@ -1,6 +1,7 @@
 """Attendance, cleaning tasks and match-day summaries for the stadium."""
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from itertools import count
 from uuid import NAMESPACE_URL, uuid5
 import re
 import unicodedata
@@ -66,11 +67,7 @@ def match_shift_ids(match_day, generation):
             for kind in ("match", "pre-match")]
 
 
-def build_match_shifts(match_day, kickoff, opponent, projects):
-    """Build two unstaffed yellow placements and any missing catalog entries."""
-    opponent = " ".join((opponent or "").split())
-    if not opponent:
-        raise ValueError("Συμπλήρωσε την αντίπαλη ομάδα.")
+def match_shift_hours(match_day, kickoff):
     try:
         start_time = datetime.strptime(kickoff or "", "%H:%M").time()
     except ValueError as exc:
@@ -82,8 +79,20 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
     if start.date() != match_day:
         raise ValueError("Η βάρδια του αγώνα θα ξεκινούσε την προηγούμενη ημερομηνία.")
 
+    return start.strftime("%H:%M"), end.strftime("%H:%M")
+
+
+def _match_project_name(opponent):
+    return f"ΑΡΗΣ – {' '.join((opponent or '').split())}"
+
+
+def build_match_shifts(match_day, kickoff, opponent, projects):
+    """Build two unstaffed yellow placements and any missing catalog entries."""
+    if not (opponent or "").strip():
+        raise ValueError("Συμπλήρωσε την αντίπαλη ομάδα.")
+
     specs = (
-        (f"ΑΡΗΣ – {opponent}", start.strftime("%H:%M"), end.strftime("%H:%M")),
+        (_match_project_name(opponent), *match_shift_hours(match_day, kickoff)),
         (PRE_MATCH_PROJECT, "08:00", "13:00"),
     )
     color = config.BASIC_COLORS["Κίτρινο"]
@@ -107,6 +116,48 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
             "is_cancelled": False, "cancel_reason": "", "recurring_id": None, "is_general": False,
         })
     return shifts, new_projects
+
+
+
+def published_shift_hours(matches):
+    """Keep only kickoffs with a single published time for this opponent and day."""
+    hours = defaultdict(set)
+    for match in matches:
+        if not match.get("opponent") or not match.get("kickoff"):
+            continue
+        match_day = date.fromisoformat(match["match_date"])
+        title = _normalized_label(_match_project_name(match["opponent"]))
+        try:
+            hours[match_day, title].add(match_shift_hours(match_day, match["kickoff"]))
+        except ValueError:
+            continue
+    return {key: next(iter(windows)) for key, windows in hours.items() if len(windows) == 1}
+
+
+def find_match_bar(match_day, title, hours, bars, occupied, deleted_ids):
+    """Find the generated bar even when moving a worker removed its original row."""
+    candidates = [bar for bar in bars if _normalized_label(bar["Project"]) == title]
+    if not any((bar["StartTime"], bar["EndTime"]) != hours for bar in candidates):
+        return None
+
+    match_bars = {str(row_id): bar for bar in candidates for row_id in bar["AssignmentIds"]}
+    pre_match_ids = {
+        str(row_id) for bar in bars if _normalized_label(bar["Project"]) == _normalized_label(PRE_MATCH_PROJECT)
+        for row_id in bar["AssignmentIds"]
+    }
+    for generation in count():
+        match_id, before_id = match_shift_ids(match_day, generation)
+        if match_id in match_bars:
+            return match_bars[match_id]
+        if match_id in occupied:
+            continue
+        if before_id in occupied and (len(candidates) != 1 or before_id not in pre_match_ids):
+            continue
+        deleted = deleted_ids([match_id, before_id])
+        if match_id in deleted and before_id in pre_match_ids and len(candidates) == 1:
+            return candidates[0]
+        if not deleted and before_id not in occupied:
+            return None
 
 
 def worked_minutes(arrival, departure, break_minutes):
