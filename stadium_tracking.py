@@ -26,6 +26,11 @@ _KICKOFF_TEXT = re.compile(
     re.IGNORECASE,
 )
 _ARIS_MATCH_TITLE = re.compile(r"\bΑΡΗΣ\s*[-–—/]\s*([^\W\d_]+)")
+_ARIS_TIMED_FIXTURE = re.compile(
+    r"(?P<label>\b[αά]ρης\s+.+?\s+στις\s+)" + _CLOCK_TEXT
+    + r"(?=\s*\((?:κ[υύ]πελλο|πρωτ[αά]θλημα)\)\s*$)",
+    re.IGNORECASE,
+)
 CATEGORIES = (
     "Δάπεδα", "WC", "Υαλοπίνακες", "Γραφεία / επιφάνειες", "Κερκίδες",
     "Κουζίνα", "Απορρίμματα", "Απολύμανση", "Αναλώσιμα", "Εξωτερικοί χώροι",
@@ -221,6 +226,8 @@ def match_bar_text(project, notes, start, end):
         return match["label"] + format_time(match)
 
     title, replacements = _KICKOFF_TEXT.subn(format_label, project)
+    if not replacements:
+        title, replacements = _ARIS_TIMED_FIXTURE.subn(format_label, title)
     matchup = _ARIS_MATCH_TITLE.search(label)
     if not replacements and matchup and matchup[1] not in STADIUM_WORDS and len(_CLOCK.findall(title)) == 1:
         title = _CLOCK.sub(format_time, title)
