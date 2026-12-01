@@ -3,13 +3,14 @@ import streamlit.components.v1 as components
 from datetime import date, timedelta, datetime
 import json
 from base64 import b64encode
+from html import escape
 from pathlib import Path
 
 
 _ARIS_BADGE = b64encode((Path(__file__).parent / "assets" / "aris_badge.png").read_bytes()).decode("ascii")
 _TRUEWORK_LOGO = b64encode((Path(__file__).parent / "assets" / "truework_logo.webp").read_bytes()).decode("ascii")
 
-def render_page_title_with_background(title, asset, *, key, position):
+def render_page_title_with_background(title, asset, *, key, position, badge=None):
     path = Path(__file__).parent / "assets" / asset
     photo = b64encode(path.read_bytes()).decode("ascii")
     main = f'[data-testid="stMain"]:has(.st-key-{key})'
@@ -43,7 +44,86 @@ def render_page_title_with_background(title, asset, *, key, position):
         </style>
     """)
     with st.container(key=key):
-        st.title(title)
+        if badge is None:
+            st.title(title)
+        else:
+            st.html(f"""
+                <div class="page-heading-with-badge">
+                    <img src="{escape(badge, quote=True)}" alt="" width="54" height="54">
+                    <h1>{escape(title)}</h1>
+                </div>
+            """)
+
+
+def render_aris_stadium_header():
+    render_page_title_with_background(
+        "ΑΡΗΣ ΓΗΠΕΔΟ", "aris-stadium-background.webp",
+        key="aris_stadium_title", position="center 60%",
+        badge=f"data:image/png;base64,{_ARIS_BADGE}",
+    )
+    main = '.stMain[data-testid="stMain"]:has(.st-key-aris_stadium_title)'
+    st.html(f"""
+        <style>
+        {main} {{
+            --page-background-tint: 255 249 225;
+            --aris-soft: rgb(255 249 222 / 90%);
+            --aris-line: #e4cb74;
+            --aris-ink: #513900;
+            --aris-gold: #facc15;
+        }}
+        :root[data-staff-theme="dark"] {main} {{
+            --page-background-tint: 34 29 16;
+            --aris-soft: rgb(54 45 21 / 91%);
+            --aris-line: #786026;
+            --aris-ink: #fde68a;
+        }}
+        {main} .page-heading-with-badge {{
+            display:flex; align-items:center; gap:clamp(.65rem, 2vw, 1.15rem);
+            padding:clamp(.85rem, 2vw, 1.35rem);
+            border:1px solid #6f5622; border-inline-start:5px solid var(--aris-gold);
+            border-radius:14px;
+            background:linear-gradient(112deg, #1a1711 16%, #392d16 100%);
+            box-shadow:0 6px 18px rgb(34 27 9 / 16%);
+        }}
+        {main} .page-heading-with-badge img {{
+            flex:none; width:clamp(2.4rem, 6vw, 3.4rem); height:auto;
+            object-fit:contain; filter:drop-shadow(0 1px 3px rgb(0 0 0 / 55%));
+        }}
+        {main} .page-heading-with-badge h1 {{
+            margin:0; padding:0; min-width:0; color:#ffe37a;
+            font-size:clamp(1.3rem, 3.5vw, 2.2rem); line-height:1.15;
+        }}
+        {main} [data-testid="stTab"] {{
+            border-radius:8px 8px 0 0;
+            padding-inline:.65rem;
+        }}
+        {main} [data-testid="stTab"]:hover {{
+            background:var(--aris-soft);
+            color:var(--aris-ink);
+        }}
+        {main} [data-testid="stTab"][aria-selected="true"],
+        {main} [data-testid="stBaseButton-primary"] {{
+            background:#facc15; border-color:#af810a; color:#241b06;
+        }}
+        {main} [data-testid="stBaseButton-primary"]:hover {{
+            background:#fde047; border-color:#997009; color:#241b06;
+        }}
+        {main} :is([data-testid="stTab"], [data-testid="stBaseButton-primary"]):focus-visible {{
+            outline:2px solid var(--aris-ink); outline-offset:-3px;
+        }}
+        {main} [data-baseweb="tab-highlight"] {{
+            background-color:var(--aris-gold);
+        }}
+        {main} [data-testid="stMetric"] {{
+            padding:.7rem .85rem;
+            border:1px solid var(--aris-line); border-radius:11px;
+            background:var(--aris-soft);
+        }}
+        {main} [data-testid="stMetricValue"] {{
+            color:var(--aris-ink);
+        }}
+        </style>
+    """)
 
 
 def setup_shared_ui(show_menu=False, menu_options=None):
