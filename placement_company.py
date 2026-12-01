@@ -13,6 +13,7 @@ COMPANIES = {
     "globe_williams": "Globe Williams",
     "manifest": "Manifest",
 }
+FROM_PERIODIC_TASK = "from_periodic_task"
 _TAG = re.compile(r"\[Εταιρεία υαλοπινάκων:\s*(" + "|".join(COMPANIES) + r")\]")
 
 
@@ -21,6 +22,15 @@ def for_blue(company, color):
     if company in COMPANIES and str(color or "").strip().lstrip("#").casefold() == blue:
         return company
     return ""
+
+
+def for_placement(company, color, task_id, patterns):
+    if company == FROM_PERIODIC_TASK:
+        from periodic_visits import get_targets
+
+        task = next((task for task in get_targets(patterns) if task["id"] == task_id), {})
+        company = task.get("placement_defaults", {}).get("company")
+    return for_blue(company, color)
 
 
 def split_notes(notes):
@@ -36,14 +46,17 @@ def combine_notes(notes, company):
     return clean
 
 
-def inputs(*, key, default=""):
+def inputs(*, key, default="", allow_periodic_default=False):
     import streamlit as st
 
-    options = ["", *COMPANIES]
+    labels = {"": "Χωρίς εταιρεία", **COMPANIES}
+    if allow_periodic_default:
+        labels[FROM_PERIODIC_TASK] = "Από την περιοδική εργασία"
+    options = list(labels)
     return st.selectbox(
         "Εταιρεία υαλοπινάκων", options,
-        index=options.index(default) if default in COMPANIES else 0,
-        format_func=lambda company: COMPANIES.get(company, "Χωρίς εταιρεία"),
+        index=options.index(default) if default in labels else 0,
+        format_func=labels.__getitem__,
         key=key, help="Η επιλογή αποθηκεύεται στις μπλε μπάρες.",
     )
 

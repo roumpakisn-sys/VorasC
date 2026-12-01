@@ -650,8 +650,12 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
             key=f"mqa_color_{qa_rc}",
         )
 
-        add_company = placement_company.for_blue(
-            placement_company.inputs(key=f"mqa_company_{qa_rc}"), config.BASIC_COLORS[color_choice],
+        add_company = placement_company.for_placement(
+            placement_company.inputs(
+                key=f"mqa_company_{qa_rc}", allow_periodic_default=True,
+                default=placement_company.FROM_PERIODIC_TASK,
+            ),
+            config.BASIC_COLORS[color_choice], add_periodic_task, st.session_state.get("recurring_patterns", []),
         )
         add_notes = st.text_input(
             "Παρατηρήσεις",
@@ -869,10 +873,6 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                     index=default_color_idx,
                 )
 
-                edit_company = placement_company.for_blue(
-                    placement_company.inputs(key=f"mobile_edit_company{edit_suffix}", default=target_group.get("Company", "")),
-                    config.BASIC_COLORS[edit_color],
-                )
                 target_free_notes, target_support_roles = placement_roles.split_notes(target_group.get("Notes", ""))
                 target_support_roles = target_group.get("SupportRoles", target_support_roles)
                 target_free_notes, _ = placement_details.split_notes(target_free_notes)
@@ -882,6 +882,13 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                 edit_periodic_task = periodic_visits.inputs(
                     key=f"mobile_edit_periodic{edit_suffix}", project_id=edit_proj,
                     default=target_visit_link['task_id'] if target_visit_link else None,
+                )
+                edit_company = placement_company.for_placement(
+                    placement_company.inputs(
+                        key=f"mobile_edit_company{edit_suffix}", allow_periodic_default=True,
+                        default=target_group.get("Company", ""),
+                    ),
+                    config.BASIC_COLORS[edit_color], edit_periodic_task, st.session_state.get("recurring_patterns", []),
                 )
                 target_actual_hours = target_group.get("ActualHours")
                 edit_actual_hours = placement_hours.inputs(

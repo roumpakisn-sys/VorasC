@@ -56,7 +56,7 @@ shifts = report.month_shifts(
     assignments, employees, state.leaves, attendance, projects=state.proj_map,
 )
 if not shifts:
-    st.info("Δεν υπάρχουν κίτρινες βάρδιες ή παρουσίες γηπέδου για τον επιλεγμένο μήνα.")
+    st.info("Δεν υπάρχουν βάρδιες TRUEWORK ή παρουσίες γηπέδου για τον επιλεγμένο μήνα.")
     st.stop()
 
 by_project = defaultdict(list)
@@ -98,6 +98,7 @@ with proforma:
     last = end - timedelta(days=1)
     st.subheader("Προτιμολόγιο εργασιών")
     st.caption(f"Περίοδος {first:%d/%m/%Y} – {last:%d/%m/%Y} · Ανθρωποώρες")
+    st.caption("Περιλαμβάνονται οι κίτρινες μπάρες και οι μπλε μπάρες υαλοπινάκων με εταιρεία TRUEWORK.")
     grouped = report.proforma_groups(shifts)
     if grouped:
         lines = []

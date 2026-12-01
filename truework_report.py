@@ -1,10 +1,11 @@
-"""Monthly coverage and work totals for the yellow assignments shown in the Gantt."""
+"""Monthly coverage and work totals for TRUEWORK assignments."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 
 import config
 import periodic_visits
+import placement_company
 import placement_confirmation
 import placement_details
 import placement_hours
@@ -47,6 +48,7 @@ class Shift:
     has_schedule: bool = True
     unrecorded_slots: int = 0
     attendance: list[dict] = field(default_factory=list)
+    glasswork: bool = False
 
     @property
     def schedule(self):
@@ -57,12 +59,14 @@ class Shift:
         if not self.has_schedule:
             return UNLINKED_ATTENDANCE
         if self.visit_name is not None:
-            return f"Περιοδική επίσκεψη · {self.visit_name}" if self.visit_name else "Περιοδική επίσκεψη"
-        if self.regular:
-            return "Τακτικό"
-        if self.is_general:
-            return "Γενικός καθαρισμός"
-        return "Μεμονωμένο"
+            kind = f"Περιοδική επίσκεψη · {self.visit_name}" if self.visit_name else "Περιοδική επίσκεψη"
+        elif self.regular:
+            kind = "Τακτικό"
+        elif self.is_general:
+            kind = "Γενικός καθαρισμός"
+        else:
+            kind = "Μεμονωμένο"
+        return f"Υαλοπίνακες · {kind}" if self.glasswork else kind
 
     @property
     def status(self):
@@ -83,11 +87,16 @@ class Shift:
 
 def month_assignments(assignments_by_date, projects, first, end):
     yellow = config.BASIC_COLORS["Κίτρινο"].lstrip("#").casefold()
-    return [
-        row for day, rows in assignments_by_date.items() if first <= day < end
-        for row in rows
-        if assignment_color(row, projects.get(row.get("projectId"))).strip().lstrip("#").casefold() == yellow
-    ]
+    selected = []
+    for day, rows in assignments_by_date.items():
+        if not first <= day < end:
+            continue
+        for row in rows:
+            color = assignment_color(row, projects.get(row.get("projectId")))
+            company = placement_company.for_blue(placement_company.split_notes(row.get("notes"))[1], color)
+            if color.strip().lstrip("#").casefold() == yellow or company == "truework":
+                selected.append(row)
+    return selected
 
 
 def _slot_key(assignment_id, project_id, day):
@@ -137,28 +146,33 @@ def month_shifts(assignments, employees, leaves, attendance=(), *, projects=None
         cancel_reason = (row.get("cancel_reason") or "") if cancelled else ""
         address = details["address"]
         is_general = bool(row.get("is_general"))
+        project = projects.get(row.get("projectId")) or {}
+        color = assignment_color(row, project)
+        company = placement_company.for_blue(placement_company.split_notes(notes)[1], color)
+        glasswork = company == "truework"
+        slot = _slot_key(row.get("id"), project_id, day)
         key = (project_id, day, start, end, arrival, address, is_general,
-               visit["visit_id"] if visit else None, cancelled, pending, cancel_reason)
+               visit["visit_id"] if visit else None, cancelled, pending, cancel_reason, glasswork)
         if key not in shifts:
-            project = projects.get(row.get("projectId")) or {}
             project_name = project.get("name") or ""
             display = placement_details.project_label(project_name, details)
             if visit:
                 display += " | " + visit["name"]
-            stadium = project_id in stadium_project_ids or stadium_tracking.is_stadium_bar({
-                "Project": project_name, "ProjectDisplay": display, "ColorHex": assignment_color(row, project),
-            })
+            stadium = not glasswork and (project_id in stadium_project_ids or stadium_tracking.is_stadium_bar({
+                "Project": project_name, "ProjectDisplay": display, "ColorHex": color,
+            }))
             shifts[key] = Shift(
                 project_id, day, start, end, arrival, address, cancelled, pending, cancel_reason,
-                is_general=is_general, visit_name=visit["name"] if visit else None, stadium=stadium,
+                is_general=is_general, visit_name=visit["name"] if visit else None,
+                stadium=stadium, glasswork=glasswork,
             )
         shift = shifts[key]
         shift.regular |= bool(row.get("recurring_id"))
         scheduled = minutes_worked(row)
         shift.scheduled_minutes += scheduled
         employee_id = str(row.get("employeeId") or "").strip()
-        if shift.stadium:
-            records = attendance_by_slot.pop(_slot_key(row.get("id"), project_id, day), {})
+        records = attendance_by_slot.pop(slot, {})
+        if shift.stadium or records:
             worked = _add_stadium_attendance(shift, records, employees)
             if not cancelled and not worked:
                 if employee_id and employee_id not in records:

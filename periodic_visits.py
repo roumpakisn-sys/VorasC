@@ -5,6 +5,8 @@ import re
 import uuid
 from datetime import date, datetime, time, timedelta
 
+import placement_company
+
 TARGET_TYPE = 'Μηνιαίος στόχος επισκέψεων'
 MENU = 'Περιοδικές Εργασίες'
 FREQUENCIES = {1: 'Κάθε μήνα', 2: 'Ανά δίμηνο', 6: 'Ανά εξάμηνο'}
@@ -330,8 +332,10 @@ def prepare_new_placement(task, month):
 
     today = get_local_today()
     first = max(today, month) if (today.year, today.month) == (month.year, month.month) else month
+    defaults = task.get('placement_defaults', {})
+    color = {'color': 'Μπλε'} if defaults.get('company') in placement_company.COMPANIES else {}
     st.session_state.qa_form_prefill = {
-        **task.get('placement_defaults', {}),
+        **defaults, **color,
         'first_date': first, 'project_id': task['project_id'], 'periodic_task_id': task['id'],
     }
     st.session_state.qa_rc = st.session_state.get('qa_rc', 0) + 1
@@ -408,7 +412,7 @@ def _spacing_inputs(task=None):
     return minimum, maximum
 
 
-def _placement_defaults_inputs(active_employee_names, defaults=None):
+def _placement_defaults_inputs(active_employee_names, *, key, defaults=None):
     import streamlit as st
 
     defaults = defaults or {}
@@ -428,11 +432,12 @@ def _placement_defaults_inputs(active_employee_names, defaults=None):
         default=[eid for eid in defaults.get('employee_ids', []) if eid in active_employee_names],
         format_func=active_employee_names.get,
     )
+    company = placement_company.inputs(key=key, default=defaults.get('company', ''))
     st.caption('Οι προεπιλογές συμπληρώνονται όταν πατήσετε «Προγραμμάτισε».')
-    return start, end, staff
+    return start, end, staff, company
 
 
-def _placement_defaults(start, end, staff):
+def _placement_defaults(start, end, staff, company=''):
     if (start is None) != (end is None):
         raise ValueError('Συμπληρώστε και τις δύο ώρες ή αφήστε τες κενές.')
     if start is not None and start >= end:
@@ -440,6 +445,8 @@ def _placement_defaults(start, end, staff):
     defaults = {'employee_ids': staff} if staff else {}
     if start is not None:
         defaults.update(start_time=start.strftime('%H:%M'), end_time=end.strftime('%H:%M'))
+    if company in placement_company.COMPANIES:
+        defaults['company'] = company
     return defaults
 
 
@@ -551,7 +558,7 @@ def render_management(is_admin):
                 minimum, maximum = _spacing_inputs()
                 start = st.date_input('Μήνας έναρξης', value=month,
                                       help='Η πρώτη περίοδος ξεκινά την πρώτη ημέρα αυτού του μήνα.')
-                defaults_input = _placement_defaults_inputs(active_employee_names)
+                defaults_input = _placement_defaults_inputs(active_employee_names, key=f"{form_key}_company")
                 if st.form_submit_button('Δημιουργία'):
                     project = None
                     new_project_name = new_project_name.strip()
@@ -602,7 +609,10 @@ def render_management(is_admin):
         remaining = max(0, adjusted_target - count)
         cols = st.columns([3, 1, 1.5, 1, 2])
         cols[0].write(f"{project_names.get(task['project_id'], 'Άγνωστο έργο')} — {task['name']}")
-        cols[0].caption(f"{FREQUENCIES[task['period_months']]} · {start:%d/%m/%Y}–{last_day:%d/%m/%Y}")
+        company = task.get('placement_defaults', {}).get('company')
+        company_name = placement_company.COMPANIES.get(company)
+        period_label = f"{FREQUENCIES[task['period_months']]} · {start:%d/%m/%Y}–{last_day:%d/%m/%Y}"
+        cols[0].caption(f"{period_label} · {company_name}" if company_name else period_label)
         cols[1].metric('Στόχος', adjusted_target)
         if exception:
             cols[0].caption(f"Εξαιρούνται {task['visit_target'] - adjusted_target} από {task['visit_target']} επισκέψεις · "
@@ -653,7 +663,10 @@ def render_management(is_admin):
                                                     value=task['visit_target'], step=1)
                     minimum, maximum = _spacing_inputs(task)
                     active = st.checkbox('Ενεργή', value=task.get('active', True))
-                    defaults_input = _placement_defaults_inputs(active_employee_names, task.get('placement_defaults'))
+                    defaults_input = _placement_defaults_inputs(
+                        active_employee_names, key=f"periodic_edit_company_{task['id']}",
+                        defaults=task.get('placement_defaults'),
+                    )
                     if st.form_submit_button('Αποθήκευση ρύθμισης'):
                         if not edited_name.strip():
                             st.error('Συμπληρώστε περιγραφή εργασίας.')

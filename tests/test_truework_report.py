@@ -2,7 +2,9 @@ from datetime import date
 import unittest
 from uuid import UUID
 
+import config
 import periodic_visits
+import placement_company
 import placement_hours
 import truework_report as report
 from gantt_helpers import record_assignment_absence
@@ -22,6 +24,24 @@ class TrueworkReportTests(unittest.TestCase):
         projects = {"p": {"color": "#f1c232"}}
         self.assertEqual(report.month_assignments(assignments, projects, date(2026, 11, 1), date(2026, 12, 1)),
                          [yellow, inherited])
+
+    def test_proforma_includes_truework_badges_and_keeps_blue_work_on_its_own_line(self):
+        blue = config.BLUE_STACK_HEX
+        yellow = config.BASIC_COLORS["Κίτρινο"]
+        plain = dict(self.slot, id="yellow", colorHex=yellow, employeeId="e")
+        branded = dict(plain, id="branded", colorHex=blue, employeeId="e2",
+                       notes=placement_company.combine_notes("", "truework"))
+        other_companies = [
+            dict(branded, id=name, notes=placement_company.combine_notes("", name))
+            for name in ("next_step", "globe_williams", "manifest", "")
+        ]
+        rows = [plain, branded, *other_companies]
+        selected = report.month_assignments({self.day: rows}, {}, date(2026, 11, 1), date(2026, 12, 1))
+        self.assertEqual(selected, [plain, branded])
+        shifts = report.month_shifts(selected, {"e": "Άννα", "e2": "Ελένη"}, [])
+        groups = report.proforma_groups(shifts)
+        self.assertEqual({key[2] for key in groups}, {"Μεμονωμένο", "Υαλοπίνακες · Μεμονωμένο"})
+        self.assertEqual(sum(shift.estimated_minutes for shift in shifts), 360)
 
     def test_a_staffed_shift_keeps_an_open_position_until_it_is_filled(self):
         note = record_assignment_absence("Σημείωση", "Μαρία")
