@@ -123,67 +123,73 @@ def _match_title_key(title):
     return " ".join(re.findall(r"[^\W_]+", _normalized_label(title)))
 
 
+def match_shift_key(match):
+    return date.fromisoformat(match["match_date"]), _match_title_key(_match_project_name(match.get("opponent")))
+
+
 def published_shift_hours(matches):
     """Keep only kickoffs with a single published time for this opponent and day."""
     hours = defaultdict(set)
     for match in matches:
         if not match.get("opponent") or not match.get("kickoff"):
             continue
-        match_day = date.fromisoformat(match["match_date"])
-        title = _match_title_key(_match_project_name(match["opponent"]))
+        key = match_shift_key(match)
         try:
-            hours[match_day, title].add(match_shift_hours(match_day, match["kickoff"]))
+            hours[key].add(match_shift_hours(key[0], match["kickoff"]))
         except ValueError:
             continue
     return {key: next(iter(windows)) for key, windows in hours.items() if len(windows) == 1}
 
 
-def find_match_bar(match_day, title, hours, bars, occupied, deleted_ids, *, single_fixture=False):
-    """Find the active match bar by its generated ID or its remaining roster."""
+def find_match_bar(match_day, title, bars, occupied, deleted_ids, *, single_fixture=False):
+    """Prefer a generated ID, then a unique bar for the same teams and date."""
     title = _match_title_key(title)
-    pre_match_title = _match_title_key(PRE_MATCH_PROJECT)
+    opponent = title.removeprefix("ΑΡΗΣ ")
+    pre_match_title = f" {_match_title_key(PRE_MATCH_PROJECT)} "
     named_bars = []
-    eligible_bars = []
+    generated_bars = {}
     pre_match_ids = set()
     for bar in bars:
-        if bar.get("is_cancelled"):
+        if bar.get("is_cancelled") or bar.get("Date", match_day) != match_day:
             continue
-        name = _match_title_key(bar["Project"])
-        if name == pre_match_title:
+        name = f" {_match_title_key(bar['Project'])} "
+        if pre_match_title in name:
             pre_match_ids.update(map(str, bar["AssignmentIds"]))
             continue
-        if name == title:
+        same_teams = " ΑΡΗΣ " in name and f" {opponent} " in name
+        if same_teams and not bar.get("RecurringId"):
             named_bars.append(bar)
-        if single_fixture or name == title:
-            eligible_bars.append(bar)
-
-    generated_bars = {str(row_id): bar for bar in eligible_bars for row_id in bar["AssignmentIds"]}
-    fallback = named_bars[0] if len(named_bars) == 1 else None
-    if not any((bar["StartTime"], bar["EndTime"]) != hours for bar in eligible_bars):
+        if single_fixture or same_teams:
+            generated_bars.update((str(row_id), bar) for row_id in bar["AssignmentIds"])
+    if not generated_bars:
         return None
 
+    paired = named_bars[0] if len(named_bars) == 1 else None
+    four_hour_bars = [bar for bar in named_bars if placement_hours.counted_minutes(
+        {"startTime": bar["StartTime"], "endTime": bar["EndTime"]},
+    ) == 240]
     for generation in count():
         match_id, before_id = match_shift_ids(match_day, generation)
         if match_id in generated_bars:
             return generated_bars[match_id]
         if match_id in occupied:
             continue
-        paired_fallback = fallback if before_id in pre_match_ids else None
+        paired_fallback = paired if before_id in pre_match_ids else None
         if before_id in occupied and paired_fallback is None:
             continue
         deleted = deleted_ids([match_id, before_id])
         if match_id in deleted and paired_fallback is not None:
             return paired_fallback
         if not deleted and before_id not in occupied:
-            return None
+            return four_hour_bars[0] if len(four_hour_bars) == 1 else None
 
 
 def reschedule_match_bar(bar, scheduled, hours):
     """Keep assignment identities, actual hours and notes on a planned time change."""
     if (bar["StartTime"], bar["EndTime"]) == hours:
         return [], []
-    ids = set(bar["AssignmentIds"])
-    before = [row for row in scheduled if row["id"] in ids]
+    ids = {str(row_id) for row_id in bar["AssignmentIds"]}
+    before = [row for row in scheduled if str(row["id"]) in ids]
     if len(before) != len(ids):
         return [], []
     start, end = hours

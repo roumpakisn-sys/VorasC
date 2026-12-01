@@ -129,14 +129,20 @@ def save_attendance(entries, work_day):
     st.rerun()
 
 
-def bars_for_day(work_day, scheduled, *, include_unstaffed=False):
+def gantt_groups_for_day(work_day, scheduled):
     if not scheduled:
-        return []
+        return {}
     _, groups, _ = gantt_engine.generate_gantt_chart(
         work_day - timedelta(days=work_day.weekday()), 1.0, False, state.get("local_gantt_version", 0),
         {work_day: scheduled}, state.leaves, state.employees, state.projects, state.emp_map, state.proj_map,
     )
-    return tracking.stadium_bars(groups, work_day, include_unstaffed=include_unstaffed)
+    return groups
+
+
+def bars_for_day(work_day, scheduled, *, include_unstaffed=False):
+    return tracking.stadium_bars(
+        gantt_groups_for_day(work_day, scheduled), work_day, include_unstaffed=include_unstaffed,
+    )
 
 
 def render_attendance(work_day, day_records, *, initial_bar=None):
@@ -299,23 +305,36 @@ def open_match_attendance(match_day, day_records, bar_key):
     render_attendance(match_day, day_records, initial_bar=bar_key)
 
 
-def match_table(rows, readiness, attendance_by_day, section):
+def match_table(rows, readiness, attendance_by_day, shift_status, section):
     widths = [2, 1, 3, 2, 3]
     headings = ("Ημερομηνία αγώνα", "Ώρα", "Αντίπαλος", "Διοργάνωση", "Ετοιμότητα")
     for col, label in zip(st.columns(widths), headings):
         col.markdown(f"**{label}**")
-    for row in rows:
-        match_day = date.fromisoformat(row["match_date"])
+    for index, row in enumerate(rows):
+        match_day, title = tracking.match_shift_key(row)
         columns = st.columns(widths, vertical_alignment="center")
         details = (f"{match_day:%d/%m/%Y}", row.get("kickoff") or "—",
                    row.get("opponent") or "—", row["competition"])
         for col, detail in zip(columns, details):
             col.write(detail)
+        button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
+        if (match_day, title) in shift_status:
+            link, expected = shift_status[match_day, title]
+            if link:
+                actual = link["StartTime"], link["EndTime"]
+                columns[1].caption(f"Gantt · {'–'.join(actual)}")
+                if actual != expected:
+                    columns[1].caption(f"Εκκρεμεί {'–'.join(expected)}")
+                if columns[1].button("Μπάρα αγώνα", key=f"{button_key}_match_bar"):
+                    state.stadium_gantt_target = (match_day, str(link["AssignmentIds"][0]))
+                    st.switch_page("pages/1_Gantt_Dashboard.py")
+            elif readiness.get(match_day, (tracking.MATCH_NO_SHIFT, None))[0] != tracking.MATCH_NO_SHIFT:
+                columns[1].caption("Μπάρα αγώνα προς έλεγχο")
+
         if match_day not in readiness:
             columns[-1].write("—")
             continue
         status, bar = readiness[match_day]
-        button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}"
         attendance_status = status in (tracking.MATCH_PENDING, tracking.MATCH_COMPLETE)
         help_text = "Άνοιγμα παρουσιών της βάρδιας" if attendance_status else "Άνοιγμα στο Gantt"
         if columns[-1].button(status, key=button_key, width="stretch", help=help_text):
@@ -334,20 +353,22 @@ def match_table(rows, readiness, attendance_by_day, section):
                 complete_match_details(match_day, row)
 
 
-def sync_match_shift_hours(scheduled, bars):
+def sync_match_shift_hours(scheduled, groups_by_day):
     official = {kind: schedule for kind, schedule in schedules.items() if kind not in sources_failed}
     published = fixtures.match_rows([], official, today, date.max)
     windows = tracking.published_shift_hours(published)
     if not windows:
-        return set()
+        return set(), {}
 
     occupied = {str(row["id"]) for row in state.assignments}
     fixtures_per_day = Counter(row["match_date"] for row in published)
     updated_days = set()
-    for (match_day, title), (start, end) in windows.items():
+    shift_status = {}
+    for (match_day, title), hours in windows.items():
+        shift_status[match_day, title] = None, hours
         try:
             bar = tracking.find_match_bar(
-                match_day, title, (start, end), bars.get(match_day, ()), occupied, deleted_match_shift_ids,
+                match_day, title, groups_by_day.get(match_day, {}).values(), occupied, deleted_match_shift_ids,
                 single_fixture=fixtures_per_day[match_day.isoformat()] == 1,
             )
         except Exception:
@@ -356,16 +377,16 @@ def sync_match_shift_hours(scheduled, bars):
         if bar is None:
             continue
 
-        before, after = tracking.reschedule_match_bar(bar, scheduled[match_day], (start, end))
-        if not after:
+        shift_status[match_day, title] = bar, hours
+        before, after = tracking.reschedule_match_bar(bar, scheduled[match_day], hours)
+        if not after or utils.save_assignment_batch(before, after) is None:
             continue
-        if utils.save_assignment_batch(before, after) is None:
-            st.warning(f"Εκκρεμεί το νέο ωράριο για {bar['Project']} στις {match_day:%d/%m/%Y} · {start}–{end}.")
-            continue
-        updated_days.add(match_day)
-        st.success(f"{bar['Project']} · {match_day:%d/%m/%Y} · Νέο ωράριο {start}–{end}")
 
-    return updated_days
+        updated_days.add(match_day)
+        shift_status[match_day, title] = dict(bar, StartTime=hours[0], EndTime=hours[1]), hours
+        st.success(f"{bar['Project']} · {match_day:%d/%m/%Y} · Νέο ωράριο {'–'.join(hours)}")
+
+    return updated_days, shift_status
 
 
 def render_matches():
@@ -378,13 +399,17 @@ def render_matches():
     upcoming = fixtures.match_rows(saved_matches, schedules, today, date.max)
     match_days = {date.fromisoformat(row["match_date"]) for row in (*upcoming, *matches)}
     scheduled = {match_day: state.assignments_by_date.get(match_day, []) for match_day in match_days}
-    bars = {match_day: bars_for_day(match_day, rows, include_unstaffed=True) for match_day, rows in scheduled.items()}
-    updated_days = sync_match_shift_hours(scheduled, bars)
+    groups_by_day = {match_day: gantt_groups_for_day(match_day, rows) for match_day, rows in scheduled.items()}
+    updated_days, shift_status = sync_match_shift_hours(scheduled, groups_by_day)
     if updated_days:
         utils.rebuild_schedule_indexes()
         for match_day in updated_days:
             scheduled[match_day] = state.assignments_by_date.get(match_day, [])
-            bars[match_day] = bars_for_day(match_day, scheduled[match_day], include_unstaffed=True)
+            groups_by_day[match_day] = gantt_groups_for_day(match_day, scheduled[match_day])
+    bars = {
+        match_day: tracking.stadium_bars(groups, match_day, include_unstaffed=True)
+        for match_day, groups in groups_by_day.items()
+    }
     extra_days = {
         match_day for match_day, groups in bars.items()
         if not month_start <= match_day < next_month and groups and all(bar["HasAssignedEmployee"] for bar in groups)
@@ -418,7 +443,7 @@ def render_matches():
 
     st.subheader("Επόμενοι αγώνες")
     if upcoming:
-        match_table(upcoming, readiness, attendance_by_day, "upcoming")
+        match_table(upcoming, readiness, attendance_by_day, shift_status, "upcoming")
     else:
         st.info("Δεν υπάρχει διαθέσιμη ημερομηνία επόμενου αγώνα στο γήπεδο.")
     pending = sum(f.date is None for schedule in schedules.values() for f in schedule.fixtures)
@@ -427,7 +452,7 @@ def render_matches():
 
     st.subheader(f"Αγώνες μήνα · {day:%m/%Y}")
     if matches:
-        match_table(matches, readiness, attendance_by_day, "month")
+        match_table(matches, readiness, attendance_by_day, shift_status, "month")
     else:
         st.info("Δεν υπάρχουν καταχωρισμένοι αγώνες γι’ αυτόν τον μήνα.")
 

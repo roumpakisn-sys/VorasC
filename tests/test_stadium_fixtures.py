@@ -1,8 +1,13 @@
+import ast
+from collections import Counter
 from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import stadium_fixtures as fixtures
+import stadium_tracking as tracking
 
 
 def card(when, venue, home="ΑΡΗΣ", away="Ομάδα δοκιμής", stage="1η Αγωνιστική"):
@@ -46,6 +51,37 @@ class StadiumFixturesTests(unittest.TestCase):
         ]
         rows = fixtures.match_rows(saved, {"Πρωτάθλημα": official}, date(2025, 11, 1), date(2027, 1, 1))
         self.assertEqual([r["match_date"] for r in rows], ["2025-11-29", "2026-11-30", "2026-12-02"])
+
+    def test_cup_kickoff_reschedules_the_existing_panserraikos_gantt_bar(self):
+        day = date(2026, 12, 2)
+        root = Path(__file__).resolve().parents[1]
+        page = root / "pages" / "11_ΑΡΗΣ_ΓΗΠΕΔΟ.py"
+        sync = next(node for node in ast.parse(page.read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.FunctionDef) and node.name == "sync_match_shift_hours")
+        schedule = fixtures.parse_schedule(card(
+            "2 Δεκεμβρίου 2026 19:00", "Κλεάνθης Βικελίδης", away="ΠΑΝΣΕΡΡΑΪΚΟΣ", stage="Κύπελλο",
+        ))
+        match = dict(id="worker-after-transfer", date=day, employeeId="e", projectId="p",
+                     startTime="16:00", endTime="20:00", notes="[Πραγματικές ώρες: 3]")
+        morning = dict(match, id="pre-match", projectId="pre", startTime="08:00", endTime="13:00")
+        game_bar = dict(Date=day, Project="ΑΡΗΣ - ΠΑΝΣΕΡΡΑΪΚΟΣ", AssignmentIds=[match["id"]],
+                        StartTime=match["startTime"], EndTime=match["endTime"])
+        morning_bar = dict(game_bar, Project="Πριν τον αγώνα", AssignmentIds=[morning["id"]],
+                           StartTime=morning["startTime"], EndTime=morning["endTime"])
+        save = Mock(side_effect=lambda before, after: after)
+        env = dict(Counter=Counter, date=date, today=day, fixtures=fixtures, tracking=tracking,
+                   schedules={"Κύπελλο": schedule}, sources_failed=(),
+                   state=SimpleNamespace(assignments=[match, morning]), deleted_match_shift_ids=lambda _: set(),
+                   utils=SimpleNamespace(save_assignment_batch=save), st=SimpleNamespace(success=Mock()))
+        exec(compile(ast.Module(body=[sync], type_ignores=[]), str(page), "exec"), env)
+        updated, status = env["sync_match_shift_hours"](
+            {day: [match, morning]}, {day: {"game": game_bar, "morning": morning_bar}},
+        )
+        self.assertEqual(updated, {day})
+        save.assert_called_once_with([match], [dict(match, startTime="17:00", endTime="21:00")])
+        linked, expected = next(iter(status.values()))
+        self.assertEqual((linked["StartTime"], linked["EndTime"]), expected)
+        self.assertEqual(expected, ("17:00", "21:00"))
 
     def test_network_failure_keeps_last_successful_schedules(self):
         schedule = fixtures.parse_schedule(card("29 Νοεμβρίου 2026", "Κλεάνθης Βικελίδης"))
