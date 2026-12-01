@@ -1,6 +1,9 @@
 from datetime import date
 import unittest
+from uuid import UUID
 
+import periodic_visits
+import placement_hours
 import truework_report as report
 from gantt_helpers import record_assignment_absence
 
@@ -56,3 +59,36 @@ class TrueworkReportTests(unittest.TestCase):
         ]
         self.assertCountEqual([shift.status for shift in report.month_shifts(rows, {}, [])],
                               [report.CANCELLED, report.PENDING])
+
+    def test_proforma_uses_exact_attendance_and_keeps_unrecorded_hours_separate(self):
+        rows = [
+            dict(self.slot, id="a", employeeId="e1", recurring_id="r", notes=placement_hours.combine_notes("", 2)),
+            dict(self.slot, id="b", employeeId="e2"),
+            dict(self.slot, id="c", employeeId=""),
+            dict(self.slot, id="d", employeeId="e3"),
+            dict(self.slot, id="e", employeeId="e4", notes=placement_hours.combine_notes("", 0)),
+        ]
+        recorded = [
+            dict(assignment_id="a", project_id="p", employee_id="e1", work_date=self.day, worked_minutes=91),
+            dict(assignment_id="d", project_id="p", employee_id="e3", work_date=self.day, did_work=False),
+        ]
+        [shift] = report.month_shifts(rows, {"e1": "Μαρία", "e2": "Ελένη", "e3": "Νίκος", "e4": "Άννα"}, [], recorded)
+        self.assertEqual((shift.kind, shift.status), ("Τακτικό", report.PARTIAL))
+        self.assertEqual((shift.scheduled_minutes, shift.actual_minutes, shift.estimated_minutes), (900, 91, 180))
+
+    def test_proforma_groups_regular_and_periodic_work_and_excludes_cancelled_or_pending(self):
+        link = {"task_id": str(UUID(int=1)), "visit_id": str(UUID(int=2)), "name": "Υαλοπίνακες"}
+        rows = [
+            dict(self.slot, id="a", employeeId="e", recurring_id="r"),
+            dict(self.slot, id="b", employeeId="e", notes=periodic_visits.combine_notes("", link)),
+            dict(self.slot, id="c", employeeId="e", date=date(2026, 11, 29), recurring_id="r"),
+            dict(self.slot, id="d", employeeId="e", startTime="13:00", endTime="17:00", is_cancelled=True),
+            dict(self.slot, id="e", employeeId="e", notes="[Επιβεβαίωση πελάτη: αναμονή]"),
+            dict(self.slot, id="f", employeeId="e", startTime="23:00", endTime="03:00", is_general=True),
+        ]
+        shifts = report.month_shifts(rows, {"e": "Ελένη"}, [])
+        grouped = report.proforma_groups(shifts)
+        self.assertEqual(len(shifts), 6)
+        self.assertEqual({key[2] for key in grouped}, {"Τακτικό", "Περιοδική επίσκεψη · Υαλοπίνακες", "Γενικός καθαρισμός"})
+        self.assertEqual(len(grouped[("p", "", "Τακτικό")]), 2)
+        self.assertEqual(grouped[("p", "", "Γενικός καθαρισμός")][0].scheduled_minutes, 240)

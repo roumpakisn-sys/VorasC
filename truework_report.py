@@ -1,4 +1,4 @@
-"""Monthly coverage for the yellow assignments shown in the Gantt."""
+"""Monthly coverage and work totals for the yellow assignments shown in the Gantt."""
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -7,8 +7,9 @@ import config
 import periodic_visits
 import placement_confirmation
 import placement_details
+import placement_hours
 from gantt_helpers import assignment_absence_names, assignment_color
-from replacement_engine import as_date, interval, is_cancelled, leave_dates_hit
+from replacement_engine import as_date, is_cancelled, leave_dates_hit, minutes_worked
 
 
 COVERED = "Με προσωπικό"
@@ -33,6 +34,22 @@ class Shift:
     absences: set[str] = field(default_factory=set)
     replacements: set[str] = field(default_factory=set)
     vacancies: int = 0
+    regular: bool = False
+    is_general: bool = False
+    visit_name: str | None = None
+    scheduled_minutes: int = 0
+    actual_minutes: float = 0
+    estimated_minutes: int = 0
+
+    @property
+    def kind(self):
+        if self.visit_name is not None:
+            return f"Περιοδική επίσκεψη · {self.visit_name}" if self.visit_name else "Περιοδική επίσκεψη"
+        if self.regular:
+            return "Τακτικό"
+        if self.is_general:
+            return "Γενικός καθαρισμός"
+        return "Μεμονωμένο"
 
     @property
     def status(self):
@@ -83,11 +100,18 @@ def month_shifts(assignments, employees, leaves, attendance=()):
         pending = not cancelled and placement_confirmation.is_pending(row)
         cancel_reason = (row.get("cancel_reason") or "") if cancelled else ""
         address = details["address"]
-        key = (project_id, day, start, end, arrival, address, bool(row.get("is_general")),
+        is_general = bool(row.get("is_general"))
+        key = (project_id, day, start, end, arrival, address, is_general,
                visit["visit_id"] if visit else None, cancelled, pending, cancel_reason)
         if key not in shifts:
-            shifts[key] = Shift(project_id, day, start, end, arrival, address, cancelled, pending, cancel_reason)
+            shifts[key] = Shift(
+                project_id, day, start, end, arrival, address, cancelled, pending, cancel_reason,
+                is_general=is_general, visit_name=visit["name"] if visit else None,
+            )
         shift = shifts[key]
+        shift.regular |= bool(row.get("recurring_id"))
+        scheduled = minutes_worked(row)
+        shift.scheduled_minutes += scheduled
         absence_names = assignment_absence_names(notes)
         records = attendance_by_slot.get(_slot_key(row.get("id"), project_id, day), {})
         employee_id = str(row.get("employeeId") or "").strip()
@@ -104,14 +128,33 @@ def month_shifts(assignments, employees, leaves, attendance=()):
         record = records.get(employee_id)
         name = employees.get(employee_id) or (record or {}).get("employee_name") or "Άγνωστος εργαζόμενος"
         employee_leaves = leaves_by_employee.get(employee_id)
-        on_leave = (record is None and employee_leaves and interval(row) is not None
+        on_leave = (record is None and employee_leaves and scheduled > 0
                     and leave_dates_hit(employee_id, row, employee_leaves))
         if on_leave or (record is not None and not record.get("did_work", True)):
             shift.absences.add((record or {}).get("employee_name") or name)
             shift.vacancies += 1
         else:
             shift.workers.add(name)
+            recorded_minutes = record.get("worked_minutes") if record is not None else None
+            if recorded_minutes is None:
+                actual_hours = placement_hours.split_notes(notes)[1]
+                if actual_hours is not None:
+                    recorded_minutes = actual_hours * 60
+            if recorded_minutes is None:
+                shift.estimated_minutes += scheduled
+            else:
+                shift.actual_minutes += recorded_minutes
+
             if any(absent.casefold() != name.casefold() for absent in absence_names):
                 shift.replacements.add(name)
 
     return sorted(shifts.values(), key=lambda s: (s.day, s.start, s.end, s.project_id, s.address))
+
+
+def proforma_groups(shifts):
+    """Include scheduled work in the totals once it is active and confirmed."""
+    grouped = defaultdict(list)
+    for shift in shifts:
+        if not shift.cancelled and not shift.pending:
+            grouped[(shift.project_id, shift.address, shift.kind)].append(shift)
+    return dict(grouped)
