@@ -7,8 +7,10 @@ import unittest
 from unittest.mock import Mock, patch
 import uuid
 
+import config
 import periodic_visits as visits
 from periodic_visits_runtime import load_periodic_visits
+import placement_company
 import placement_details
 import placement_hours
 import placement_roles
@@ -119,6 +121,24 @@ class PeriodicVisitTests(unittest.TestCase):
             'start_time': '08:15', 'end_time': '12:00',
         })
         ui.switch_page.assert_called_once_with('pages/1_Gantt_Dashboard.py')
+
+    def test_periodic_company_defaults_to_blue_and_can_be_overridden(self):
+        from test_ui_storage import State
+
+        defaults = visits._placement_defaults(None, None, [], "truework")
+        pattern = {**self.pattern, 'notes': json.dumps({**json.loads(self.pattern['notes']),
+                                                       'placement_defaults': defaults})}
+        task, = visits.get_targets([pattern])
+        state = State()
+        ui = SimpleNamespace(session_state=state, switch_page=Mock())
+        with patch.dict('sys.modules', {'streamlit': ui}):
+            visits.prepare_new_placement(task, date(2026, 12, 1))
+        self.assertEqual((state.qa_form_prefill['company'], state.qa_form_prefill['color']), ("truework", "Μπλε"))
+        resolve = placement_company.for_placement
+        for choice, expected in ((placement_company.FROM_PERIODIC_TASK, "truework"), ("manifest", "manifest"), ("", "")):
+            self.assertEqual(resolve(choice, config.BLUE_STACK_HEX, self.task_id, [pattern]), expected)
+        self.assertEqual(resolve(placement_company.FROM_PERIODIC_TASK, config.BASIC_COLORS["Κίτρινο"],
+                                 self.task_id, [pattern]), "")
 
     def test_semiannual_deadline_is_shown_from_30_days_and_only_for_missing_visits(self):
         task = {**self.task, 'period_months': 6}
@@ -351,6 +371,7 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
             next(t for t in app.text_input if t.label.startswith('Όνομα νέου')).set_value('Νέο έργο')
             next(t for t in app.text_input if t.label == 'Περιγραφή εργασίας').set_value('Υαλοπίνακες')
             next(s for s in app.selectbox if s.label == 'Συχνότητα').set_value(2)
+            next(s for s in app.selectbox if s.label == 'Εταιρεία υαλοπινάκων').set_value('manifest')
             next(d for d in app.date_input if d.label == 'Μήνας έναρξης').set_value(date(2026, 11, 1))
             app.time_input[0].set_value(time(8, 15))
             app.time_input[1].set_value(time(12))
@@ -372,7 +393,7 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         task, = visits.get_targets(app.session_state['recurring_patterns'])
         self.assertEqual(task['project_id'], saved_project['id'])
         self.assertEqual(task['placement_defaults'], {
-            'start_time': '08:15', 'end_time': '12:00', 'employee_ids': ['a'],
+            'start_time': '08:15', 'end_time': '12:00', 'employee_ids': ['a'], 'company': 'manifest',
         })
         self.assertEqual(app.session_state['assignments'], [])
         link = visits.make_link(task['id'], saved_project['id'], app.session_state['recurring_patterns'])

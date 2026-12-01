@@ -480,9 +480,13 @@ if not presentation_mode:
                         key=f"qa_notes_{qa_rc}",
                     )
 
-                add_company = placement_company.for_blue(
-                    placement_company.inputs(key=f"qa_company_{qa_rc}", default=qa_prefill.get("company", "")),
-                    config.BASIC_COLORS[color_choice],
+                add_company_choice = placement_company.inputs(
+                    key=f"qa_company_{qa_rc}", allow_periodic_default=True,
+                    default=qa_prefill.get("company", placement_company.FROM_PERIODIC_TASK),
+                )
+                add_company = placement_company.for_placement(
+                    add_company_choice, config.BASIC_COLORS[color_choice], add_periodic_task,
+                    st.session_state.get("recurring_patterns", []),
                 )
                 is_general = st.checkbox(
                     "Γενικός", value=bool(qa_prefill.get("is_general", False)),
@@ -534,7 +538,7 @@ if not presentation_mode:
                         support_roles=add_support_roles,
                         project_details=add_project_details,
                         actual_hours=add_actual_hours,
-                        periodic_task_id=add_periodic_task, company=add_company,
+                        periodic_task_id=add_periodic_task, company=add_company_choice,
                         use_arrival=use_arr, arrival_time=t_arrival,
                         start_time=t_start, end_time=t_end,
                     ))
@@ -883,11 +887,13 @@ if not presentation_mode:
                             )
 
                         target_company = target_group.get("Company", "")
-                        edit_company = placement_company.for_blue(
-                            placement_company.inputs(
-                                key=f"edit_company_{edit_key}", default=edit_prefill.get("company", target_company),
-                            ),
-                            config.BASIC_COLORS[edit_color],
+                        edit_company_choice = placement_company.inputs(
+                            key=f"edit_company_{edit_key}", allow_periodic_default=True,
+                            default=edit_prefill.get("company", target_company),
+                        )
+                        edit_company = placement_company.for_placement(
+                            edit_company_choice, config.BASIC_COLORS[edit_color], edit_periodic_task,
+                            st.session_state.get("recurring_patterns", []),
                         )
                         e_arr, e_start, e_end = st.columns(3)
                         existing_arr = target_group.get("ArrivalTime", "")
@@ -963,7 +969,7 @@ if not presentation_mode:
                                 support_roles=edit_support_roles,
                                 project_details=edit_project_details,
                                 actual_hours=edit_actual_hours,
-                                periodic_task_id=edit_periodic_task, company=edit_company,
+                                periodic_task_id=edit_periodic_task, company=edit_company_choice,
                                 use_arrival=use_arr_edit, arrival_time=new_t_arrival,
                                 start_time=new_t_start, end_time=new_t_end,
                                 is_cancelled=e_is_cancelled, cancel_reason=e_cancel_reason,
