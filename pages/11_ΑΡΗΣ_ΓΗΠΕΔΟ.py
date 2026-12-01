@@ -9,7 +9,7 @@ from gantt_helpers import get_local_today
 import stadium_fixtures as fixtures
 import stadium_tracking as tracking
 import utils
-from ui_shell import render_page_title_with_background
+from ui_shell import render_aris_stadium_header
 
 
 st.set_page_config(page_title="ΑΡΗΣ ΓΗΠΕΔΟ", layout="wide")
@@ -27,9 +27,7 @@ for key in ("employees", "projects", "assignments", "leaves", "recurring_pattern
 utils.init_data_and_sync()
 utils.setup_shared_ui()
 
-render_page_title_with_background(
-    "ΑΡΗΣ ΓΗΠΕΔΟ", "aris-stadium-background.webp", key="aris_stadium_title", position="center 60%",
-)
+render_aris_stadium_header()
 
 client = utils.supabase
 if client is None:
