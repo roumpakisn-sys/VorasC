@@ -118,6 +118,7 @@ def generate_gantt_chart(
             c_hex = assignment_color(a, proj)
             c_name = a.get("colorName", "Προεπιλογή")
             notes = a.get("notes", "") or ""
+            _, match_opponent = placement_details.split_match_link(notes)
             _, support_roles = placement_roles.split_notes(notes)
             _, project_details = placement_details.split_notes(notes)
             _, company = placement_company.split_notes(notes)
@@ -148,7 +149,7 @@ def generate_gantt_chart(
                 f"{placement_roles.group_suffix(support_roles)}"
                 f"{placement_details.group_suffix(project_details)}"
                 f"{'_company_' + company if company else ''}"
-                f"{placement_hours.group_suffix(None if is_stadium else actual_hours)}"
+                f"{placement_hours.group_suffix(None if is_stadium or match_opponent else actual_hours)}"
                 f"{periodic_visits.group_suffix(notes)}"
                 f"{placement_confirmation.group_suffix(customer_confirmation)}"
             )
@@ -164,6 +165,7 @@ def generate_gantt_chart(
                     "ProjectDetails": project_details,
                     "Company": company,
                     "IsStadium": is_stadium,
+                    "MatchOpponent": match_opponent,
                     "ActualHours": actual_hours,
                     "CustomerConfirmation": customer_confirmation,
                     "ArrivalTime": arrival_time,
@@ -189,6 +191,8 @@ def generate_gantt_chart(
                     "HasAssignedEmployee": False,
                 }
 
+            if match_opponent and not groups[key]["MatchOpponent"]:
+                groups[key]["MatchOpponent"] = match_opponent
             if groups[key]["ActualHours"] != actual_hours:
                 groups[key]["ActualHours"] = None
 
@@ -257,9 +261,9 @@ def generate_gantt_chart(
                 " | ".join(free_notes), g["SupportRoles"]
             ))
 
-            if g["IsStadium"] and not g["is_cancelled"]:
+            if (g["IsStadium"] or g["MatchOpponent"]) and not g["is_cancelled"]:
                 title, g["Notes"] = stadium_tracking.match_bar_text(
-                    g["Project"], g["Notes"], g["StartTime"], g["EndTime"],
+                    g["Project"], g["Notes"], g["StartTime"], g["EndTime"], linked=bool(g["MatchOpponent"]),
                 )
                 g["ProjectDisplay"] = title + g["ProjectDisplay"][len(g["Project"]):]
 

@@ -363,7 +363,7 @@ def sync_match_shift_hours(scheduled, groups_by_day):
         if bar is None:
             continue
 
-        before, after = tracking.reschedule_match_bar(bar, scheduled[match_day], hours)
+        before, after = tracking.reschedule_match_bar(bar, scheduled[match_day], hours, match_title=title)
         if not after:
             continue
         if utils.save_assignment_batch(before, after) is None:
@@ -371,7 +371,8 @@ def sync_match_shift_hours(scheduled, groups_by_day):
             continue
 
         updated_days.add(match_day)
-        st.success(f"{bar['Project']} · {match_day:%d/%m/%Y} · Νέο ωράριο {'–'.join(hours)}")
+        if (bar["StartTime"], bar["EndTime"]) != hours:
+            st.success(f"{bar['Project']} · {match_day:%d/%m/%Y} · Νέο ωράριο {'–'.join(hours)}")
 
     return updated_days
 
