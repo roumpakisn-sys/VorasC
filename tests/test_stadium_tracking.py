@@ -120,6 +120,44 @@ class StadiumTrackingTests(unittest.TestCase):
             day, title, ("17:30", "21:30"), bars, {"worker", pre_id}, deleted_ids,
         ))
 
+    def test_reschedules_the_same_day_generated_bar_after_the_title_changes(self):
+        day = date(2026, 12, 2)
+        match_id, pre_id = tracking.match_shift_ids(day, 0)
+        old_match = dict(id=match_id, employeeId="e1", date=day, startTime="17:30", endTime="21:30",
+                         notes="[Πραγματικές ώρες: 3]")
+        other_worker = dict(old_match, id="second", employeeId="e2", notes="[Πραγματικές ώρες: 3.5]")
+        scheduled = [dict(old_match, id=pre_id, startTime="08:00", endTime="13:00"), old_match, other_worker]
+        game_bar = dict(Project="ΑΡΗΣ ΓΗΠΕΔΟ · Αγώνας", AssignmentIds=[match_id, "second"],
+                        StartTime="17:30", EndTime="21:30")
+        pre_match = dict(game_bar, Project="Πριν τον αγώνα", AssignmentIds=[pre_id])
+        manual = dict(game_bar, Project="Άρης - Αστέρας", AssignmentIds=["manual"])
+        bars = [pre_match, manual, game_bar]
+        published = [dict(match_date=day.isoformat(), opponent="Αστέρας", kickoff="20:00")]
+        (match_day, title), hours = next(iter(tracking.published_shift_hours(published).items()))
+        occupied = {row["id"] for row in scheduled} | {"manual"}
+
+        found = tracking.find_match_bar(
+            match_day, title, hours, bars, occupied, lambda ids: set(), single_fixture=True,
+        )
+        self.assertIs(found, game_bar)
+        before, after = tracking.reschedule_match_bar(found, scheduled, hours)
+        self.assertEqual(before, [old_match, other_worker])
+        self.assertEqual(after, [dict(row, startTime="18:00", endTime="22:00") for row in before])
+        self.assertIsNone(tracking.find_match_bar(
+            match_day, title, hours, bars, occupied, lambda ids: set(),
+        ))
+
+    def test_match_title_separator_change_keeps_the_link_after_a_staff_transfer(self):
+        day = date(2026, 12, 2)
+        match_id, pre_id = tracking.match_shift_ids(day, 0)
+        bar = dict(Project="Άρης - Αστέρας", AssignmentIds=["worker"], StartTime="17:30", EndTime="21:30")
+        pre_match = dict(bar, Project="Πριν τον αγώνα", AssignmentIds=[pre_id])
+        found = tracking.find_match_bar(
+            day, "ΑΡΗΣ – ΑΣΤΕΡΑΣ", ("18:00", "22:00"), [pre_match, bar],
+            {pre_id, "worker"}, lambda ids: set(ids) & {match_id},
+        )
+        self.assertIs(found, bar)
+
     def test_attendance_defaults_to_bar_unless_actual_times_were_saved(self):
         assignment = dict(startTime="23:30", endTime="02:00")
         self.assertEqual(tracking.attendance_time_defaults(assignment, {}), (time(23, 30), time(2)))

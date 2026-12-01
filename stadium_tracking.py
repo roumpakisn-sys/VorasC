@@ -119,6 +119,10 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
 
 
 
+def _match_title_key(title):
+    return " ".join(re.findall(r"[^\W_]+", _normalized_label(title)))
+
+
 def published_shift_hours(matches):
     """Keep only kickoffs with a single published time for this opponent and day."""
     hours = defaultdict(set)
@@ -126,7 +130,7 @@ def published_shift_hours(matches):
         if not match.get("opponent") or not match.get("kickoff"):
             continue
         match_day = date.fromisoformat(match["match_date"])
-        title = _normalized_label(_match_project_name(match["opponent"]))
+        title = _match_title_key(_match_project_name(match["opponent"]))
         try:
             hours[match_day, title].add(match_shift_hours(match_day, match["kickoff"]))
         except ValueError:
@@ -134,30 +138,56 @@ def published_shift_hours(matches):
     return {key: next(iter(windows)) for key, windows in hours.items() if len(windows) == 1}
 
 
-def find_match_bar(match_day, title, hours, bars, occupied, deleted_ids):
-    """Find the generated bar even when moving a worker removed its original row."""
-    candidates = [bar for bar in bars if _normalized_label(bar["Project"]) == title]
-    if not any((bar["StartTime"], bar["EndTime"]) != hours for bar in candidates):
+def find_match_bar(match_day, title, hours, bars, occupied, deleted_ids, *, single_fixture=False):
+    """Find the active match bar by its generated ID or its remaining roster."""
+    title = _match_title_key(title)
+    pre_match_title = _match_title_key(PRE_MATCH_PROJECT)
+    named_bars = []
+    eligible_bars = []
+    pre_match_ids = set()
+    for bar in bars:
+        if bar.get("is_cancelled"):
+            continue
+        name = _match_title_key(bar["Project"])
+        if name == pre_match_title:
+            pre_match_ids.update(map(str, bar["AssignmentIds"]))
+            continue
+        if name == title:
+            named_bars.append(bar)
+        if single_fixture or name == title:
+            eligible_bars.append(bar)
+
+    generated_bars = {str(row_id): bar for bar in eligible_bars for row_id in bar["AssignmentIds"]}
+    fallback = named_bars[0] if len(named_bars) == 1 else None
+    if not any((bar["StartTime"], bar["EndTime"]) != hours for bar in eligible_bars):
         return None
 
-    match_bars = {str(row_id): bar for bar in candidates for row_id in bar["AssignmentIds"]}
-    pre_match_ids = {
-        str(row_id) for bar in bars if _normalized_label(bar["Project"]) == _normalized_label(PRE_MATCH_PROJECT)
-        for row_id in bar["AssignmentIds"]
-    }
     for generation in count():
         match_id, before_id = match_shift_ids(match_day, generation)
-        if match_id in match_bars:
-            return match_bars[match_id]
+        if match_id in generated_bars:
+            return generated_bars[match_id]
         if match_id in occupied:
             continue
-        if before_id in occupied and (len(candidates) != 1 or before_id not in pre_match_ids):
+        paired_fallback = fallback if before_id in pre_match_ids else None
+        if before_id in occupied and paired_fallback is None:
             continue
         deleted = deleted_ids([match_id, before_id])
-        if match_id in deleted and before_id in pre_match_ids and len(candidates) == 1:
-            return candidates[0]
+        if match_id in deleted and paired_fallback is not None:
+            return paired_fallback
         if not deleted and before_id not in occupied:
             return None
+
+
+def reschedule_match_bar(bar, scheduled, hours):
+    """Keep assignment identities, actual hours and notes on a planned time change."""
+    if (bar["StartTime"], bar["EndTime"]) == hours:
+        return [], []
+    ids = set(bar["AssignmentIds"])
+    before = [row for row in scheduled if row["id"] in ids]
+    if len(before) != len(ids):
+        return [], []
+    start, end = hours
+    return before, [dict(row, startTime=start, endTime=end) for row in before]
 
 
 def worked_minutes(arrival, departure, break_minutes):
