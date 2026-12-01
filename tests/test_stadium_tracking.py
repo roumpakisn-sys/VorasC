@@ -173,6 +173,22 @@ class StadiumTrackingTests(unittest.TestCase):
             day, title, [*bars, duplicate], occupied | {"second"}, lambda _: set(),
         ))
 
+    def test_match_display_updates_kickoff_in_the_title_and_explicit_notes(self):
+        title = "ΑΡΗΣ – ΠΑΝΣΕΡΡΑΪΚΟΣ (02.12.2026, 18.00)"
+        notes = "Έναρξη αγώνα:18:00 | Συνάντηση 16:30"
+        self.assertEqual(tracking.match_bar_text(title, notes, "17:00", "21:00"), (
+            "ΑΡΗΣ – ΠΑΝΣΕΡΡΑΪΚΟΣ (02.12.2026, 19.00)", "Έναρξη αγώνα:19:00 | Συνάντηση 16:30",
+        ))
+        self.assertEqual(tracking.match_bar_text("ΑΡΗΣ – ΑΕΚ 22:30", "", "21:00", "01:00"),
+                         ("ΑΡΗΣ – ΑΕΚ 23:00", ""))
+
+    def test_match_display_keeps_other_stadium_times(self):
+        self.assertEqual(tracking.match_bar_text("ΑΡΗΣ ΓΗΠΕΔΟ 18.00", "Παράδοση 18.00", "17:00", "21:00"),
+                         ("ΑΡΗΣ ΓΗΠΕΔΟ 18.00", "Παράδοση 18.00"))
+        title = "Πριν τον αγώνα ΑΡΗΣ – ΠΑΝΣΕΡΡΑΪΚΟΣ 18.00"
+        self.assertEqual(tracking.match_bar_text(title, "Αγώνας στις 18.00", "08:00", "13:00"),
+                         (title, "Αγώνας στις 18.00"))
+
     def test_attendance_defaults_to_bar_unless_actual_times_were_saved(self):
         assignment = dict(startTime="23:30", endTime="02:00")
         self.assertEqual(tracking.attendance_time_defaults(assignment, {}), (time(23, 30), time(2)))

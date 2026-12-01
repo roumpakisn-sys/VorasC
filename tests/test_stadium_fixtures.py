@@ -74,14 +74,11 @@ class StadiumFixturesTests(unittest.TestCase):
                    state=SimpleNamespace(assignments=[match, morning]), deleted_match_shift_ids=lambda _: set(),
                    utils=SimpleNamespace(save_assignment_batch=save), st=SimpleNamespace(success=Mock()))
         exec(compile(ast.Module(body=[sync], type_ignores=[]), str(page), "exec"), env)
-        updated, status = env["sync_match_shift_hours"](
+        updated = env["sync_match_shift_hours"](
             {day: [match, morning]}, {day: {"game": game_bar, "morning": morning_bar}},
         )
         self.assertEqual(updated, {day})
         save.assert_called_once_with([match], [dict(match, startTime="17:00", endTime="21:00")])
-        linked, expected = next(iter(status.values()))
-        self.assertEqual((linked["StartTime"], linked["EndTime"]), expected)
-        self.assertEqual(expected, ("17:00", "21:00"))
 
     def test_network_failure_keeps_last_successful_schedules(self):
         schedule = fixtures.parse_schedule(card("29 Νοεμβρίου 2026", "Κλεάνθης Βικελίδης"))
