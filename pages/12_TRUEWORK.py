@@ -1,5 +1,5 @@
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
@@ -74,18 +74,79 @@ def names(values):
     return ", ".join(sorted(values, key=str.casefold)) or "—"
 
 
-st.caption("Η κάλυψη προκύπτει από τις αναθέσεις και τις διαθέσιμες παρουσίες. "
-           "Οι απουσίες εμφανίζονται όταν συνδέονται με συγκεκριμένη βάρδια.")
-projects = sorted(by_project, key=lambda pid: project_name(pid).casefold())
-counts = status_counts(shifts)
-project_count, shift_count, absence_count, vacancy_count = st.columns(4)
-project_count.metric("Έργα", len(by_project))
-shift_count.metric("Βάρδιες", len(shifts))
-absence_count.metric("Βάρδιες με απουσίες", sum(bool(shift.absences) for shift in shifts))
-vacancy_count.metric("Ακάλυπτες ή μερικώς ακάλυπτες", counts[report.UNSTAFFED] + counts[report.PARTIAL])
+def hour_columns(rows):
+    scheduled = sum(shift.scheduled_minutes for shift in rows)
+    actual = sum(shift.actual_minutes for shift in rows)
+    estimated = sum(shift.estimated_minutes for shift in rows)
+    return {
+        "Προγραμματισμένες ώρες": round(scheduled / 60, 2),
+        "Πραγματικές καταχωρισμένες": round(actual / 60, 2),
+        "Εκτίμηση από αναθέσεις": round(estimated / 60, 2),
+        "Ώρες ελέγχου": round((actual + estimated) / 60, 2),
+    }
 
-summary, detail = st.tabs(["Σύνοψη μήνα", "Ανά έργο"])
+
+projects = sorted(by_project, key=lambda pid: project_name(pid).casefold())
+proforma, summary, detail = st.tabs(["Προτιμολόγιο", "Σύνοψη μήνα", "Ανά έργο"])
+with proforma:
+    last = end - timedelta(days=1)
+    st.subheader("Προτιμολόγιο εργασιών")
+    st.caption(f"Περίοδος {first:%d/%m/%Y} – {last:%d/%m/%Y} · Ανθρωποώρες")
+    grouped = report.proforma_groups(shifts)
+    if grouped:
+        lines = []
+        for project_id, address, kind in sorted(grouped, key=lambda key: (project_name(key[0]).casefold(), key[1:])):
+            work = grouped[(project_id, address, kind)]
+            lines.append({
+                "Έργο": project_name(project_id),
+                "Διεύθυνση": address or "—",
+                "Είδος εργασίας": kind,
+                "Βάρδιες": len(work),
+                **hour_columns(work),
+                "Ημερομηνίες": ", ".join(f"{day:%d/%m}" for day in sorted({shift.day for shift in work})),
+            })
+        active = [shift for work in grouped.values() for shift in work]
+        lines.append({
+            "Έργο": "Σύνολο μήνα", "Διεύθυνση": "—", "Είδος εργασίας": "—",
+            "Βάρδιες": len(active), **hour_columns(active), "Ημερομηνίες": "—",
+        })
+        st.dataframe(pd.DataFrame(lines), hide_index=True, width="stretch")
+        st.caption("Οι ώρες ελέγχου είναι οι καταχωρισμένες πραγματικές ώρες και οι ώρες "
+                   "από το πρόγραμμα για το προσωπικό χωρίς καταχώριση. Τα σύνολα αφορούν ενεργές, επιβεβαιωμένες βάρδιες.")
+    else:
+        st.info("Για τον μήνα αυτό υπάρχουν βάρδιες σε αναμονή επιβεβαίωσης ή ακυρωμένες βάρδιες.")
+
+    with st.expander("Ανάλυση ανά ημερομηνία"):
+        selection = st.selectbox(
+            "Έργο", [None, *projects], key="truework_proforma_project",
+            format_func=lambda pid: "Όλα τα έργα" if pid is None else project_name(pid),
+        )
+        breakdown = shifts if selection is None else by_project[selection]
+        rows = []
+        for shift in breakdown:
+            hours = hour_columns([shift])
+            if shift.cancelled or shift.pending:
+                hours["Ώρες ελέγχου"] = None
+            rows.append({
+                "Ημερομηνία": shift.day.strftime("%d/%m/%Y"),
+                "Έργο": project_name(shift.project_id),
+                "Διεύθυνση": shift.address or "—",
+                "Είδος εργασίας": shift.kind,
+                "Ωράριο": f"{shift.start}–{shift.end}",
+                "Κάλυψη": shift.status,
+                **hours,
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
 with summary:
+    st.caption("Η κάλυψη προκύπτει από τις αναθέσεις και τις διαθέσιμες παρουσίες. "
+               "Οι απουσίες εμφανίζονται όταν συνδέονται με συγκεκριμένη βάρδια.")
+    counts = status_counts(shifts)
+    project_count, shift_count, absence_count, vacancy_count = st.columns(4)
+    project_count.metric("Έργα", len(by_project))
+    shift_count.metric("Βάρδιες", len(shifts))
+    absence_count.metric("Βάρδιες με απουσίες", sum(bool(shift.absences) for shift in shifts))
+    vacancy_count.metric("Ακάλυπτες ή μερικώς ακάλυπτες", counts[report.UNSTAFFED] + counts[report.PARTIAL])
     rows = []
     for project_id in projects:
         project_shifts = by_project[project_id]
