@@ -257,6 +257,12 @@ def generate_gantt_chart(
                 " | ".join(free_notes), g["SupportRoles"]
             ))
 
+            if g["IsStadium"] and not g["is_cancelled"]:
+                title, g["Notes"] = stadium_tracking.match_bar_text(
+                    g["Project"], g["Notes"], g["StartTime"], g["EndTime"],
+                )
+                g["ProjectDisplay"] = title + g["ProjectDisplay"][len(g["Project"]):]
+
             export_data.append({
                 "Ημερομηνία": curr_date.strftime("%d/%m/%Y"),
                 "Ημέρα": day_names_gr[i],

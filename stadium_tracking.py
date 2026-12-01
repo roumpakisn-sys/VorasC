@@ -18,6 +18,14 @@ MATCH_NO_STAFF = "Χωρίς προσωπικό"
 MATCH_PENDING = "Εκκρεμούν παρουσίες"
 MATCH_COMPLETE = "Ολοκληρώθηκε"
 STATUSES = ("Εκκρεμεί", "Σε εξέλιξη", "Ολοκληρώθηκε")
+_CLOCK_TEXT = r"(?:[01]?\d|2[0-3])(?P<separator>[:.])[0-5]\d(?![\d:.])"
+_CLOCK = re.compile(r"(?<![\d:.])" + _CLOCK_TEXT)
+_KICKOFF_TEXT = re.compile(
+    r"(?P<label>\b(?:[ΕΈ]ναρξη\s+(?:του\s+)?αγ[ωώ]να|[ώω]ρα\s+αγ[ωώ]να|αγ[ωώ]νας)"
+    r"(?:\s+στις)?\s*[:=–—-]?\s*)" + _CLOCK_TEXT,
+    re.IGNORECASE,
+)
+_ARIS_MATCH_TITLE = re.compile(r"\bΑΡΗΣ\s*[-–—/]\s*([^\W\d_]+)")
 CATEGORIES = (
     "Δάπεδα", "WC", "Υαλοπίνακες", "Γραφεία / επιφάνειες", "Κερκίδες",
     "Κουζίνα", "Απορρίμματα", "Απολύμανση", "Αναλώσιμα", "Εξωτερικοί χώροι",
@@ -194,6 +202,29 @@ def reschedule_match_bar(bar, scheduled, hours):
         return [], []
     start, end = hours
     return before, [dict(row, startTime=start, endTime=end) for row in before]
+
+
+def match_bar_text(project, notes, start, end):
+    """Show kickoff from the saved match window, keeping the project and raw notes intact."""
+    label = _normalized_label(project)
+    if _normalized_label(PRE_MATCH_PROJECT) in label:
+        return project, notes
+    kickoff = datetime.strptime(start, "%H:%M") + timedelta(hours=2)
+    if (kickoff + timedelta(hours=2)).strftime("%H:%M") != end:
+        return project, notes
+    kickoff_text = kickoff.strftime("%H:%M")
+
+    def format_time(match):
+        return kickoff_text.replace(":", match["separator"])
+
+    def format_label(match):
+        return match["label"] + format_time(match)
+
+    title, replacements = _KICKOFF_TEXT.subn(format_label, project)
+    matchup = _ARIS_MATCH_TITLE.search(label)
+    if not replacements and matchup and matchup[1] not in STADIUM_WORDS and len(_CLOCK.findall(title)) == 1:
+        title = _CLOCK.sub(format_time, title)
+    return title, _KICKOFF_TEXT.sub(format_label, notes)
 
 
 def worked_minutes(arrival, departure, break_minutes):
