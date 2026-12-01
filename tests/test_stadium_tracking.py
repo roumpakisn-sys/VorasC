@@ -182,6 +182,15 @@ class StadiumTrackingTests(unittest.TestCase):
         self.assertEqual(tracking.match_bar_text("ΑΡΗΣ – ΑΕΚ 22:30", "", "21:00", "01:00"),
                          ("ΑΡΗΣ – ΑΕΚ 23:00", ""))
 
+    def test_match_display_updates_the_panserraikos_cup_title_without_a_dash(self):
+        title = "ΑΡΗΣ ΠΑΝΣΕΡΡΑΙΚΟΣ ΣΤΙΣ 18:00 (ΚΥΠΕΛΛΟ)"
+        notes = "Συνάντηση στις 16:30"
+        self.assertEqual(tracking.match_bar_text(title, notes, "17:00", "21:00"), (
+            "ΑΡΗΣ ΠΑΝΣΕΡΡΑΙΚΟΣ ΣΤΙΣ 19:00 (ΚΥΠΕΛΛΟ)", notes,
+        ))
+        title = "ΑΡΗΣ ΓΗΠΕΔΟ ΣΤΙΣ 18:00"
+        self.assertEqual(tracking.match_bar_text(title, notes, "17:00", "21:00"), (title, notes))
+
     def test_match_display_keeps_other_stadium_times(self):
         self.assertEqual(tracking.match_bar_text("ΑΡΗΣ ΓΗΠΕΔΟ 18.00", "Παράδοση 18.00", "17:00", "21:00"),
                          ("ΑΡΗΣ ΓΗΠΕΔΟ 18.00", "Παράδοση 18.00"))
