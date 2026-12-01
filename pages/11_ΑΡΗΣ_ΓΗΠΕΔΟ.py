@@ -230,17 +230,20 @@ def save_matches(rows):
     st.rerun()
 
 
+def deleted_match_shift_ids(ids):
+    rows = client.table("deleted_records").select("record_id").eq(
+        "table_name", "assignments",
+    ).in_("record_id", ids).execute().data
+    return {str(row["record_id"]) for row in rows}
+
+
 def available_match_shift_ids(match_day):
     occupied = {str(row["id"]) for row in state.assignments}
     generation = 0
     while True:
         ids = tracking.match_shift_ids(match_day, generation)
-        if occupied.isdisjoint(ids):
-            deleted = client.table("deleted_records").select("record_id").eq(
-                "table_name", "assignments",
-            ).in_("record_id", ids).limit(1).execute().data
-            if not deleted:
-                return ids
+        if occupied.isdisjoint(ids) and not deleted_match_shift_ids(ids):
+            return ids
         generation += 1
 
 
@@ -330,6 +333,44 @@ def match_table(rows, readiness, attendance_by_day, section):
                 complete_match_details(match_day, row)
 
 
+def sync_match_shift_hours(scheduled, bars):
+    official = {kind: schedule for kind, schedule in schedules.items() if kind not in sources_failed}
+    published = fixtures.match_rows([], official, today, date.max)
+    windows = tracking.published_shift_hours(published)
+    if not windows:
+        return set()
+
+    occupied = {str(row["id"]) for row in state.assignments}
+    updated_days = set()
+    for (match_day, title), (start, end) in windows.items():
+        try:
+            bar = tracking.find_match_bar(
+                match_day, title, (start, end), bars.get(match_day, ()), occupied, deleted_match_shift_ids,
+            )
+            if bar is None or (bar["StartTime"], bar["EndTime"]) == (start, end):
+                continue
+            ids = bar["AssignmentIds"]
+            recorded = client.table("stadium_attendance").select("assignment_id").eq(
+                "work_date", match_day.isoformat(),
+            ).eq("project_id", bar["ProjectId"]).in_("assignment_id", ids).limit(1).execute().data
+        except Exception:
+            st.warning(f"Δεν επιβεβαιώθηκε το ωράριο της βάρδιας στις {match_day:%d/%m/%Y}.")
+            continue
+        if recorded:
+            st.warning(f"Η βάρδια στις {match_day:%d/%m/%Y} έχει καταχωρισμένες παρουσίες. Ελέγξτε το νέο ωράριο {start}–{end}.")
+            continue
+
+        before = [row for row in scheduled[match_day] if row["id"] in ids]
+        after = [dict(row, startTime=start, endTime=end) for row in before]
+        if utils.save_assignment_batch(before, after) is None:
+            st.warning(f"Εκκρεμεί το νέο ωράριο για {bar['Project']} στις {match_day:%d/%m/%Y} · {start}–{end}.")
+            continue
+        updated_days.add(match_day)
+        st.success(f"{bar['Project']} · {match_day:%d/%m/%Y} · Νέο ωράριο {start}–{end}")
+
+    return updated_days
+
+
 def render_matches():
     st.caption("Κλεάνθης Βικελίδης · Επίσημο πρόγραμμα ΠΑΕ ΑΡΗΣ")
     if sources_failed:
@@ -341,6 +382,12 @@ def render_matches():
     match_days = {date.fromisoformat(row["match_date"]) for row in (*upcoming, *matches)}
     scheduled = {match_day: state.assignments_by_date.get(match_day, []) for match_day in match_days}
     bars = {match_day: bars_for_day(match_day, rows, include_unstaffed=True) for match_day, rows in scheduled.items()}
+    updated_days = sync_match_shift_hours(scheduled, bars)
+    if updated_days:
+        utils.rebuild_schedule_indexes()
+        for match_day in updated_days:
+            scheduled[match_day] = state.assignments_by_date.get(match_day, [])
+            bars[match_day] = bars_for_day(match_day, scheduled[match_day], include_unstaffed=True)
     extra_days = {
         match_day for match_day, groups in bars.items()
         if not month_start <= match_day < next_month and groups and all(bar["HasAssignedEmployee"] for bar in groups)
@@ -399,9 +446,9 @@ def render_matches():
                     save_matches([{"match_date": day.isoformat(), "competition": competition}])
 
 
+with matches_tab:
+    render_matches()
 with summary_tab:
     render_summary()
 with attendance_tab:
     render_attendance(day, _on_date(attendance))
-with matches_tab:
-    render_matches()
