@@ -1,6 +1,7 @@
 """Readable before/after audit details for confirmed Gantt saves."""
 from datetime import date
 
+import placement_company
 import placement_details
 import placement_roles
 import placement_hours
@@ -28,6 +29,7 @@ def format_assignment_changes(before, after, employees=(), projects=()):
     def fields(row):
         notes, roles = placement_roles.split_notes(row.get('notes'))
         notes, details = placement_details.split_notes(notes)
+        notes, company = placement_company.split_notes(notes)
         notes, actual_hours = placement_hours.split_notes(notes)
         notes, visit = periodic_visits.split_notes(notes)
         notes, pending = placement_confirmation.split_notes(notes)
@@ -45,6 +47,7 @@ def format_assignment_changes(before, after, employees=(), projects=()):
             'Γενικός καθαρισμός': 'Ναι' if row.get('is_general') else 'Όχι',
             'Επαναλαμβανόμενη σειρά': row.get('recurring_id') or '',
             'Παρατηρήσεις': notes,
+            'Εταιρεία υαλοπινάκων': placement_company.COMPANIES.get(company, ''),
             'Επιβεβαίωση πελάτη': placement_confirmation.PENDING_LABEL if pending is not None else '',
             'Επανεπικοινωνία': day(pending),
             'Περιοδική εργασία': visit['name'] if visit else '',

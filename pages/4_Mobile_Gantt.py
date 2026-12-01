@@ -11,6 +11,7 @@ import gantt_live_view
 import gantt_search
 import placement_roles
 import placement_details
+import placement_company
 import placement_confirmation
 import placement_hours
 from gantt_helpers import get_local_today, normalize_id_list, clean_conflict_leave_notes
@@ -649,6 +650,9 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
             key=f"mqa_color_{qa_rc}",
         )
 
+        add_company = placement_company.for_blue(
+            placement_company.inputs(key=f"mqa_company_{qa_rc}"), config.BASIC_COLORS[color_choice],
+        )
         add_notes = st.text_input(
             "Παρατηρήσεις",
             key=f"mqa_notes_{qa_rc}",
@@ -744,6 +748,7 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
                         new_assignment["notes"] = placement_confirmation.combine_notes(
                             new_assignment["notes"], add_confirmation,
                         )
+                        new_assignment["notes"] = placement_company.combine_notes(new_assignment["notes"], add_company)
                         new_assigns.append(new_assignment)
 
                 periodic_visits.confirm_spacing([], new_assigns, add_spacing_key, override=add_spacing_override)
@@ -864,6 +869,10 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                     index=default_color_idx,
                 )
 
+                edit_company = placement_company.for_blue(
+                    placement_company.inputs(key=f"mobile_edit_company{edit_suffix}", default=target_group.get("Company", "")),
+                    config.BASIC_COLORS[edit_color],
+                )
                 target_free_notes, target_support_roles = placement_roles.split_notes(target_group.get("Notes", ""))
                 target_support_roles = target_group.get("SupportRoles", target_support_roles)
                 target_free_notes, _ = placement_details.split_notes(target_free_notes)
@@ -1032,6 +1041,9 @@ with st.expander("✏️ Επεξεργασία Μπάρας", expanded=bool(st.
                                 }
                                 new_assignment["notes"] = placement_confirmation.combine_notes(
                                     new_assignment["notes"], edit_confirmation,
+                                )
+                                new_assignment["notes"] = placement_company.combine_notes(
+                                    new_assignment["notes"], edit_company,
                                 )
                                 new_assigns.append(new_assignment)
 
