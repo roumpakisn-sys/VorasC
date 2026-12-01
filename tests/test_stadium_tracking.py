@@ -1,6 +1,7 @@
 from datetime import date, time
 import unittest
 
+import placement_details
 import stadium_tracking as tracking
 
 
@@ -59,6 +60,8 @@ class StadiumTrackingTests(unittest.TestCase):
             day, "19:30", "  Αστέρας  ", [pre_match],
         )
         self.assertEqual(match_project["name"], "ΑΡΗΣ – Αστέρας")
+        self.assertEqual(placement_details.split_match_link(shifts[0]["notes"]), ("", "ΑΣΤΕΡΑΣ"))
+        self.assertEqual(shifts[1]["notes"], "")
         self.assertIsNone(pre_match_project)
         self.assertEqual(shifts[1]["projectId"], "before")
         self.assertEqual([(r["startTime"], r["endTime"]) for r in shifts], [
@@ -190,6 +193,28 @@ class StadiumTrackingTests(unittest.TestCase):
         ))
         title = "ΑΡΗΣ ΓΗΠΕΔΟ ΣΤΙΣ 18:00"
         self.assertEqual(tracking.match_bar_text(title, notes, "17:00", "21:00"), (title, notes))
+
+    def test_linked_match_title_gets_its_kickoff_with_or_without_existing_time(self):
+        for title, expected in (
+            ("ΑΡΗΣ – Π.Α.Ο.Κ.", "ΑΡΗΣ – Π.Α.Ο.Κ. · Έναρξη αγώνα 20:15"),
+            ("ΑΡΗΣ ΠΑΟΚ ΣΤΙΣ 19.30", "ΑΡΗΣ ΠΑΟΚ ΣΤΙΣ 20.15"),
+            ("ΑΡΗΣ ΑΕΚ ΣΤΙΣ 19:30 (SUPER LEAGUE)", "ΑΡΗΣ ΑΕΚ ΣΤΙΣ 20:15 (SUPER LEAGUE)"),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(tracking.match_bar_text(title, "", "18:15", "22:15", linked=True), (expected, ""))
+
+    def test_matches_with_current_hours_are_linked_once_and_keep_notes(self):
+        day = date(2026, 12, 20)
+        row = dict(id="worker", notes="Παρατήρηση", startTime="17:30:00", endTime="21:30:00")
+        bar = dict(Date=day, Project="ΑΡΗΣ ΑΕΚ", AssignmentIds=["worker"], StartTime="17:30", EndTime="21:30")
+        hours = ("17:30", "21:30")
+        before, after = tracking.reschedule_match_bar(bar, [row], hours, match_title="ΑΡΗΣ Α.Ε.Κ.")
+        self.assertEqual(before, [row])
+        self.assertEqual(after, [dict(row, notes=placement_details.with_match_link(row["notes"], "ΑΕΚ"))])
+        updated_notes = placement_details.combine_notes(after[0]["notes"], {"address": "Δοκιμή"})
+        self.assertEqual(placement_details.split_match_link(updated_notes)[1], "ΑΕΚ")
+        self.assertEqual(placement_details.split_notes(updated_notes)[0], row["notes"])
+        self.assertEqual(tracking.reschedule_match_bar(bar, after, hours, match_title="ΑΡΗΣ ΑΕΚ"), ([], []))
 
     def test_match_display_keeps_other_stadium_times(self):
         self.assertEqual(tracking.match_bar_text("ΑΡΗΣ ΓΗΠΕΔΟ 18.00", "Παράδοση 18.00", "17:00", "21:00"),

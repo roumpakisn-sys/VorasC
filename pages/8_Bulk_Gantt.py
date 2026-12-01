@@ -126,7 +126,11 @@ def build_delta(record, operation, options):
         return {"employeeId": options["new_employee"]}
     if operation == "Μεταφορά ημερομηνίας":
         day = as_date(record.get("date")) + timedelta(days=options["days"])
-        return {"date": day.isoformat()}
+        changes = {"date": day.isoformat()}
+        notes, opponent = placement_details.split_match_link(record.get("notes"))
+        if opponent and day != as_date(record.get("date")):
+            changes["notes"] = notes
+        return changes
     if operation == "Μετατόπιση ωραρίου":
         return shift_times(record, options["minutes"])
     if operation == "Κοινό νέο ωράριο":
@@ -135,7 +139,11 @@ def build_delta(record, operation, options):
             result["arrivalTime"] = options["arrival"]
         return result
     if operation == "Αλλαγή έργου":
-        return {"projectId": options["project"]}
+        changes = {"projectId": options["project"]}
+        notes, opponent = placement_details.split_match_link(record.get("notes"))
+        if opponent and str(options["project"]) != str(record.get("projectId")):
+            changes["notes"] = notes
+        return changes
     if operation == "Προσθήκη παρατήρησης":
         previous = str(record.get("notes") or "").strip()
         note = options["notes"].strip()
@@ -159,7 +167,9 @@ def build_delta(record, operation, options):
         _, pending = placement_confirmation.split_notes(record.get("notes"))
         notes = placement_confirmation.combine_notes(periodic_visits.combine_notes(notes, link), pending)
         company = placement_company.split_notes(record.get("notes"))[1]
-        return {"notes": placement_company.combine_notes(notes, company)}
+        notes = placement_company.combine_notes(notes, company)
+        _, opponent = placement_details.split_match_link(record.get("notes"))
+        return {"notes": placement_details.with_match_link(notes, opponent) if opponent else notes}
     raise ValueError("Άγνωστη ενέργεια")
 
 
@@ -378,7 +388,7 @@ if preview:
                          "Έργο μετά": proj_map.get(str(after.get("projectId")), "Άγνωστο"),
                          "Εργαζόμενος μετά": emp_map.get(str(after.get("employeeId")), "Χωρίς προσωπικό"),
                          "Ωράριο μετά": f"{fmt(after.get('startTime'))}–{fmt(after.get('endTime'))}",
-                         "Παρατηρήσεις μετά": str(after.get("notes") or "")})
+                         "Παρατηρήσεις μετά": placement_details.split_match_link(after.get("notes"))[0]})
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         st.caption("Για λόγους ασφάλειας, δεν εφαρμόζονται αλλαγές σε πρότυπα επανάληψης. Μόνο οι επιλεγμένες εγγραφές θα ενημερωθούν.")
         warnings = periodic_visits.spacing_warnings(

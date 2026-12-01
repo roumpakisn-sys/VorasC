@@ -1113,6 +1113,11 @@ if not presentation_mode:
                                     new_assignment["notes"] = placement_company.combine_notes(
                                         new_assignment["notes"], edit_company,
                                     )
+                                    if (target_group.get("MatchOpponent") and current_edit_date == target_group["Date"]
+                                            and final_edit_proj_id == target_group["ProjectId"]):
+                                        new_assignment["notes"] = placement_details.with_match_link(
+                                            new_assignment["notes"], target_group["MatchOpponent"],
+                                        )
                                     new_assigns.append(new_assignment)
                                 if has_blocking_error:
                                     break

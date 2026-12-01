@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import config
+import placement_details
 import placement_hours
 
 
@@ -20,6 +21,7 @@ MATCH_COMPLETE = "Ολοκληρώθηκε"
 STATUSES = ("Εκκρεμεί", "Σε εξέλιξη", "Ολοκληρώθηκε")
 _CLOCK_TEXT = r"(?:[01]?\d|2[0-3])(?P<separator>[:.])[0-5]\d(?![\d:.])"
 _CLOCK = re.compile(r"(?<![\d:.])" + _CLOCK_TEXT)
+_MATCH_AT_TIME = re.compile(r"(?P<label>\bστις\s+)" + _CLOCK_TEXT, re.IGNORECASE)
 _KICKOFF_TEXT = re.compile(
     r"(?P<label>\b(?:[ΕΈ]ναρξη\s+(?:του\s+)?αγ[ωώ]να|[ώω]ρα\s+αγ[ωώ]να|αγ[ωώ]νας)"
     r"(?:\s+στις)?\s*[:=–—-]?\s*)" + _CLOCK_TEXT,
@@ -111,7 +113,7 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
     color = config.BASIC_COLORS["Κίτρινο"]
     shifts, new_projects = [], []
     project_ids = {str(project["id"]) for project in projects}
-    for title, start_time, end_time in specs:
+    for index, (title, start_time, end_time) in enumerate(specs):
         label = _normalized_label(title)
         existing = next((project for project in projects if _normalized_label(project["name"]) == label), None)
         if existing:
@@ -125,7 +127,8 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
         shifts.append({
             "employeeId": "", "projectId": project_id, "date": match_day,
             "arrivalTime": "", "startTime": start_time, "endTime": end_time,
-            "colorName": "Κίτρινο", "colorHex": color, "notes": "",
+            "colorName": "Κίτρινο", "colorHex": color,
+            "notes": placement_details.with_match_link("", _match_title_key(opponent)) if index == 0 else "",
             "is_cancelled": False, "cancel_reason": "", "recurring_id": None, "is_general": False,
         })
     return shifts, new_projects
@@ -133,7 +136,8 @@ def build_match_shifts(match_day, kickoff, opponent, projects):
 
 
 def _match_title_key(title):
-    return " ".join(re.findall(r"[^\W_]+", _normalized_label(title)))
+    label = re.sub(r"(?<=[^\W\d_])\.(?=[^\W\d_])", "", _normalized_label(title))
+    return " ".join(re.findall(r"[^\W_]+", label))
 
 
 def match_shift_key(match):
@@ -159,6 +163,7 @@ def find_match_bar(match_day, title, bars, occupied, deleted_ids, *, single_fixt
     title = _match_title_key(title)
     opponent = title.removeprefix("ΑΡΗΣ ")
     pre_match_title = f" {_match_title_key(PRE_MATCH_PROJECT)} "
+    linked_bars = []
     named_bars = []
     generated_bars = {}
     pre_match_ids = set()
@@ -169,11 +174,18 @@ def find_match_bar(match_day, title, bars, occupied, deleted_ids, *, single_fixt
         if pre_match_title in name:
             pre_match_ids.update(map(str, bar["AssignmentIds"]))
             continue
+        linked_opponent = bar.get("MatchOpponent")
+        if linked_opponent and linked_opponent != opponent:
+            continue
+        if linked_opponent:
+            linked_bars.append(bar)
         same_teams = " ΑΡΗΣ " in name and f" {opponent} " in name
         if same_teams and not bar.get("RecurringId"):
             named_bars.append(bar)
-        if single_fixture or same_teams:
+        if single_fixture or same_teams or linked_opponent:
             generated_bars.update((str(row_id), bar) for row_id in bar["AssignmentIds"])
+    if len(linked_bars) == 1:
+        return linked_bars[0]
     if not generated_bars:
         return None
 
@@ -194,22 +206,26 @@ def find_match_bar(match_day, title, bars, occupied, deleted_ids, *, single_fixt
         if match_id in deleted and paired_fallback is not None:
             return paired_fallback
         if not deleted and before_id not in occupied:
-            return four_hour_bars[0] if len(four_hour_bars) == 1 else None
+            return four_hour_bars[0] if not linked_bars and len(four_hour_bars) == 1 else None
 
 
-def reschedule_match_bar(bar, scheduled, hours):
-    """Keep assignment identities, actual hours and notes on a planned time change."""
-    if (bar["StartTime"], bar["EndTime"]) == hours:
-        return [], []
+def reschedule_match_bar(bar, scheduled, hours, *, match_title=""):
+    """Update a linked shift without replacing its roster or attendance notes."""
+    hours_changed = (bar["StartTime"], bar["EndTime"]) != hours
     ids = {str(row_id) for row_id in bar["AssignmentIds"]}
     before = [row for row in scheduled if str(row["id"]) in ids]
     if len(before) != len(ids):
         return [], []
+    opponent = _match_title_key(match_title).removeprefix("ΑΡΗΣ ")
     start, end = hours
-    return before, [dict(row, startTime=start, endTime=end) for row in before]
+    after = [dict(row, startTime=start, endTime=end) if hours_changed else dict(row) for row in before]
+    if opponent:
+        for row in after:
+            row["notes"] = placement_details.with_match_link(row.get("notes"), opponent)
+    return (before, after) if before != after else ([], [])
 
 
-def match_bar_text(project, notes, start, end):
+def match_bar_text(project, notes, start, end, *, linked=False):
     """Show kickoff from the saved match window, keeping the project and raw notes intact."""
     label = _normalized_label(project)
     if _normalized_label(PRE_MATCH_PROJECT) in label:
@@ -228,9 +244,13 @@ def match_bar_text(project, notes, start, end):
     title, replacements = _KICKOFF_TEXT.subn(format_label, project)
     if not replacements:
         title, replacements = _ARIS_TIMED_FIXTURE.subn(format_label, title)
+    if not replacements and linked and len(_MATCH_AT_TIME.findall(title)) == 1:
+        title, replacements = _MATCH_AT_TIME.subn(format_label, title)
     matchup = _ARIS_MATCH_TITLE.search(label)
-    if not replacements and matchup and matchup[1] not in STADIUM_WORDS and len(_CLOCK.findall(title)) == 1:
-        title = _CLOCK.sub(format_time, title)
+    if not replacements and (linked or (matchup and matchup[1] not in STADIUM_WORDS)) and len(_CLOCK.findall(title)) == 1:
+        title, replacements = _CLOCK.subn(format_time, title)
+    if linked and not replacements:
+        title = f"{title} · Έναρξη αγώνα {kickoff_text}"
     return title, _KICKOFF_TEXT.sub(format_label, notes)
 
 
