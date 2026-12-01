@@ -8,6 +8,7 @@ import periodic_visits
 import placement_confirmation
 import placement_details
 import placement_hours
+import stadium_tracking
 from gantt_helpers import assignment_absence_names, assignment_color
 from replacement_engine import as_date, is_cancelled, leave_dates_hit, minutes_worked
 
@@ -17,6 +18,8 @@ PARTIAL = "Μερικώς ακάλυπτη"
 UNSTAFFED = "Ακάλυπτη"
 CANCELLED = "Ακυρωμένη"
 PENDING = placement_confirmation.PENDING_LABEL
+ATTENDANCE_PENDING = "Εκκρεμούν παρουσίες"
+UNLINKED_ATTENDANCE = "Παρουσίες χωρίς σύνδεση βάρδιας"
 
 
 @dataclass
@@ -40,9 +43,19 @@ class Shift:
     scheduled_minutes: int = 0
     actual_minutes: float = 0
     estimated_minutes: int = 0
+    stadium: bool = False
+    has_schedule: bool = True
+    unrecorded_slots: int = 0
+    attendance: list[dict] = field(default_factory=list)
+
+    @property
+    def schedule(self):
+        return f"{self.start}–{self.end}" if self.has_schedule else "—"
 
     @property
     def kind(self):
+        if not self.has_schedule:
+            return UNLINKED_ATTENDANCE
         if self.visit_name is not None:
             return f"Περιοδική επίσκεψη · {self.visit_name}" if self.visit_name else "Περιοδική επίσκεψη"
         if self.regular:
@@ -57,6 +70,10 @@ class Shift:
             return CANCELLED
         if self.pending:
             return PENDING
+        if not self.has_schedule:
+            return UNLINKED_ATTENDANCE
+        if self.unrecorded_slots:
+            return ATTENDANCE_PENDING
         if not self.workers:
             return UNSTAFFED
         if self.vacancies:
@@ -77,8 +94,26 @@ def _slot_key(assignment_id, project_id, day):
     return str(assignment_id), str(project_id), day
 
 
-def month_shifts(assignments, employees, leaves, attendance=()):
-    """Aggregate slots by shift while keeping every unfilled position visible."""
+def _add_stadium_attendance(shift, records, employees):
+    present, absent = set(), set()
+    for employee_id, row in records.items():
+        name = row.get("employee_name") or employees.get(employee_id) or "Άγνωστος εργαζόμενος"
+        shift.attendance.append({**row, "employee_name": name})
+        if row.get("did_work", True):
+            present.add(name)
+            shift.actual_minutes += row.get("worked_minutes") or 0
+        else:
+            absent.add(name)
+    shift.workers.update(present)
+    shift.absences.update(absent)
+    if absent:
+        shift.replacements.update(present - absent)
+    return bool(present)
+
+
+def month_shifts(assignments, employees, leaves, attendance=(), *, projects=None):
+    """Use recorded stadium attendance and the existing coverage rules for other projects."""
+    projects = projects or {}
     leaves_by_employee = defaultdict(list)
     for leave in leaves:
         leaves_by_employee[str(leave.get("employeeId") or "")].append(leave)
@@ -88,6 +123,7 @@ def month_shifts(assignments, employees, leaves, attendance=()):
         key = _slot_key(row["assignment_id"], row["project_id"], as_date(row["work_date"]))
         attendance_by_slot[key][str(row["employee_id"])] = row
 
+    stadium_project_ids = {project_id for _, project_id, _ in attendance_by_slot}
     shifts = {}
     for row in assignments:
         day = as_date(row.get("date"))
@@ -104,20 +140,34 @@ def month_shifts(assignments, employees, leaves, attendance=()):
         key = (project_id, day, start, end, arrival, address, is_general,
                visit["visit_id"] if visit else None, cancelled, pending, cancel_reason)
         if key not in shifts:
+            project = projects.get(row.get("projectId")) or {}
+            project_name = project.get("name") or ""
+            display = placement_details.project_label(project_name, details)
+            if visit:
+                display += " | " + visit["name"]
+            stadium = project_id in stadium_project_ids or stadium_tracking.is_stadium_bar({
+                "Project": project_name, "ProjectDisplay": display, "ColorHex": assignment_color(row, project),
+            })
             shifts[key] = Shift(
                 project_id, day, start, end, arrival, address, cancelled, pending, cancel_reason,
-                is_general=is_general, visit_name=visit["name"] if visit else None,
+                is_general=is_general, visit_name=visit["name"] if visit else None, stadium=stadium,
             )
         shift = shifts[key]
         shift.regular |= bool(row.get("recurring_id"))
         scheduled = minutes_worked(row)
         shift.scheduled_minutes += scheduled
-        absence_names = assignment_absence_names(notes)
-        records = attendance_by_slot.get(_slot_key(row.get("id"), project_id, day), {})
         employee_id = str(row.get("employeeId") or "").strip()
-        for recorded_id, record in records.items():
-            if not record.get("did_work", True):
-                absence_names.add(record.get("employee_name") or employees.get(recorded_id) or "Άγνωστος εργαζόμενος")
+        if shift.stadium:
+            records = attendance_by_slot.pop(_slot_key(row.get("id"), project_id, day), {})
+            worked = _add_stadium_attendance(shift, records, employees)
+            if not cancelled and not worked:
+                if employee_id and employee_id not in records:
+                    shift.unrecorded_slots += 1
+                else:
+                    shift.vacancies += 1
+            continue
+
+        absence_names = assignment_absence_names(notes)
         shift.absences.update(absence_names)
         if cancelled:
             continue
@@ -125,30 +175,34 @@ def month_shifts(assignments, employees, leaves, attendance=()):
             shift.vacancies += 1
             continue
 
-        record = records.get(employee_id)
-        name = employees.get(employee_id) or (record or {}).get("employee_name") or "Άγνωστος εργαζόμενος"
+        name = employees.get(employee_id) or "Άγνωστος εργαζόμενος"
         employee_leaves = leaves_by_employee.get(employee_id)
-        on_leave = (record is None and employee_leaves and scheduled > 0
-                    and leave_dates_hit(employee_id, row, employee_leaves))
-        if on_leave or (record is not None and not record.get("did_work", True)):
-            shift.absences.add((record or {}).get("employee_name") or name)
+        if employee_leaves and scheduled > 0 and leave_dates_hit(employee_id, row, employee_leaves):
+            shift.absences.add(name)
             shift.vacancies += 1
         else:
             shift.workers.add(name)
-            recorded_minutes = record.get("worked_minutes") if record is not None else None
-            if recorded_minutes is None:
-                actual_hours = placement_hours.split_notes(notes)[1]
-                if actual_hours is not None:
-                    recorded_minutes = actual_hours * 60
-            if recorded_minutes is None:
+            actual_hours = placement_hours.split_notes(notes)[1]
+            if actual_hours is None:
                 shift.estimated_minutes += scheduled
             else:
-                shift.actual_minutes += recorded_minutes
+                shift.actual_minutes += actual_hours * 60
 
             if any(absent.casefold() != name.casefold() for absent in absence_names):
                 shift.replacements.add(name)
 
-    return sorted(shifts.values(), key=lambda s: (s.day, s.start, s.end, s.project_id, s.address))
+    unlinked = {}
+    for (_, project_id, day), records in attendance_by_slot.items():
+        key = (project_id, day)
+        if key not in unlinked:
+            unlinked[key] = Shift(project_id, day, "", "", "", "", False, False, "",
+                                  stadium=True, has_schedule=False)
+        _add_stadium_attendance(unlinked[key], records, employees)
+
+    return sorted(
+        [*shifts.values(), *unlinked.values()],
+        key=lambda shift: (shift.day, not shift.has_schedule, shift.start, shift.end, shift.project_id, shift.address),
+    )
 
 
 def proforma_groups(shifts):

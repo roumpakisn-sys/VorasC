@@ -46,11 +46,16 @@ class TrueworkReportTests(unittest.TestCase):
         self.assertEqual(scheduled_on_leave.status, report.UNSTAFFED)
         [present] = report.month_shifts([assignment], people, [leave], [dict(record, did_work=True)])
         self.assertEqual((present.status, present.absences), (report.COVERED, set()))
-        [covered] = report.month_shifts([dict(assignment, employeeId="cover")], people, [], [record])
+        replacement = dict(assignment, employeeId="cover")
+        [pending] = report.month_shifts([replacement], people, [], [record])
+        self.assertEqual((pending.status, pending.workers), (report.ATTENDANCE_PENDING, set()))
+        replacement_record = dict(record, employee_id="cover", employee_name="Ελένη", did_work=True, worked_minutes=91)
+        [covered] = report.month_shifts([replacement], people, [], [record, replacement_record])
         self.assertEqual((covered.status, covered.absences, covered.replacements),
                          (report.COVERED, {"Μαρία"}, {"Ελένη"}))
-        [unrelated] = report.month_shifts([dict(assignment, projectId="other")], people, [], [record])
+        unrelated, unmatched = report.month_shifts([dict(assignment, projectId="other")], people, [], [record])
         self.assertEqual((unrelated.status, unrelated.absences), (report.COVERED, set()))
+        self.assertEqual((unmatched.status, unmatched.absences), (report.UNLINKED_ATTENDANCE, {"Μαρία"}))
 
     def test_cancelled_and_pending_shifts_are_separate_from_vacancies(self):
         rows = [
@@ -60,7 +65,7 @@ class TrueworkReportTests(unittest.TestCase):
         self.assertCountEqual([shift.status for shift in report.month_shifts(rows, {}, [])],
                               [report.CANCELLED, report.PENDING])
 
-    def test_proforma_uses_exact_attendance_and_keeps_unrecorded_hours_separate(self):
+    def test_proforma_uses_exact_stadium_attendance_for_hours_and_people(self):
         rows = [
             dict(self.slot, id="a", employeeId="e1", recurring_id="r", notes=placement_hours.combine_notes("", 2)),
             dict(self.slot, id="b", employeeId="e2"),
@@ -73,8 +78,9 @@ class TrueworkReportTests(unittest.TestCase):
             dict(assignment_id="d", project_id="p", employee_id="e3", work_date=self.day, did_work=False),
         ]
         [shift] = report.month_shifts(rows, {"e1": "Μαρία", "e2": "Ελένη", "e3": "Νίκος", "e4": "Άννα"}, [], recorded)
-        self.assertEqual((shift.kind, shift.status), ("Τακτικό", report.PARTIAL))
-        self.assertEqual((shift.scheduled_minutes, shift.actual_minutes, shift.estimated_minutes), (900, 91, 180))
+        self.assertEqual((shift.kind, shift.status), ("Τακτικό", report.ATTENDANCE_PENDING))
+        self.assertEqual((shift.scheduled_minutes, shift.actual_minutes, shift.estimated_minutes), (900, 91, 0))
+        self.assertEqual((shift.workers, shift.absences, shift.unrecorded_slots), ({"Μαρία"}, {"Νίκος"}, 2))
 
     def test_proforma_groups_regular_and_periodic_work_and_excludes_cancelled_or_pending(self):
         link = {"task_id": str(UUID(int=1)), "visit_id": str(UUID(int=2)), "name": "Υαλοπίνακες"}
@@ -92,3 +98,26 @@ class TrueworkReportTests(unittest.TestCase):
         self.assertEqual({key[2] for key in grouped}, {"Τακτικό", "Περιοδική επίσκεψη · Υαλοπίνακες", "Γενικός καθαρισμός"})
         self.assertEqual(len(grouped[("p", "", "Τακτικό")]), 2)
         self.assertEqual(grouped[("p", "", "Γενικός καθαρισμός")][0].scheduled_minutes, 240)
+
+    def test_stadium_shift_awaits_attendance_while_other_projects_keep_estimates(self):
+        projects = {"p": {"name": "Πριν τον αγώνα", "color": "#f1c232"}, "other": {"name": "Γραφεία", "color": "#f1c232"}}
+        stadium = dict(self.slot, id="a", employeeId="e", notes=placement_hours.combine_notes("", 2))
+        other = dict(self.slot, id="b", employeeId="e", projectId="other")
+        other_shift, stadium_shift = report.month_shifts([stadium, other], {"e": "Ελένη"}, [], projects=projects)
+        self.assertEqual((stadium_shift.status, stadium_shift.actual_minutes, stadium_shift.estimated_minutes),
+                         (report.ATTENDANCE_PENDING, 0, 0))
+        self.assertEqual((other_shift.status, other_shift.estimated_minutes), (report.COVERED, 180))
+
+    def test_historical_attendance_with_no_matching_assignment_keeps_actual_hours(self):
+        rows = [
+            dict(assignment_id="a", project_id="p", employee_id="e1", employee_name="Μαρία",
+                 work_date=self.day, worked_minutes=120, arrival="09:00:00", departure="11:00:00"),
+            dict(assignment_id="b", project_id="p", employee_id="e2", employee_name="Ελένη",
+                 work_date=self.day, worked_minutes=75, arrival="09:15:00", departure="10:30:00"),
+        ]
+        [shift] = report.month_shifts([], {}, [], rows)
+        self.assertEqual((shift.workers, shift.actual_minutes), ({"Μαρία", "Ελένη"}, 195))
+        self.assertEqual((shift.schedule, shift.status), ("—", report.UNLINKED_ATTENDANCE))
+        self.assertFalse(shift.has_schedule)
+        self.assertEqual(shift.attendance, rows)
+        self.assertEqual(list(report.proforma_groups([shift]).values()), [[shift]])

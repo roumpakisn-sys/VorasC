@@ -39,10 +39,6 @@ year = year_col.number_input("Έτος", min_value=1900, max_value=9998, value=t
 first, end = stadium_tracking.month_bounds(date(year, month, 1))
 
 assignments = report.month_assignments(state.assignments_by_date, state.proj_map, first, end)
-if not assignments:
-    st.info("Δεν υπάρχουν κίτρινες βάρδιες για τον επιλεγμένο μήνα.")
-    st.stop()
-
 attendance = []
 if utils.supabase is not None:
     try:
@@ -56,7 +52,13 @@ if utils.supabase is not None:
 
 employees = {str(row["id"]): row.get("name") for row in state.employees}
 project_names = {str(row["id"]): row.get("name") for row in state.projects}
-shifts = report.month_shifts(assignments, employees, state.leaves, attendance)
+shifts = report.month_shifts(
+    assignments, employees, state.leaves, attendance, projects=state.proj_map,
+)
+if not shifts:
+    st.info("Δεν υπάρχουν κίτρινες βάρδιες ή παρουσίες γηπέδου για τον επιλεγμένο μήνα.")
+    st.stop()
+
 by_project = defaultdict(list)
 for shift in shifts:
     by_project[shift.project_id].append(shift)
@@ -72,6 +74,10 @@ def status_counts(rows):
 
 def names(values):
     return ", ".join(sorted(values, key=str.casefold)) or "—"
+
+
+def source(shift):
+    return "ΑΡΗΣ ΓΗΠΕΔΟ" if shift.stadium else "Πρόγραμμα"
 
 
 def hour_columns(rows):
@@ -101,18 +107,21 @@ with proforma:
                 "Έργο": project_name(project_id),
                 "Διεύθυνση": address or "—",
                 "Είδος εργασίας": kind,
-                "Βάρδιες": len(work),
+                "Πηγή ωρών": " / ".join(sorted({source(shift) for shift in work})),
+                "Βάρδιες": sum(shift.has_schedule for shift in work),
                 **hour_columns(work),
                 "Ημερομηνίες": ", ".join(f"{day:%d/%m}" for day in sorted({shift.day for shift in work})),
             })
         active = [shift for work in grouped.values() for shift in work]
         lines.append({
             "Έργο": "Σύνολο μήνα", "Διεύθυνση": "—", "Είδος εργασίας": "—",
-            "Βάρδιες": len(active), **hour_columns(active), "Ημερομηνίες": "—",
+            "Πηγή ωρών": "—", "Βάρδιες": sum(shift.has_schedule for shift in active),
+            **hour_columns(active), "Ημερομηνίες": "—",
         })
         st.dataframe(pd.DataFrame(lines), hide_index=True, width="stretch")
-        st.caption("Οι ώρες ελέγχου είναι οι καταχωρισμένες πραγματικές ώρες και οι ώρες "
-                   "από το πρόγραμμα για το προσωπικό χωρίς καταχώριση. Τα σύνολα αφορούν ενεργές, επιβεβαιωμένες βάρδιες.")
+        st.caption("Για το γήπεδο του Άρη, οι ώρες ελέγχου προκύπτουν από τις καταχωρίσεις στο ΑΡΗΣ ΓΗΠΕΔΟ. "
+                   "Για τα λοιπά έργα, συνυπολογίζονται εκτιμήσεις από τις αναθέσεις. "
+                   "Ακυρωμένες και ανεπιβεβαίωτες βάρδιες φαίνονται στην ανάλυση ανά ημερομηνία.")
     else:
         st.info("Για τον μήνα αυτό υπάρχουν βάρδιες σε αναμονή επιβεβαίωσης ή ακυρωμένες βάρδιες.")
 
@@ -123,6 +132,7 @@ with proforma:
         )
         breakdown = shifts if selection is None else by_project[selection]
         rows = []
+        stadium_people = []
         for shift in breakdown:
             hours = hour_columns([shift])
             if shift.cancelled or shift.pending:
@@ -132,11 +142,31 @@ with proforma:
                 "Έργο": project_name(shift.project_id),
                 "Διεύθυνση": shift.address or "—",
                 "Είδος εργασίας": shift.kind,
-                "Ωράριο": f"{shift.start}–{shift.end}",
+                "Ωράριο βάρδιας": shift.schedule,
                 "Κάλυψη": shift.status,
+                "Προσωπικό": names(shift.workers),
+                "Απουσίες": names(shift.absences),
+                "Πηγή ωρών": source(shift),
                 **hours,
             })
+            for record in shift.attendance:
+                worked = record.get("did_work", True)
+                minutes = (record.get("worked_minutes") or 0) if worked else 0
+                stadium_people.append({
+                    "Ημερομηνία": shift.day.strftime("%d/%m/%Y"),
+                    "Έργο": project_name(shift.project_id),
+                    "Ωράριο βάρδιας": shift.schedule,
+                    "Εργαζόμενος": record["employee_name"],
+                    "Παρουσία": "Εργάστηκε" if worked else "Απουσία",
+                    "Προσέλευση": str(record.get("arrival") or "—")[:5],
+                    "Αποχώρηση": str(record.get("departure") or "—")[:5],
+                    "Διάλειμμα (λεπτά)": record.get("break_minutes") or 0,
+                    "Πραγματική διάρκεια": f"{minutes // 60:02d}:{minutes % 60:02d}",
+                })
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        if stadium_people:
+            st.subheader("Παρουσίες από ΑΡΗΣ ΓΗΠΕΔΟ")
+            st.dataframe(pd.DataFrame(stadium_people), hide_index=True, width="stretch")
 
 with summary:
     st.caption("Η κάλυψη προκύπτει από τις αναθέσεις και τις διαθέσιμες παρουσίες. "
@@ -144,8 +174,8 @@ with summary:
     counts = status_counts(shifts)
     project_count, shift_count, absence_count, vacancy_count = st.columns(4)
     project_count.metric("Έργα", len(by_project))
-    shift_count.metric("Βάρδιες", len(shifts))
-    absence_count.metric("Βάρδιες με απουσίες", sum(bool(shift.absences) for shift in shifts))
+    shift_count.metric("Βάρδιες προγράμματος", sum(shift.has_schedule for shift in shifts))
+    absence_count.metric("Βάρδιες με απουσίες", sum(shift.has_schedule and bool(shift.absences) for shift in shifts))
     vacancy_count.metric("Ακάλυπτες ή μερικώς ακάλυπτες", counts[report.UNSTAFFED] + counts[report.PARTIAL])
     rows = []
     for project_id in projects:
@@ -153,13 +183,15 @@ with summary:
         status = status_counts(project_shifts)
         rows.append({
             "Έργο": project_name(project_id),
-            "Βάρδιες": len(project_shifts),
+            "Βάρδιες": sum(shift.has_schedule for shift in project_shifts),
             "Με προσωπικό": status[report.COVERED],
-            "Με απουσίες": sum(bool(shift.absences) for shift in project_shifts),
+            "Με απουσίες": sum(shift.has_schedule and bool(shift.absences) for shift in project_shifts),
+            "Εκκρεμούν παρουσίες": status[report.ATTENDANCE_PENDING],
             "Μερικώς ακάλυπτες": status[report.PARTIAL],
             "Ακάλυπτες": status[report.UNSTAFFED],
             "Ακυρωμένες": status[report.CANCELLED],
             "Αναμένουν πελάτη": status[report.PENDING],
+            "Παρουσίες χωρίς σύνδεση": sum(len(shift.attendance) for shift in project_shifts if not shift.has_schedule),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
@@ -176,12 +208,14 @@ with detail:
     if selected_shifts:
         st.dataframe(pd.DataFrame([{
             "Ημερομηνία": shift.day.strftime("%d/%m/%Y"),
-            "Ωράριο": f"{shift.start}–{shift.end}",
+            "Ωράριο": shift.schedule,
             "Προσέλευση": shift.arrival or "—",
             "Διεύθυνση": shift.address or "—",
             "Κάλυψη": shift.status,
             "Προσωπικό": names(shift.workers),
             "Απουσίες": names(shift.absences),
+            "Πηγή ωρών": source(shift),
+            "Πραγματικές καταχωρισμένες": round(shift.actual_minutes / 60, 2),
             "Αντικαταστάσεις": names(shift.replacements),
             "Κενές θέσεις": shift.vacancies,
             "Αιτία ακύρωσης": shift.cancel_reason or "—",
