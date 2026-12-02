@@ -1,5 +1,6 @@
 import base64
 import html as html_utils
+import json
 from datetime import datetime, timedelta
 
 import streamlit as st
@@ -18,7 +19,8 @@ def get_local_today():
 
 
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
-                     *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False):
+                     *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
+                     time_drag_token=None, time_drag_data=None):
     import gantt_email
     import placement_company
     import placement_confirmation
@@ -745,6 +747,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             focus_attr = " data-gantt-search-target='true'" if is_focused and scroll_to_focus else ""
             focus_style = "outline: 3px solid #2563eb; outline-offset: 2px; z-index: 25;" if is_focused else ""
             drop_attr = " data-staff-drop-target='true'" if staff_drag_token and not g.get("is_cancelled") else ""
+            if time_drag_token and (drag_data := (time_drag_data or {}).get(g["Key"])):
+                drop_attr += f" data-gantt-time='{html_utils.escape(json.dumps(drag_data), quote=True)}'"
 
             copy_actions = (
                 ("crew", f"data-crew-text='{crew_text_attr}' data-crew-html='{crew_html_attr}'",
@@ -880,6 +884,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onMouseDown(e) {
         if (e.target.closest('.gantt-transfer-roster')) return;
+        if (e.target.closest('[data-gantt-time]')) return;
         if (e.target.closest('.gantt-transfer-worker')) return;
         if (e.button !== 0) return;
         startDrag(e.pageX);
@@ -907,6 +912,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onTouchStart(e) {
         if (e.target.closest('.gantt-transfer-roster')) return;
+        if (e.target.closest('[data-gantt-time]')) return;
         if (!e.touches || !e.touches[0]) return;
         isDown = true;
         moved = false;
@@ -1165,7 +1171,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onActionsPointerOver(e) {
-        if (e.pointerType === 'touch' || isDown || staffDrag || menu) return;
+        if (e.pointerType === 'touch' || isDown || staffDrag || menu || s.dataset.ganttTimeDragging) return;
         clearTimeout(actionTimer);
         if (e.target === actionButton) return;
         var bar = findActionBar(e.target);
@@ -1345,6 +1351,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     b64_js = base64.b64encode(js_code.encode("utf-8")).decode("utf-8")
     html += f"<img src='x' style='display:none;' onerror='eval(atob(\"{b64_js}\"))'>"
+
+    if time_drag_token:
+        from gantt_time_drag import controls
+        html += controls(time_drag_token)
 
     return html
 

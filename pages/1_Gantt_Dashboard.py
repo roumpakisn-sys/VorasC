@@ -40,6 +40,7 @@ import gantt_excel_export
 import gantt_filters
 import gantt_search
 import gantt_staff_transfer
+import gantt_time_drag
 import employee_directory
 import placement_roles
 import placement_details
@@ -184,6 +185,8 @@ if opening_search_result and search_bar_key:
     st.session_state.trigger_scroll = True
 
 transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
+time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+time_drag_token = st.session_state.setdefault("gantt_time_drag_token", uuid.uuid4().hex) if time_mode else None
 detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}"
 
 
@@ -208,6 +211,14 @@ def handle_chart_click(clicked_safe_id, safe_mapping):
                         "moved": "Ο εργαζόμενος μεταφέρθηκε.",
                     }[result])
                     st.rerun()
+        elif time_mode and clicked_safe_id.startswith(gantt_time_drag.DROP_PREFIX):
+            try:
+                gantt_time_drag.open_preview(
+                    clicked_safe_id, time_drag_token, safe_mapping, wk_groups, st.session_state.assignments,
+                    utils.supabase, st.session_state.proj_map, utils.save_assignment_batch, clear_bar_selection,
+                )
+            except ValueError as exc:
+                st.error(str(exc))
         elif clicked_safe_id != st.session_state.last_clicked_safe_id:
             real_clicked_key = safe_mapping.get(clicked_safe_id, None)
             st.session_state.last_clicked_safe_id = clicked_safe_id
@@ -224,28 +235,37 @@ def handle_chart_click(clicked_safe_id, safe_mapping):
                 st.rerun()
 
 
-if transfer_mode:
+if transfer_mode or time_mode:
     gantt_live_sync.render_update_check(utils.supabase)
     if opening_search_result and not search_bar_key:
         st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
     chart_groups = placement_confirmation.chart_groups(wk_groups, only_pending)
     key_to_safe_id = {key: "bar_" + hashlib.md5(key.encode("utf-8")).hexdigest() for key in chart_groups}
     safe_mapping = {safe_id: key for key, safe_id in key_to_safe_id.items()}
-    focused_bar_key = st.session_state.get(gantt_staff_transfer.TARGET) or st.session_state.get(gantt_staff_transfer.SOURCE)
-    st.session_state.setdefault("gantt_staff_drag_token", uuid.uuid4().hex)
+    if transfer_mode:
+        focused_bar_key = st.session_state.get(gantt_staff_transfer.TARGET) or st.session_state.get(gantt_staff_transfer.SOURCE)
+        staff_drag_token = st.session_state.setdefault("gantt_staff_drag_token", uuid.uuid4().hex)
+    else:
+        focused_bar_key = search_bar_key if st.session_state.get("clicked_key") == search_bar_key else None
+        staff_drag_token = None
     html_chart = gantt_html.build_html_gantt(
         chart_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
         focused_key=focused_bar_key,
         scroll_to_focus=opening_search_result,
-        staff_drag_token=st.session_state.gantt_staff_drag_token, email_menu=True,
+        staff_drag_token=staff_drag_token, email_menu=True,
+        time_drag_token=time_drag_token,
+        time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
-    clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_transfer_compact")
-    gantt_export.render_gantt_html_export(html_chart, start_of_week)
+    detector_mode = "time_compact" if time_mode else "transfer_compact"
+    clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
+    export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
+    gantt_export.render_gantt_html_export(export_html, start_of_week)
     handle_chart_click(clicked_safe_id, safe_mapping)
-    gantt_staff_transfer.render_transfer(
-        wk_groups, st.session_state.assignments, st.session_state.employees,
-        utils.save_assignment_batch, clear_bar_selection,
-    )
+    if transfer_mode:
+        gantt_staff_transfer.render_transfer(
+            wk_groups, st.session_state.assignments, st.session_state.employees,
+            utils.save_assignment_batch, clear_bar_selection,
+        )
     gantt_excel_export.render_employee_day_excel_export(get_local_today())
     gantt_excel_export.render_visual_gantt_month_export(filtered_assignments_by_date, start_of_week)
     gantt_excel_export.render_visual_gantt_excel_export(wk_groups, start_of_week)
