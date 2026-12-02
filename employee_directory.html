@@ -7,66 +7,135 @@
   <style>
     :root {
       color-scheme: light dark;
-      --ink: #17233a;
-      --muted: #54647a;
-      --surface: #f7f9fc;
-      --line: #cdd7e5;
-      --accent: #2456a4;
-      --selected: #e7effc;
+      --ink: #132d39;
+      --muted: #465e68;
+      --canvas: #ffffff;
+      --surface: #f3f8f8;
+      --wash: #e6f4f1;
+      --line: #cfdfdf;
+      --accent: #136866;
+      --selected: #e0f3ee;
+      --avatar: #dcedee;
+      --active: #e0f4e9;
+      --active-ink: #20583b;
     }
+
     @media (prefers-color-scheme: dark) {
       :root {
-        --ink: #e6edf7;
-        --muted: #aab9cf;
-        --surface: #1b2535;
-        --line: #485972;
-        --accent: #a3c6ff;
-        --selected: #233856;
+        --ink: #ebf4f5;
+        --muted: #b0c5cc;
+        --canvas: #10232c;
+        --surface: #172f39;
+        --wash: #1a3b42;
+        --line: #36545c;
+        --accent: #8fddd1;
+        --selected: #23464b;
+        --avatar: #274c51;
+        --active: #244a39;
+        --active-ink: #bbe9cb;
       }
     }
+
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 2px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
-    label { display: block; font-weight: 650; margin-bottom: 5px; }
-    input, button { font: inherit; color: inherit; }
-    input {
-      width: 100%; padding: 9px 11px; border: 1px solid var(--line);
-      border-radius: 8px; background: var(--surface);
+    body { margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
     }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
-    .count { margin: 8px 0; font-size: 13px; color: var(--muted); }
+
+    .toolbar {
+      display: flex; align-items: center; flex-wrap: wrap;
+      gap: 7px 14px; margin-bottom: 12px;
+    }
+    .search { position: relative; flex: 1 1 280px; min-width: 0; }
+    .search::before, .search::after {
+      content: ""; position: absolute; pointer-events: none; color: var(--accent);
+    }
+    .search::before {
+      top: 13px; left: 13px; width: 10px; height: 10px;
+      border: 2px solid currentColor; border-radius: 50%;
+    }
+    .search::after {
+      top: 25px; left: 24px; width: 6px; height: 2px;
+      background: currentColor; border-radius: 2px; transform: rotate(45deg);
+    }
+    input, button { font: inherit; color: inherit; }
+    input {
+      width: 100%; min-height: 42px; padding: 9px 13px 9px 40px;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--canvas);
+    }
+    input::placeholder { color: var(--muted); }
+    .count { margin: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 12px; }
     ul {
-      list-style: none; margin: 0; padding: 4px; max-height: 255px;
-      overflow: auto; border: 1px solid var(--line); border-radius: 9px;
+      list-style: none; margin: 0; padding: 5px; max-height: 256px; overflow: auto;
+      border: 1px solid var(--line); border-radius: 14px; background: var(--canvas);
     }
-    li + li { margin-top: 2px; }
+    li + li { margin-top: 3px; }
     button {
-      width: 100%; text-align: left; padding: 7px 9px; border: 1px solid transparent;
-      border-radius: 6px; background: transparent; cursor: pointer; overflow-wrap: anywhere;
+      display: flex; width: 100%; align-items: center; gap: 10px; text-align: left;
+      padding: 8px 10px; border: 1px solid transparent; border-radius: 9px;
+      background: transparent; cursor: pointer; overflow-wrap: anywhere;
     }
-    button:hover, button[aria-pressed="true"] { background: var(--selected); }
-    button[aria-pressed="true"] { border-color: var(--accent); }
-    button strong, button span { display: block; }
-    button span, dt, .hint { color: var(--muted); font-size: 13px; }
+    button:hover { background: var(--surface); }
+    button[aria-pressed="true"] {
+      background: var(--selected); border-color: var(--line);
+      box-shadow: inset 3px 0 var(--accent);
+    }
+    button:focus-visible { outline-offset: -2px; }
+    .row-name, .row-role { display: block; }
+    .row-role, .profile-role, dt, .hint { color: var(--muted); font-size: 13px; }
+
+    .avatar {
+      display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px;
+      border-radius: 10px; background: var(--avatar); color: var(--accent);
+      font-size: 12px; font-weight: 750; letter-spacing: 0.03em;
+    }
+    .avatar-large { width: 44px; height: 44px; border-radius: 13px; font-size: 15px; }
     .profile {
-      padding: 14px; align-self: start; border: 1px solid var(--line);
-      border-radius: 9px; background: var(--surface); overflow-wrap: anywhere;
+      min-width: 0; align-self: start; overflow: hidden; overflow-wrap: anywhere;
+      border: 1px solid var(--line); border-radius: 14px; background: var(--canvas);
     }
-    .profile h2 { font-size: 17px; margin: 0 0 10px; }
-    .hint { margin: 0; }
-    dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 0; }
-    dd { margin: 0; font-weight: 600; }
+    .profile-head {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding: 14px; border-bottom: 1px solid var(--line);
+      background: linear-gradient(115deg, var(--wash), var(--surface));
+    }
+    .profile-identity { flex: 1 1 130px; min-width: 0; }
+    .profile h2 { font-size: 18px; line-height: 1.2; margin: 0; }
+    .profile-role { margin: 4px 0 0; }
+    .status {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+      border-radius: 999px; background: var(--canvas); color: var(--muted); border: 1px solid var(--line);
+      font-size: 12px; font-weight: 650;
+    }
+    .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status-active { background: var(--active); color: var(--active-ink); border-color: transparent; }
+    .hint { margin: 0; padding: 18px; background: var(--surface); }
+    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 12px; }
+    dl > div { min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--surface); }
+    dd { margin: 2px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+
     @media (max-width: 550px) {
       .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-      ul { max-height: 140px; }
+      ul { max-height: 128px; }
+      .toolbar { margin-bottom: 8px; }
+      .profile-head { padding: 10px; }
+      dl { padding: 8px; }
     }
   </style>
 </head>
 <body>
-  <label for="employee-query">Αναζήτηση υπαλλήλου</label>
-  <input id="employee-query" type="search" placeholder="Όνομα, θέση, κινητό ή αριθμός ταυτότητας"
-         autocomplete="off" spellcheck="false">
-  <p class="count" id="employee-count" aria-live="polite"></p>
+  <div class="toolbar">
+    <div class="search">
+      <label class="visually-hidden" for="employee-query">Αναζήτηση υπαλλήλου</label>
+      <input id="employee-query" type="search" placeholder="Όνομα, θέση, κινητό ή αριθμός ταυτότητας"
+             autocomplete="off" spellcheck="false">
+    </div>
+    <p class="count" id="employee-count" aria-live="polite"></p>
+  </div>
   <div class="layout">
     <ul id="employee-results" aria-label="Αποτελέσματα αναζήτησης"></ul>
     <section class="profile" id="employee-profile" aria-label="Στοιχεία υπαλλήλου" aria-live="polite"></section>
@@ -89,24 +158,39 @@
       }));
     let selected = null;
 
-    function element(tag, value) {
+    function element(tag, value, className = "") {
       const node = document.createElement(tag);
       node.textContent = value;
+      node.className = className;
       return node;
+    }
+
+    function avatar(name, className = "avatar") {
+      const names = name.split(/\s+/);
+      const initials = names.length > 1 ? [names[0], names.at(-1)] : names;
+      const symbol = element("span", fold(initials.map(part => [...part][0]).join("")), className);
+      symbol.setAttribute("aria-hidden", "true");
+      return symbol;
     }
 
     function showProfile() {
       if (!selected) {
-        const hint = element("p", "Επίλεξε υπάλληλο για να δεις τα στοιχεία του.");
-        hint.className = "hint";
-        profile.replaceChildren(hint);
+        profile.replaceChildren(element("p", "Επίλεξε υπάλληλο για να δεις τα στοιχεία του.", "hint"));
         return;
       }
 
+      const identity = element("div", "", "profile-identity");
+      identity.append(element("h2", selected.name));
+      if (selected.position) {
+        identity.append(element("p", selected.position, "profile-role"));
+      }
+      const header = element("div", "", "profile-head");
+      const statusClass = fold(selected.status) === "ΕΝΕΡΓΟΣ" ? "status status-active" : "status";
+      const status = element("span", selected.status, statusClass);
+      header.append(avatar(selected.name, "avatar avatar-large"), identity, status);
+
       const details = document.createElement("dl");
       for (const [label, value] of [
-        ["Θέση", selected.position],
-        ["Κατάσταση", selected.status],
         ["Κινητό", selected.phone],
         ["Αρ. ταυτότητας", selected.id_number],
         ["Εξωτερικό συνεργείο", selected.is_external_crew ? "Ναι" : "Όχι"]
@@ -115,7 +199,7 @@
         field.append(element("dt", label), element("dd", value || "—"));
         details.append(field);
       }
-      profile.replaceChildren(element("h2", selected.name), details);
+      profile.replaceChildren(header, details);
     }
 
     function renderResults() {
@@ -134,10 +218,12 @@
         const button = document.createElement("button");
         button.type = "button";
         button.setAttribute("aria-pressed", String(employee === selected));
-        button.append(element("strong", employee.name));
+        const caption = document.createElement("span");
+        caption.append(element("strong", employee.name, "row-name"));
         if (employee.position) {
-          button.append(element("span", employee.position));
+          caption.append(element("span", employee.position, "row-role"));
         }
+        button.append(avatar(employee.name), caption);
         button.addEventListener("click", () => {
           results.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
           selected = employee;
