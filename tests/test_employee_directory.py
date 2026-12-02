@@ -90,7 +90,15 @@ class DirectoryTests(unittest.TestCase):
     def test_directory_mounts_on_supported_streamlit(self):
         from streamlit.testing.v1 import AppTest
 
-        app = AppTest.from_string("from employee_directory import render\nrender([])").run()
+        # Streamlit 1.52's AppTest runtime leaves the v2 registry as a mock.
+        app = AppTest.from_string("""
+from streamlit.components.v2.component_manager import BidiComponentManager
+from streamlit.runtime import Runtime
+from employee_directory import render
+
+Runtime.instance().bidi_component_registry = BidiComponentManager()
+render([])
+""").run()
         self.assertEqual(len(app.exception), 0)
 
 
