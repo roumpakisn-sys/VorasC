@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ευρετήριο υπαλλήλων</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: #17233a;
+      --muted: #54647a;
+      --surface: #f7f9fc;
+      --line: #cdd7e5;
+      --accent: #2456a4;
+      --selected: #e7effc;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ink: #e6edf7;
+        --muted: #aab9cf;
+        --surface: #1b2535;
+        --line: #485972;
+        --accent: #a3c6ff;
+        --selected: #233856;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+    label { display: block; font-weight: 650; margin-bottom: 5px; }
+    input, button { font: inherit; color: inherit; }
+    input {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--line);
+      border-radius: 8px; background: var(--surface);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
+    .count { margin: 8px 0; font-size: 13px; color: var(--muted); }
+    ul {
+      list-style: none; margin: 0; padding: 4px; max-height: 255px;
+      overflow: auto; border: 1px solid var(--line); border-radius: 9px;
+    }
+    li + li { margin-top: 2px; }
+    button {
+      width: 100%; text-align: left; padding: 7px 9px; border: 1px solid transparent;
+      border-radius: 6px; background: transparent; cursor: pointer; overflow-wrap: anywhere;
+    }
+    button:hover, button[aria-pressed="true"] { background: var(--selected); }
+    button[aria-pressed="true"] { border-color: var(--accent); }
+    button strong, button span { display: block; }
+    button span, dt, .hint { color: var(--muted); font-size: 13px; }
+    .profile {
+      padding: 14px; align-self: start; border: 1px solid var(--line);
+      border-radius: 9px; background: var(--surface); overflow-wrap: anywhere;
+    }
+    .profile h2 { font-size: 17px; margin: 0 0 10px; }
+    .hint { margin: 0; }
+    dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 0; }
+    dd { margin: 0; font-weight: 600; }
+    @media (max-width: 550px) {
+      .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      ul { max-height: 140px; }
+    }
+  </style>
+</head>
+<body>
+  <label for="employee-query">Αναζήτηση υπαλλήλου</label>
+  <input id="employee-query" type="search" placeholder="Όνομα, θέση, κινητό ή αριθμός ταυτότητας"
+         autocomplete="off" spellcheck="false">
+  <p class="count" id="employee-count" aria-live="polite"></p>
+  <div class="layout">
+    <ul id="employee-results" aria-label="Αποτελέσματα αναζήτησης"></ul>
+    <section class="profile" id="employee-profile" aria-label="Στοιχεία υπαλλήλου" aria-live="polite"></section>
+  </div>
+  <script type="application/json" id="employee-data"><!--DIRECTORY_DATA--></script>
+  <script>
+    const query = document.getElementById("employee-query");
+    const count = document.getElementById("employee-count");
+    const results = document.getElementById("employee-results");
+    const profile = document.getElementById("employee-profile");
+    const collator = new Intl.Collator("el", { sensitivity: "base" });
+    const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleUpperCase("el");
+    const digits = value => value.replace(/\D/g, "");
+    const employees = JSON.parse(document.getElementById("employee-data").textContent)
+      .sort((a, b) => collator.compare(a.name, b.name))
+      .map(employee => ({
+        ...employee,
+        searchable: fold([employee.name, employee.position, employee.phone, employee.id_number].join(" ")),
+        phoneDigits: digits(employee.phone)
+      }));
+    let selected = null;
+
+    function element(tag, value) {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      return node;
+    }
+
+    function showProfile() {
+      if (!selected) {
+        const hint = element("p", "Επίλεξε υπάλληλο για να δεις τα στοιχεία του.");
+        hint.className = "hint";
+        profile.replaceChildren(hint);
+        return;
+      }
+
+      const details = document.createElement("dl");
+      for (const [label, value] of [
+        ["Θέση", selected.position],
+        ["Κατάσταση", selected.status],
+        ["Κινητό", selected.phone],
+        ["Αρ. ταυτότητας", selected.id_number],
+        ["Εξωτερικό συνεργείο", selected.is_external_crew ? "Ναι" : "Όχι"]
+      ]) {
+        const field = document.createElement("div");
+        field.append(element("dt", label), element("dd", value || "—"));
+        details.append(field);
+      }
+      profile.replaceChildren(element("h2", selected.name), details);
+    }
+
+    function renderResults() {
+      const search = query.value.trim();
+      const words = fold(search).split(/\s+/).filter(Boolean);
+      const phone = /^[+\d\s().-]+$/.test(search) ? digits(search) : "";
+      const matches = employees.filter(employee => words.every(word => employee.searchable.includes(word))
+        || (phone && employee.phoneDigits.includes(phone)));
+      if (!matches.includes(selected)) {
+        selected = null;
+      }
+
+      const items = document.createDocumentFragment();
+      for (const employee of matches) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(employee === selected));
+        button.append(element("strong", employee.name));
+        if (employee.position) {
+          button.append(element("span", employee.position));
+        }
+        button.addEventListener("click", () => {
+          results.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+          selected = employee;
+          button.setAttribute("aria-pressed", "true");
+          showProfile();
+        });
+        item.append(button);
+        items.append(item);
+      }
+
+      results.replaceChildren(items);
+      results.hidden = matches.length === 0;
+      count.textContent = matches.length ? `Αποτελέσματα: ${matches.length}` : "Δεν βρέθηκαν υπάλληλοι.";
+      showProfile();
+    }
+
+    query.addEventListener("input", renderResults);
+    renderResults();
+  </script>
+</body>
+</html>
