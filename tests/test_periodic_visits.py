@@ -113,7 +113,9 @@ class PeriodicVisitTests(unittest.TestCase):
         defaults = visits._placement_defaults(time(8, 15), time(12), ['e'])
         state = State()
         ui = SimpleNamespace(session_state=state, switch_page=Mock())
-        with patch.dict('sys.modules', {'streamlit': ui}):
+        with patch.dict('sys.modules', {'streamlit': ui}), patch(
+            'gantt_helpers.get_local_today', return_value=date(2026, 12, 1),
+        ):
             visits.prepare_new_placement({**self.task, 'placement_defaults': defaults}, date(2026, 12, 1))
         self.assertEqual(state.qa_form_prefill, {
             'first_date': date(2026, 12, 1), 'project_id': 'p',
