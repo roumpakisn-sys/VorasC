@@ -40,6 +40,7 @@ import gantt_excel_export
 import gantt_filters
 import gantt_search
 import gantt_staff_transfer
+import employee_directory
 import placement_roles
 import placement_details
 import placement_company
@@ -145,6 +146,8 @@ def preserve_context_notes(original_notes, edited_notes):
 # Επιστρέφει τις ίδιες τιμές που υπολογίζονταν πριν μέσα στη σελίδα.
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
 gantt_search.render_schedule_search(st.session_state, get_local_today(), open_search_result, key="desktop_search")
+if not presentation_mode:
+    employee_directory.render(st.session_state.employees)
 
 # --- ΦΙΛΤΡΟ ΟΡΑΤΟΤΗΤΑΣ ΕΠΑΝΑΛΑΜΒΑΝΟΜΕΝΩΝ ΕΡΓΩΝ ---
 # Κρύβει/εμφανίζει μόνο τις μπάρες που προέρχονται από επαναλαμβανόμενες εργασίες.
