@@ -132,10 +132,7 @@ if st.session_state.get("fixture_transfer"):
     if transfer_mode:
         # The fixture already renders its synthetic chart. Run only the real transfer panel.
         transfer_panel = next(
-            stmt for node in tree.body
-            if isinstance(node, ast.If) and isinstance(node.test, ast.Name)
-            and node.test.id == "transfer_mode"
-            for stmt in node.body
+            stmt for stmt in ast.walk(tree)
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
             and ast.unparse(stmt.value.func) == "gantt_staff_transfer.render_transfer"
         )
