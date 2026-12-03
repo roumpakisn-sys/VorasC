@@ -193,6 +193,7 @@ function mount(root) {
     setPending(true);
     message("Αποθήκευση…");
     renderResults();
+    window.dispatchEvent(new CustomEvent("staff-app-save"));
     setTriggerValue("save", {
       ...draftTarget, request_id: crypto.randomUUID(), query: query.value, fields: values,
     });
