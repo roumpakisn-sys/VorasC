@@ -141,26 +141,24 @@ class EmployeeHandoffTests(unittest.TestCase):
             if group["ProjectId"] == "b":
                 self.assertEqual(group["EmployeeHandoffs"], {})
 
-    def test_html_places_time_above_the_worker_in_the_chart_and_transfer_mode(self):
+    def test_html_keeps_the_indicator_beside_only_the_worker_in_chart_and_transfer_mode(self):
         for options in ({}, {"staff_drag_token": "test"}):
             with self.subTest(options=options):
                 output = self.draw(*self.draw_args, **options)
-                self.assertEqual(output.count("class='gantt-handoff-time'>"), 1)
-                self.assertIn("class='gantt-handoff-project'>ΜΕΤΑ ΑΠΟ Έργο &lt;Β&gt;</span>↪ 10:00</span>", output)
-                self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'", output)
-                name_end = output.index("</span>", output.index("class='gantt-handoff-person'"))
-                label_start = output.index("class='gantt-handoff-name'")
-                badge = output[label_start:name_end].upper()
-                self.assertIn("ΆΝΝΑ", badge)
-                self.assertNotIn("ΕΛΈΝΗ", badge)
+                name_end = output.index("<span class='gantt-handoff-marker'")
+                name_start = output.index("<span class='gantt-handoff-person'>")
+                self.assertIn("ΆΝΝΑ", output[name_start:name_end].upper())
+                self.assertNotIn("ΕΛΈΝΗ", output[name_start:name_end].upper())
+                self.assertEqual(output.count("class='gantt-handoff-marker'"), 1)
+                self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'>↪", output)
+                self.assertIn("<span class='gantt-handoff-clock'>10:00</span>", output)
+                self.assertNotIn("class='gantt-handoff-roster'", output)
 
-
-    def test_narrow_bar_keeps_the_compact_time_and_tooltip(self):
-        groups, day, _, keys, height = self.draw_args
-        output = self.draw(groups, day, 0.25, keys, height)
-        self.assertIn("class='gantt-handoff-time'>↪ 10:00</span>", output)
-        self.assertNotIn("class='gantt-handoff-project'>", output)
-        self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'", output)
+    def test_time_visibility_depends_on_available_bar_content_width(self):
+        output = self.draw(*self.draw_args)
+        self.assertIn("class='gantt-bar-content gantt-bar-handoffs'", output)
+        self.assertIn(".gantt-handoff-clock { display:none; }", output)
+        self.assertIn("@container gantt-handoffs (min-width: 160px)", output)
 
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")

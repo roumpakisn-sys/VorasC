@@ -37,7 +37,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     ROW_PAD_TOP_PX = 6
     ROW_PAD_BOTTOM_PX = 6
     STACKED_BAR_WIDTH = 54
-    WIDE_HANDOFF_WIDTH = 260
 
     emp_short_names = {}
     employee_details_by_id = {}
@@ -78,19 +77,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"{label_html}</span>"
         )
 
-    def handoff_label(label_html, handoff, *, show_project):
+    def handoff_label(label_html, handoff):
         if not handoff:
             return label_html
         project, end_time = handoff
         details = html_utils.escape(f"Μετά από {project} · {end_time}", quote=True)
-        previous_html = (
-            f"<span class='gantt-handoff-project'>ΜΕΤΑ ΑΠΟ {html_utils.escape(project)}</span>"
-            if show_project else ""
-        )
         return (
-            f"<span class='gantt-handoff-name' title='{details}'>"
-            f"<span class='gantt-handoff-time'>{previous_html}↪ {html_utils.escape(end_time)}</span>"
-            f"<span class='gantt-handoff-person'>{label_html}</span></span>"
+            "<span class='gantt-handoff-name'>"
+            f"<span class='gantt-handoff-person'>{label_html}</span>"
+            f"<span class='gantt-handoff-marker' title='{details}'>↪"
+            f"<span class='gantt-handoff-clock'>{html_utils.escape(end_time)}</span></span></span>"
         )
 
     html = ""
@@ -286,31 +282,22 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           pointer-events:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
           overflow-wrap:anywhere;
       }
-      .gantt-bar-content.gantt-bar-handoffs {
-          display:flex; flex-direction:column; align-self:stretch; justify-content:center;
-      }
-      .gantt-handoff-summary {
-          flex-shrink:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
-      }
-      .gantt-handoff-roster {
-          display:flex; align-items:flex-end; justify-content:safe center; gap:0 5px;
-          min-height:0; overflow-x:auto; scrollbar-width:thin; pointer-events:auto;
-      }
-      .gantt-handoff-roster > span { flex:0 0 auto; }
+      .gantt-bar-handoffs { container: gantt-handoffs / inline-size; }
       .gantt-handoff-name {
-          display:inline-flex; flex-direction:column; align-items:center;
-          vertical-align:middle; max-width:100%; pointer-events:auto;
-      }
-      .gantt-handoff-project { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-      .gantt-handoff-time {
-          display:inline-flex; align-items:center; gap:4px;
-          max-width:100%; white-space:nowrap; background:#0f172a; color:#fef3c7;
-          padding:0 2px; border-radius:3px; font-size:9px; line-height:10px;
+          display:inline-flex; align-items:baseline; gap:2px; max-width:100%; vertical-align:baseline;
       }
       .gantt-handoff-person {
-          max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+          min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
       }
-      .mygantt-bar[data-gantt-stacked] .gantt-handoff-time { font-size:8px; padding-inline:1px; }
+      .gantt-handoff-marker {
+          flex:none; white-space:nowrap; pointer-events:auto;
+          background:#0f172a; color:#fef3c7; padding:0 1px; border-radius:2px;
+          font-size:9px; line-height:1;
+      }
+      .gantt-handoff-clock { display:none; }
+      @container gantt-handoffs (min-width: 160px) {
+          .gantt-handoff-clock { display:inline; }
+      }
       .gantt-company-logo {
           flex:0 0 min(30%, 74px); min-width:0; align-self:stretch;
           display:grid; place-items:center; box-sizing:border-box;
@@ -594,7 +581,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             left_pct = t2p(g["StartTime"])
             width_pct = t2p(g["EndTime"]) - left_pct
             width_px = width_pct * timeline_width_px / 100
-            show_handoff_project = width_px >= WIDE_HANDOFF_WIDTH
             top_px = lane_idx * LANE_STEP_PX + ROW_PAD_TOP_PX
 
             def _employee_text_html(employee_name, *, name_only=False):
@@ -679,9 +665,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             staff_labels = dict(zip(employee_ids, g["Employees"]))
             handoffs = g.get("EmployeeHandoffs", {})
             if handoffs:
-                emps_html = "".join(
-                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid),
-                                  show_project=show_handoff_project)
+                emps_html = ", ".join(
+                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid))
                     for eid, label in staff_labels.items()
                 )
             else:
@@ -693,7 +678,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     full_name = employee_details_by_id.get(eid, {}).get("name")
                     short_label = _employee_text_html(employee_label, name_only=True)
                     label = html_utils.escape(full_name) if full_name else short_label
-                    label = handoff_label(label, handoffs.get(eid), show_project=show_handoff_project)
+                    label = handoff_label(label, handoffs.get(eid))
                     handles.append(drag_worker(eid, label, full_name=full_name))
             proj_name = g.get("ProjectDisplay", g["Project"]).upper()
             arr_str = f"[Προσ: {g['ArrivalTime']}] " if g["ArrivalTime"] else ""
@@ -724,13 +709,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 base_text_plain += f" ({notes_upper})"
                 notes_html = f" ({html_utils.escape(notes_upper)})"
 
-            if handoffs:
-                base_text = (
-                    f"<span class='gantt-handoff-summary'>{summary}{notes_html}</span>"
-                    f"<span class='gantt-handoff-roster'>{emps_html}</span>"
-                )
-            else:
-                base_text = f"{summary} | {emps_html}{notes_html}"
+            base_text = f"{summary} | {emps_html}{notes_html}"
             if g["is_cancelled"]:
                 base_text = f"<s>{base_text}</s>"
                 if g["cancel_reason"]:
@@ -834,7 +813,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     f"{''.join(handles)}</div>"
                 )
 
-            content_class = "gantt-bar-content gantt-bar-handoffs" if handoffs and not handles else "gantt-bar-content"
+            content_class = "gantt-bar-content gantt-bar-handoffs" if handoffs else "gantt-bar-content"
             html += (
                 f"<a href='javascript:void(0);' id='{safe_id}' draggable='false' class='mygantt-bar' aria-keyshortcuts='Shift+F10'{focus_attr}{drop_attr}{stacked_attr}{transfer_attr} "
                 f"style='position: absolute; left: {left_pct}%; width: {width_pct}%; top: {top_px}px; height: {BAR_HEIGHT_PX}px; "
