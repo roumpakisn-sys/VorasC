@@ -544,8 +544,10 @@ def cleanup_projects():
     return _cleanup_projects()
 
 def init_data_and_sync():
+    from app_progress import install_progress
     from background_saves import JOBS_KEY
 
+    install_progress()
     init_undo_stack()
 
     if supabase and (jobs := st.session_state.get(JOBS_KEY)):

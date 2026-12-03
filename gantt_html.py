@@ -1061,6 +1061,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             target: destination.id || null, employee: staffDrag.employee,
             nonce: Date.now().toString(36) + Math.random().toString(36).slice(2)
           }));
+          try {
+            window.parent.dispatchEvent(new CustomEvent("staff-app-save"));
+          } catch (e) {
+            // Standalone exports may be embedded in a different origin.
+          }
           eventLink.click();
         }
         onStaffDragEnd();

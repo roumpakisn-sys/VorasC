@@ -366,12 +366,6 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         unsafe_allow_html=True,
     )
     
-    # --- SMART POLLING SETUP ΠΡΟΣΩΡΙΝΑ ΑΠΕΝΕΡΓΟΠΟΙΗΜΕΝΟ ---
-    # Υπήρχαν συνεχόμενα reruns στη σελίδα Gantt.
-    # Κρατάμε την εφαρμογή πλήρως λειτουργική και αφήνουμε μόνο τη χειροκίνητη
-    # "Άμεση Ανανέωση" από το sidebar μέχρι να σταθεροποιηθεί ξανά το auto polling.
-    polling_js = ""
-
     components.html("""
     <script>
     const doc = window.parent.document;
@@ -400,42 +394,6 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     updateClock();
     setInterval(updateClock, 1000);
 
-    // 2. Εναλλασσόμενα Εικονίδια Καθαριότητας
-    let loaderDiv = doc.getElementById("staff_pro_cleaner");
-    if (!loaderDiv) {
-        loaderDiv = doc.createElement("div");
-        loaderDiv.id = "staff_pro_cleaner";
-        doc.body.appendChild(loaderDiv);
-        loaderDiv.style.cssText = "position: fixed; top: 12px; right: 20px; font-size: 20px; font-weight: bold; color: var(--staff-text, #334155); z-index: 999999; display: none; background: var(--staff-surface-muted, #f8fafc); padding: 6px 14px; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); border: 1px solid var(--staff-border, #cbd5e1); font-family: sans-serif; letter-spacing: 1px;";
-    }
-    
-    const cleaningIcons = ["🧹", "🪣", "🧼", "🧽"];
-    let cIdx = 0;
-    setInterval(() => {
-        loaderDiv.innerText = "Ανανέωση " + cleaningIcons[cIdx];
-        cIdx = (cIdx + 1) % cleaningIcons.length;
-    }, 400);
-
-    let refreshBadgeTimer = null;
-    setInterval(() => {
-        const isRunning = doc.querySelector('[data-testid="stStatusWidget"]');
-        if (isRunning) {
-            if (!refreshBadgeTimer && loaderDiv.style.display !== 'block') {
-                refreshBadgeTimer = setTimeout(() => {
-                    loaderDiv.style.display = 'block';
-                    refreshBadgeTimer = null;
-                }, 900);
-            }
-        } else {
-            if (refreshBadgeTimer) {
-                clearTimeout(refreshBadgeTimer);
-                refreshBadgeTimer = null;
-            }
-            loaderDiv.style.display = 'none';
-        }
-    }, 150);
-
-    """ + polling_js + """
     </script>
     """, height=0, width=0)
 

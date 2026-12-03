@@ -3,6 +3,10 @@ import streamlit as st
 # ΠΡΕΠΕΙ να είναι η πρώτη εντολή Streamlit
 st.set_page_config(page_title="Staff Manager Pro", layout="wide")
 
+from app_progress import install_progress
+
+install_progress()
+
 import utils
 
 # --- ΑΡΧΙΚΟΠΟΙΗΣΗ ΒΑΣΙΚΩΝ ΜΕΤΑΒΛΗΤΩΝ (Για ασφαλή λειτουργία Εκτός Σύνδεσης) ---
