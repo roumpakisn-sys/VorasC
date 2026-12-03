@@ -77,7 +77,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"{label_html}</span>"
         )
 
-    def handoff_label(label_html, handoff):
+    def handoff_label(label_html, handoff, *, is_previous=False):
+        if is_previous:
+            label_html = (
+                "<span class='gantt-handoff-source' title='Επικάλυψη βαρδιών · προηγούμενο έργο'>"
+                f"{label_html}</span>"
+            )
         if not handoff:
             return label_html
         project, end_time = handoff
@@ -281,6 +286,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           box-sizing:border-box; padding:0 3px; line-height:1.15;
           pointer-events:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
           overflow-wrap:anywhere;
+      }
+      .gantt-handoff-source {
+          --gantt-name-color:#f3e8ff; color:var(--gantt-name-color);
+          background:#4c1d95; border-radius:2px; pointer-events:auto;
       }
       .gantt-bar-handoffs { container: gantt-handoffs / inline-size; }
       .gantt-handoff-name {
@@ -609,7 +618,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                             "<span style='color:var(--gantt-context-color, #dc2626); font-weight:900;'>"
                             + red_part
                             + " </span>"
-                            + "<span style='color:#ffffff; font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
+                            + "<span style='color:var(--gantt-name-color, #ffffff); font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
                             + white_name
                             + "</span>"
                             + "<span style='color:var(--gantt-context-color, #dc2626); font-weight:900;'>"
@@ -618,7 +627,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                         )
 
                 return (
-                    "<span style='color:#ffffff; font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
+                    "<span style='color:var(--gantt-name-color, #ffffff); font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
                     + html_utils.escape(text_value)
                     + "</span>"
                 )
@@ -664,9 +673,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             employee_ids = [eid for eid in g.get("EmployeeIds", []) if eid]
             staff_labels = dict(zip(employee_ids, g["Employees"]))
             handoffs = g.get("EmployeeHandoffs", {})
-            if handoffs:
+            handoff_sources = g.get("HandoffSourceEmployeeIds", ())
+            if handoffs or handoff_sources:
                 emps_html = ", ".join(
-                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid))
+                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid),
+                                  is_previous=eid in handoff_sources)
                     for eid, label in staff_labels.items()
                 )
             else:
@@ -678,7 +689,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     full_name = employee_details_by_id.get(eid, {}).get("name")
                     short_label = _employee_text_html(employee_label, name_only=True)
                     label = html_utils.escape(full_name) if full_name else short_label
-                    label = handoff_label(label, handoffs.get(eid))
+                    label = handoff_label(label, handoffs.get(eid), is_previous=eid in handoff_sources)
                     handles.append(drag_worker(eid, label, full_name=full_name))
             proj_name = g.get("ProjectDisplay", g["Project"]).upper()
             arr_str = f"[Προσ: {g['ArrivalTime']}] " if g["ArrivalTime"] else ""

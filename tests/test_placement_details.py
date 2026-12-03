@@ -119,13 +119,15 @@ class EmployeeHandoffTests(unittest.TestCase):
             {**row(), "startTime": "06:30", "endTime": "14:00"},
             {**row(), "id": "crew", "employeeId": "e2", "startTime": "06:30", "endTime": "14:00"},
             {**row(), "id": "short", "projectId": "b", "startTime": "08:00", "endTime": "10:00"},
+            {**row(), "id": "short-crew", "employeeId": "e3", "projectId": "b",
+             "startTime": "08:00", "endTime": "10:00"},
             {**row(), "id": "cancelled", "projectId": "b", "startTime": "09:00", "endTime": "11:00",
              "is_cancelled": True},
         ], other_projects=[{"id": "b", "name": self.previous_name}])
         self.draw = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
             "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
             "st": SimpleNamespace(session_state=SimpleNamespace(
-                employees=[{"id": "e", "name": "Άννα"}, {"id": "e2", "name": "Ελένη"}],
+                employees=[{"id": "e", "name": "Άννα"}, {"id": "e2", "name": "Ελένη"}, {"id": "e3", "name": "e3"}],
                 leaves=[], assignments_by_date={},
             )),
             "utils": SimpleNamespace(supabase=None, get_employee_name=lambda eid: eid),
@@ -153,6 +155,18 @@ class EmployeeHandoffTests(unittest.TestCase):
                 self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'>↪", output)
                 self.assertIn("<span class='gantt-handoff-clock'>10:00</span>", output)
                 self.assertNotIn("class='gantt-handoff-roster'", output)
+
+    def test_earlier_bar_highlights_only_the_worker_in_the_overlap(self):
+        for group in self.groups.values():
+            expected = ["e"] if "short" in group["AssignmentIds"] else []
+            self.assertEqual(group["HandoffSourceEmployeeIds"], expected)
+
+        for options in ({}, {"staff_drag_token": "test"}):
+            with self.subTest(options=options):
+                output = self.draw(*self.draw_args, **options)
+                highlighted, = re.findall(r"<span class='gantt-handoff-source'[^>]*>((?:<span[^>]*>)?[^<]+)", output)
+                self.assertIn("ΆΝΝΑ", highlighted.upper())
+                self.assertNotIn("E3", highlighted.upper())
 
     def test_time_visibility_depends_on_available_bar_content_width(self):
         output = self.draw(*self.draw_args)
