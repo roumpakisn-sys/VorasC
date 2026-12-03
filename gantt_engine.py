@@ -104,6 +104,7 @@ def generate_gantt_chart(
         )
 
         groups = {}
+        handoff_source_ids = set()
         for a in day_assigns:
             if not isinstance(a, dict):
                 continue
@@ -218,11 +219,17 @@ def generate_gantt_chart(
                 if previous_project:
                     project = previous_project.get("name", "Άγνωστο")
                     groups[key]["EmployeeHandoffs"][employee_id] = (project, previous_end.strftime("%H:%M"))
+                    if previous_id := previous_row.get("id"):
+                        handoff_source_ids.add(previous_id)
                     formatted_name = f"[ΜΕΤΑ ΑΠΟ '{project}' ▶ {formatted_name}]"
 
             groups[key]["Employees"].append(formatted_name)
 
         for g in groups.values():
+            g["HandoffSourceEmployeeIds"] = [
+                employee_id for assignment_id, employee_id in zip(g["AssignmentIds"], g["ScheduledEmployeeIds"])
+                if assignment_id in handoff_source_ids
+            ]
             if not g.get("HasAssignedEmployee", False):
                 g["Employees"] = ["ΧΩΡΙΣ ΠΡΟΣΩΠΙΚΟ"]
 
