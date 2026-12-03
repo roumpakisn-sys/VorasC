@@ -129,6 +129,8 @@ def render_aris_stadium_header():
 def setup_shared_ui(show_menu=False, menu_options=None):
     import utils
     import background_saves
+    from app_progress import progress_markup
+
     st.markdown("""
     <style>
     /* =========================================================
@@ -395,7 +397,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     setInterval(updateClock, 1000);
 
     </script>
-    """, height=0, width=0)
+    """ + progress_markup(), height=0, width=0)
 
     background_saves.render_progress(st)
 

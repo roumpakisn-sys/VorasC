@@ -1,12 +1,9 @@
 (() => {
   const host = window.parent;
   const doc = host.document;
-  const container = window.frameElement?.closest('[data-testid="stElementContainer"]');
-  if (container) container.style.display = "none";
-  if (host.staffAppProgress) {
-    host.staffAppProgress.refresh();
-    return;
-  }
+  if (host.staffAppProgress?.start) return;
+  // A tab open during deployment can still have the older panel mounted.
+  doc.getElementById("staff-app-progress")?.remove();
 
   const style = doc.createElement("style");
   style.textContent = `
@@ -53,10 +50,8 @@
   const labels = {
     page: "Φόρτωση σελίδας…",
     save: "Αποθήκευση…",
-    generic: "Επεξεργασία…",
   };
   const displayTime = 240;
-  const incidentalDelay = 180;
   const app = () => doc.querySelector('[data-testid="stApp"]');
   const appState = () => app()?.getAttribute("data-test-script-state");
   const disconnected = () => {
@@ -68,7 +63,7 @@
   let path = host.location.pathname;
   let shownAt = 0;
   let waiting = false;
-  let showTimer;
+  let observer;
   let hideTimer;
   let requestTimer;
 
@@ -78,9 +73,15 @@
     if (label.textContent !== labels[kind]) label.textContent = labels[kind];
   }
 
+  function finish() {
+    observer?.disconnect();
+    observer = null;
+    host.clearTimeout(requestTimer);
+    const remaining = Math.max(0, shownAt + displayTime - host.performance.now());
+    hideTimer = host.setTimeout(() => { panel.hidden = true; }, remaining);
+  }
+
   function refresh() {
-    host.clearTimeout(showTimer);
-    host.clearTimeout(hideTimer);
     if (path !== host.location.pathname) {
       path = host.location.pathname;
       show("page");
@@ -89,26 +90,27 @@
     if (busy()) {
       waiting = false;
       host.clearTimeout(requestTimer);
-      if (panel.hidden) {
-        // Ignore quick background fragment updates and other incidental reruns.
-        showTimer = host.setTimeout(() => { if (busy()) show("generic"); }, incidentalDelay);
-      }
     } else if (disconnected() || !waiting) {
-      waiting = false;
-      host.clearTimeout(requestTimer);
-      const remaining = Math.max(0, shownAt + displayTime - host.performance.now());
-      hideTimer = host.setTimeout(() => { panel.hidden = true; }, remaining);
+      finish();
     }
   }
 
   function start(kind) {
-    if (disconnected()) return;
+    const targetApp = app();
+    if (!targetApp || disconnected()) return;
+
+    observer?.disconnect();
+    host.clearTimeout(hideTimer);
     host.clearTimeout(requestTimer);
-    waiting = true;
+    waiting = !busy();
     show(kind);
-    // A native control can decline to submit a form. Allow the status to clear if no run starts.
-    requestTimer = host.setTimeout(() => { waiting = false; refresh(); }, 5000);
-    refresh();
+    // Observe only while a requested operation is pending. Idle fragments never open the bar.
+    observer = new host.MutationObserver(refresh);
+    observer.observe(targetApp, {
+      attributes: true,
+      attributeFilter: ["data-test-script-state", "data-test-connection-state"],
+    });
+    if (waiting) requestTimer = host.setTimeout(finish, 5000);
   }
 
   function buttonKind(button) {
@@ -123,7 +125,8 @@
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
         event.shiftKey || event.altKey || !event.target.closest) return;
     const link = event.target.closest('[data-testid="stSidebarNav"] a, [data-testid="stPageLink"] a');
-    if (link && link.origin === host.location.origin && (!link.target || link.target === "_self")) {
+    if (link && link.origin === host.location.origin && (!link.target || link.target === "_self") &&
+        (link.pathname !== host.location.pathname || link.search !== host.location.search)) {
       start("page");
       return;
     }
@@ -141,12 +144,7 @@
   host.addEventListener("staff-app-save", () => start("save"));
   host.addEventListener("popstate", () => { if (path !== host.location.pathname) start("page"); });
 
-  // Keep the controller and timers on the parent page when Streamlit replaces the iframe.
-  host.staffAppProgress = {refresh};
-  new host.MutationObserver(refresh).observe(doc.documentElement, {
-    subtree: true, attributes: true,
-    attributeFilter: ["data-test-script-state", "data-test-connection-state"],
-  });
-  show("page");
-  refresh();
+  // Keep the click handlers on the parent page when Streamlit replaces the iframe.
+  host.staffAppProgress = {start};
+  if (busy()) start("page");
 })();
