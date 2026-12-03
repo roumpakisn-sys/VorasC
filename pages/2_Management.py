@@ -5,7 +5,6 @@ import pandas as pd
 from datetime import datetime, date, timedelta
 import uuid
 import calendar
-import time
 import threading
 import ast
 
@@ -22,6 +21,37 @@ from periodic_visits_runtime import load_periodic_visits
 periodic_visits = load_periodic_visits()
 
 utils.init_data_and_sync()
+
+if notice := st.session_state.pop("management_save_notice", None):
+    message, icon = notice
+    st.toast(message, icon=icon)
+
+
+def _finish_action(message, *, icon="✅"):
+    st.session_state.management_save_notice = (message, icon)
+    st.rerun()
+
+
+def _insert_records(table, records):
+    if not utils.db_insert(table, records, track=False):
+        return False
+    rows = records if isinstance(records, list) else [records]
+    st.session_state[table].extend(rows)
+    utils.add_transaction([{"type": "insert", "table": table, "records": rows}])
+    return True
+
+
+def _update_record(table, record, changes):
+    before = dict(record)
+    updated = {**record, **changes}
+    if not utils.db_update(table, record["id"], updated, old_data=before, track=False, confirm=True):
+        return False
+    record.update(updated)
+    utils.add_transaction([{
+        "type": "update", "table": table, "old_records": [before], "new_records": [updated],
+    }])
+    return True
+
 
 # Βοηθητική συνάρτηση για ασφαλή ανάγνωση λιστών από τη βάση
 def safe_eval(val, default):
@@ -182,12 +212,9 @@ elif menu == "Προσωπικό":
                         'status': e_status,
                         'is_external_crew': e_ext
                     }
-                    st.session_state.employees.append(new_e)
-                    utils.db_insert('employees', new_e)
-                    st.success(f"Ο/Η '{e_name}' προστέθηκε με επιτυχία! Η σελίδα ανανεώνεται...")
-                    time.sleep(1.5)
-                    st.session_state.emp_reset_counter += 1
-                    st.rerun()
+                    if _insert_records('employees', new_e):
+                        st.session_state.emp_reset_counter += 1
+                        _finish_action(f"Ο/Η '{e_name}' προστέθηκε με επιτυχία!")
 
     with tab_edit:
         if not st.session_state.employees:
@@ -239,20 +266,17 @@ elif menu == "Προσωπικό":
                                     is_dup = True
                                     break
                         if not is_dup:
-                            old_emp_data = dict(emp_to_edit)
-                            emp_to_edit.update({
+                            changes = {
                                 'name': ed_name,
                                 'position': ed_pos.strip(),
                                 'id_number': ed_id_num.strip(),
                                 'phone': ed_phone.strip(),
                                 'status': ed_status,
                                 'is_external_crew': ed_ext
-                            })
-                            utils.db_update('employees', emp_to_edit_id, emp_to_edit, old_data=old_emp_data)
-                            st.success("Οι αλλαγές αποθηκεύτηκαν!")
-                            st.session_state.emp_reset_counter += 1
-                            time.sleep(1)
-                            st.rerun()
+                            }
+                            if _update_record('employees', emp_to_edit, changes):
+                                st.session_state.emp_reset_counter += 1
+                                _finish_action("Οι αλλαγές αποθηκεύτηκαν!")
 
     with tab_import:
         st.write("### 📁 Μαζική Εισαγωγή Υπαλλήλων")
@@ -278,6 +302,7 @@ elif menu == "Προσωπικό":
                         ext_col = next((orig for orig, c in zip(df_import.columns, cols) if 'εξωτερικ' in c or 'συνεργει' in c or 'external' in c), None)
 
                         new_employees_batch = []
+                        known_employees = list(st.session_state.employees)
                         with st.spinner("Εισαγωγή Δεδομένων..."):
                             for _, row in df_import.iterrows():
                                 e_name = str(row[name_col]).strip() if pd.notna(row[name_col]) else ""
@@ -313,7 +338,7 @@ elif menu == "Προσωπικό":
                                         e_ext = True
 
                                 is_duplicate = False
-                                for emp in st.session_state.employees:
+                                for emp in known_employees:
                                     if emp['name'].strip().lower() == e_name.lower() or (e_id_num and emp.get('id_number', "").strip().lower() == e_id_num.lower()):
                                         is_duplicate = True
                                         break
@@ -329,19 +354,17 @@ elif menu == "Προσωπικό":
                                         'is_external_crew': e_ext
                                     }
                                     new_employees_batch.append(new_e)
-                                    st.session_state.employees.append(new_e)
+                                    known_employees.append(new_e)
                                     success_count += 1
                                 else:
                                     error_count += 1
 
-                        if new_employees_batch:
-                            utils.db_insert('employees', new_employees_batch)
+                        skipped = f"Παραλείφθηκαν {error_count} υπάλληλοι επειδή υπήρχαν ήδη στη λίστα."
+                        if new_employees_batch and _insert_records('employees', new_employees_batch):
+                            message = f"Εισήχθησαν επιτυχώς {success_count} υπάλληλοι!"
+                            _finish_action(f"{message} {skipped}" if error_count else message)
                         if error_count > 0:
-                            st.warning(f"Παραλείφθηκαν {error_count} υπάλληλοι επειδή υπήρχαν ήδη στη λίστα.")
-                        if success_count > 0:
-                            st.success(f"Εισήχθησαν επιτυχώς {success_count} υπάλληλοι! Η σελίδα ανανεώνεται...")
-                            time.sleep(1.5)
-                            st.rerun()
+                            st.warning(skipped)
                 except Exception as e:
                     st.error(f"Υπήρξε πρόβλημα με την ανάγνωση του αρχείου: {e}")
 
@@ -479,12 +502,9 @@ elif menu == "Άδειες":
                         'substituteId': l_sub_emp if l_sub_emp else None,
                         'leaveType': l_type
                     }
-                    st.session_state.leaves.append(new_l)
-                    utils.db_insert('leaves', new_l)
-                    st.success("Η άδεια καταχωρήθηκε με επιτυχία!")
-                    time.sleep(1.5)
-                    st.session_state.leave_reset_counter += 1
-                    st.rerun()
+                    if _insert_records('leaves', new_l):
+                        st.session_state.leave_reset_counter += 1
+                        _finish_action("Η άδεια καταχωρήθηκε με επιτυχία!")
 
         if st.session_state.get('pending_leave') and st.session_state.pending_leave.get('type') == 'new' and st.session_state.get('leave_conflicts'):
             st.markdown("---")
@@ -499,23 +519,18 @@ elif menu == "Άδειες":
                 col_err.write(f"O/H **{emp_name}** δουλεύει στις **{a['date'].strftime('%d/%m/%Y')}** στο έργο: **{pname}** ({a['startTime']}-{a['endTime']}).")
                 if col_btn.button("✔️ Έγκριση (Αφαίρεση)", key=f"res_new_{a['id']}", use_container_width=True):
                     target_a = next((assign for assign in st.session_state.assignments if assign['id'] == a['id']), None)
-                    if target_a:
-                        old_a = dict(target_a)
-                        target_a['employeeId'] = ""
-                        utils.db_update('assignments', target_a['id'], target_a, old_data=old_a)
+                    if target_a and _update_record('assignments', target_a, {"employeeId": ""}):
                         st.session_state.leave_conflicts = [c for c in st.session_state.leave_conflicts if c['id'] != a['id']]
                         resolved_any = True
                 st.markdown('</div>', unsafe_allow_html=True)
 
             if resolved_any and not st.session_state.leave_conflicts:
                 new_l = {k: v for k, v in st.session_state.pending_leave.items() if k != 'type'}
-                st.session_state.leaves.append(new_l)
-                utils.db_insert('leaves', new_l)
+                saved = _insert_records('leaves', new_l)
                 st.session_state.pending_leave = None
-                st.success("Όλες οι επικαλύψεις επιλύθηκαν! Η άδεια καταχωρήθηκε.")
-                time.sleep(1.5)
-                st.session_state.leave_reset_counter += 1
-                st.rerun()
+                if saved:
+                    st.session_state.leave_reset_counter += 1
+                    _finish_action("Όλες οι επικαλύψεις επιλύθηκαν! Η άδεια καταχωρήθηκε.")
 
     with tab_edit:
         if not st.session_state.leaves:
@@ -572,24 +587,20 @@ elif menu == "Άδειες":
                             'endDate': ed_l_end,
                             'substituteId': ed_l_sub_emp if ed_l_sub_emp else None,
                             'leaveType': ed_l_type,
-                            'type': 'edit',
-                            'old_data': dict(leave_to_edit)
+                            'type': 'edit'
                         }
                         st.session_state.leave_conflicts = conflicts
                     else:
-                        old_leave_data = dict(leave_to_edit)
-                        leave_to_edit.update({
+                        changes = {
                             'employeeId': ed_l_emp,
                             'startDate': ed_l_start,
                             'endDate': ed_l_end,
                             'substituteId': ed_l_sub_emp if ed_l_sub_emp else None,
                             'leaveType': ed_l_type
-                        })
-                        utils.db_update('leaves', leave_to_edit_id, leave_to_edit, old_data=old_leave_data)
-                        st.success("Οι αλλαγές στην άδεια αποθηκεύτηκαν!")
-                        st.session_state.leave_reset_counter += 1
-                        time.sleep(1)
-                        st.rerun()
+                        }
+                        if _update_record('leaves', leave_to_edit, changes):
+                            st.session_state.leave_reset_counter += 1
+                            _finish_action("Οι αλλαγές στην άδεια αποθηκεύτηκαν!")
 
             if st.session_state.get('pending_leave') and st.session_state.pending_leave.get('type') == 'edit' and st.session_state.get('leave_conflicts'):
                 st.markdown("---")
@@ -602,10 +613,7 @@ elif menu == "Άδειες":
                     col_err.write(f"O/H **{utils.get_employee_name(a['employeeId'])}** δουλεύει στις **{a['date'].strftime('%d/%m/%Y')}** στο έργο: **{proj['name'] if proj else 'Άγνωστο Έργο'}**")
                     if col_btn.button("✔️ Έγκριση (Αφαίρεση)", key=f"res_edit_{a['id']}", use_container_width=True):
                         target_a = next((assign for assign in st.session_state.assignments if assign['id'] == a['id']), None)
-                        if target_a:
-                            old_a = dict(target_a)
-                            target_a['employeeId'] = ""
-                            utils.db_update('assignments', target_a['id'], target_a, old_data=old_a)
+                        if target_a and _update_record('assignments', target_a, {"employeeId": ""}):
                             st.session_state.leave_conflicts = [c for c in st.session_state.leave_conflicts if c['id'] != a['id']]
                             resolved_any = True
                     st.markdown('</div>', unsafe_allow_html=True)
@@ -613,20 +621,18 @@ elif menu == "Άδειες":
                 if resolved_any and not st.session_state.leave_conflicts:
                     leave_id = st.session_state.pending_leave['id']
                     leave_obj = next(l for l in st.session_state.leaves if l['id'] == leave_id)
-                    old_data = st.session_state.pending_leave['old_data']
-                    leave_obj.update({
+                    changes = {
                         'employeeId': st.session_state.pending_leave['employeeId'],
                         'startDate': st.session_state.pending_leave['startDate'],
                         'endDate': st.session_state.pending_leave['endDate'],
                         'substituteId': st.session_state.pending_leave['substituteId'],
                         'leaveType': st.session_state.pending_leave.get('leaveType', LEAVE_TYPE_NORMAL)
-                    })
-                    utils.db_update('leaves', leave_id, leave_obj, old_data=old_data)
+                    }
+                    saved = _update_record('leaves', leave_obj, changes)
                     st.session_state.pending_leave = None
-                    st.success("Όλες οι επικαλύψεις επιλύθηκαν! Οι αλλαγές αποθηκεύτηκαν.")
-                    st.session_state.leave_reset_counter += 1
-                    time.sleep(1.5)
-                    st.rerun()
+                    if saved:
+                        st.session_state.leave_reset_counter += 1
+                        _finish_action("Όλες οι επικαλύψεις επιλύθηκαν! Οι αλλαγές αποθηκεύτηκαν.")
 
     with tab_list:
         if st.session_state.leaves:
@@ -985,9 +991,7 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
                     utils.add_transaction(actions)
                     st.session_state.rec_reset_counter += 1
                     if success_count > 0:
-                        st.success(f"Επιτυχής δημιουργία {success_count} βαρδιών! Η σελίδα ανανεώνεται...")
-                        time.sleep(1.5)
-                        st.rerun()
+                        _finish_action(f"Ξεκίνησε η αποθήκευση {success_count} βαρδιών στο παρασκήνιο.", icon="ℹ️")
                     if conflict_count > 0:
                         st.warning(f"{conflict_count} ανάθεση/εις δεν ήταν διαθέσιμες και καταχωρήθηκαν ως 'Χωρίς προσωπικό'.")
                         with st.expander("Δείτε τις συγκρούσεις"):
@@ -1222,15 +1226,13 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
                                     f"και αφαιρέθηκαν {len(future_assigns)} μελλοντικές βάρδιες"
                                 )
 
-                                st.success(
+                                st.session_state.rec_reset_counter += 1
+                                _finish_action(
                                     f"Η σειρά σταμάτησε. Διατηρήθηκαν "
                                     f"{len(past_assigns)} βάρδιες έως "
                                     f"{stop_date.strftime('%d/%m/%Y')} και "
                                     f"αφαιρέθηκαν {len(future_assigns)} μελλοντικές."
                                 )
-                                st.session_state.rec_reset_counter += 1
-                                time.sleep(1.0)
-                                st.rerun()
 
                     if save_rec:
                         str_arrival = e_r_arrival_time.strftime("%H:%M") if e_use_arr_rec else ""
@@ -1416,9 +1418,10 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
                             utils.add_transaction(actions)
                             st.session_state.rec_reset_counter += 1
                             if success_count > 0:
-                                st.success(f"Επιτυχής ενημέρωση από {edit_effective_date.strftime('%d/%m/%Y')} και μετά! Δημιουργήθηκαν {success_count} νέες βάρδιες. Η σελίδα ανανεώνεται...")
-                                time.sleep(1.5)
-                                st.rerun()
+                                _finish_action(
+                                    f"Ξεκίνησε η αποθήκευση {success_count} βαρδιών από {edit_effective_date:%d/%m/%Y}.",
+                                    icon="ℹ️",
+                                )
                             if conflict_count > 0:
                                 st.warning(f"{conflict_count} ανάθεση/εις δεν ήταν διαθέσιμες και καταχωρήθηκαν ως 'Χωρίς προσωπικό'.")
                                 with st.expander("Δείτε τις συγκρούσεις"):
@@ -1567,9 +1570,7 @@ elif menu == "Καταγραφή Κινήσεων":
                         utils.supabase.table('activity_logs').delete().in_('id', log_ids[i:i + 500]).execute()
                     st.session_state.activity_logs = []
                     st.session_state.global_db_ts = "force_refresh"
-                    st.success("Το ιστορικό καθαρίστηκε!")
-                    time.sleep(1)
-                    st.rerun()
+                    _finish_action("Το ιστορικό καθαρίστηκε!")
                 except Exception as e:
                     st.error(f"Σφάλμα καθαρισμού: {e}")
 
