@@ -114,7 +114,6 @@ def render_gantt_controls(clear_bar_selection):
     if st.session_state.get("last_gantt_height_px") != gantt_height_px:
         st.session_state.gantt_height_px = gantt_height_px
         st.session_state.last_gantt_height_px = gantt_height_px
-        st.session_state.suppress_next_detector_click = True
         st.session_state.detector_version = st.session_state.get("detector_version", 0) + 1
     else:
         st.session_state.gantt_height_px = gantt_height_px

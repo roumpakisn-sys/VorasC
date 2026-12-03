@@ -79,12 +79,8 @@ if "trigger_scroll" not in st.session_state:
     st.session_state.trigger_scroll = False
 if "edit_bar_select_widget" not in st.session_state:
     st.session_state.edit_bar_select_widget = ""
-if "last_clicked_safe_id" not in st.session_state:
-    st.session_state.last_clicked_safe_id = ""
 if "reset_edit_bar_select_next_run" not in st.session_state:
     st.session_state.reset_edit_bar_select_next_run = False
-if "suppress_next_detector_click" not in st.session_state:
-    st.session_state.suppress_next_detector_click = False
 if "detector_version" not in st.session_state:
     st.session_state.detector_version = 0
 
@@ -98,10 +94,15 @@ def clear_bar_selection():
     st.session_state.pop("gantt_search_pending", None)
     st.session_state.clicked_key = None
     st.session_state.trigger_scroll = False
-    st.session_state.last_clicked_safe_id = ""
-    st.session_state.suppress_next_detector_click = True
     st.session_state.reset_edit_bar_select_next_run = True
     st.session_state.detector_version = st.session_state.get("detector_version", 0) + 1
+
+
+def select_bar_for_edit(bar_key):
+    st.session_state.reset_edit_bar_select_next_run = False
+    st.session_state.clicked_key = bar_key
+    st.session_state.edit_bar_select_widget = bar_key
+    st.session_state.trigger_scroll = True
 
 
 def open_search_result(day, assignment_id):
@@ -163,7 +164,7 @@ if presentation_mode or not is_full_admin:
     gantt_live_view.render(
         start_of_week, zoom_factor, gantt_height_px,
         visible_recurring_project_ids, search_prefix="gantt",
-        detector_key=f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}",
+        detector_key=f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}_viewer",
         desktop=True, presentation_mode=presentation_mode, only_pending=only_pending,
         email_menu=is_full_admin,
     )
@@ -179,10 +180,7 @@ filtered_assignments_by_date, wk_groups, export_data = gantt_live_view.week_data
 search_bar_key = gantt_search.find_search_bar(wk_groups, search_target)
 opening_search_result = st.session_state.pop("gantt_search_pending", False)
 if opening_search_result and search_bar_key:
-    st.session_state.reset_edit_bar_select_next_run = False
-    st.session_state.clicked_key = search_bar_key
-    st.session_state.edit_bar_select_widget = search_bar_key
-    st.session_state.trigger_scroll = True
+    select_bar_for_edit(search_bar_key)
 
 transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
 time_mode = gantt_time_drag.render_mode(clear_bar_selection)
@@ -190,49 +188,52 @@ time_drag_token = st.session_state.setdefault("gantt_time_drag_token", uuid.uuid
 detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}"
 
 
-def handle_chart_click(clicked_safe_id, safe_mapping):
-    if st.session_state.get("suppress_next_detector_click", False):
-        st.session_state.suppress_next_detector_click = False
-    elif clicked_safe_id:
-        if transfer_mode and clicked_safe_id.startswith(gantt_staff_transfer.DROP_PREFIX):
-            try:
-                result = gantt_staff_transfer.apply_drop(
-                    clicked_safe_id, st.session_state, safe_mapping, wk_groups,
-                    st.session_state.assignments, utils.save_assignment_batch,
-                )
-            except ValueError as exc:
-                st.error(str(exc))
-            else:
-                if result:
-                    clear_bar_selection()
-                    st.toast({
-                        "assigned": "Ο εργαζόμενος προστέθηκε στη μπάρα.",
-                        "unassigned": "Ο εργαζόμενος αφαιρέθηκε από τη βάρδια.",
-                        "moved": "Ο εργαζόμενος μεταφέρθηκε.",
-                    }[result])
-                    st.rerun()
-        elif time_mode and clicked_safe_id.startswith(gantt_time_drag.DROP_PREFIX):
-            try:
-                gantt_time_drag.open_preview(
-                    clicked_safe_id, time_drag_token, safe_mapping, wk_groups, st.session_state.assignments,
-                    utils.supabase, st.session_state.proj_map, utils.save_assignment_batch, clear_bar_selection,
-                )
-            except ValueError as exc:
-                st.error(str(exc))
-        elif clicked_safe_id != st.session_state.last_clicked_safe_id:
-            real_clicked_key = safe_mapping.get(clicked_safe_id, None)
-            st.session_state.last_clicked_safe_id = clicked_safe_id
-
-            if real_clicked_key:
-                if transfer_mode:
-                    gantt_staff_transfer.pick_bar(st.session_state, real_clicked_key, wk_groups)
-                else:
-                    st.session_state.pop("edit_form_prefill", None)
-                    st.session_state.clicked_key = real_clicked_key
-                    st.session_state.edit_bar_select_widget = real_clicked_key
-                    st.session_state.trigger_scroll = True
-                st.session_state.skip_remote_sync_once = True
+def handle_chart_click(event, safe_mapping):
+    if not event:
+        return
+    if transfer_mode and event.startswith(gantt_staff_transfer.DROP_PREFIX):
+        try:
+            result = gantt_staff_transfer.apply_drop(
+                event, st.session_state, safe_mapping, wk_groups,
+                st.session_state.assignments, utils.save_assignment_batch,
+            )
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            if result:
+                clear_bar_selection()
+                st.toast({
+                    "assigned": "Ο εργαζόμενος προστέθηκε στη μπάρα.",
+                    "unassigned": "Ο εργαζόμενος αφαιρέθηκε από τη βάρδια.",
+                    "moved": "Ο εργαζόμενος μεταφέρθηκε.",
+                }[result])
                 st.rerun()
+    elif time_mode and event.startswith(gantt_time_drag.DROP_PREFIX):
+        try:
+            gantt_time_drag.open_preview(
+                event, time_drag_token, safe_mapping, wk_groups, st.session_state.assignments,
+                utils.supabase, st.session_state.proj_map, utils.save_assignment_batch, clear_bar_selection,
+            )
+        except ValueError as exc:
+            st.error(str(exc))
+    elif event != st.session_state.get("last_gantt_bar_event"):
+        # The detector retains its last value across reruns. Each new click has its own nonce.
+        safe_id = event
+        if event.startswith(gantt_html.BAR_CLICK_PREFIX):
+            safe_id = event.removeprefix(gantt_html.BAR_CLICK_PREFIX).partition(":")[0]
+        real_clicked_key = safe_mapping.get(safe_id)
+        if not real_clicked_key:
+            return
+
+        st.session_state.last_gantt_bar_event = event
+        if transfer_mode:
+            gantt_staff_transfer.pick_bar(st.session_state, real_clicked_key, wk_groups)
+        else:
+            st.session_state.pop("edit_form_prefill", None)
+            select_bar_for_edit(real_clicked_key)
+        st.session_state.skip_remote_sync_once = True
+        st.rerun()
+
 
 
 if transfer_mode or time_mode:
@@ -253,7 +254,7 @@ if transfer_mode or time_mode:
         focused_key=focused_bar_key,
         scroll_to_focus=opening_search_result,
         staff_drag_token=staff_drag_token, email_menu=True,
-        time_drag_token=time_drag_token,
+        time_drag_token=time_drag_token, bar_click_events=True,
         time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
     detector_mode = "time_compact" if time_mode else "transfer_compact"
