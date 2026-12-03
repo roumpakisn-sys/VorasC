@@ -103,6 +103,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         html = gantt_html.build_html_gantt(
             visible_groups, start_of_week, zoom_factor, ids, height,
             focused_key=focus, scroll_to_focus=first_render and opening_search, email_menu=email_menu,
+            bar_click_events=desktop and on_click is not None,
         )
         click_map = {value: key for key, value in ids.items()}
 

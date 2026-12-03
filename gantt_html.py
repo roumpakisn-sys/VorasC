@@ -10,6 +10,9 @@ import utils
 from availability_rules import fetch_rules, matches, rule_window
 
 
+BAR_CLICK_PREFIX = "gantt_bar_click:"
+
+
 def get_local_today():
     try:
         from zoneinfo import ZoneInfo
@@ -20,7 +23,7 @@ def get_local_today():
 
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
-                     time_drag_token=None, time_drag_data=None):
+                     time_drag_token=None, time_drag_data=None, bar_click_events=False):
     import gantt_email
     import placement_company
     import placement_confirmation
@@ -794,6 +797,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         "aria-label='Ενέργειες μπάρας' aria-expanded='false' title='Ενέργειες μπάρας' tabindex='-1' hidden></button>"
     )
 
+    if bar_click_events:
+        html += (
+            f"<a href='javascript:void(0);' id='gantt-bar-click-event' "
+            f"data-gantt-bar-click-event='{BAR_CLICK_PREFIX}' hidden></a>"
+        )
+
     if staff_drag_token:
         html += "<a href='javascript:void(0);' id='gantt-staff-drop-event' data-staff-drop-event style='display:none'></a>"
 
@@ -842,6 +851,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var menu = null;
       var actionButton = document.getElementById('gantt-floating-actions');
       var actionBar = null;
+      var barClickEvent = document.querySelector('[data-gantt-bar-click-event]');
       var actionTimer;
 
       function onScroll() {
@@ -883,10 +893,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onMouseDown(e) {
+        if (e.button !== 0) return;
+        moved = false;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
         if (e.target.closest('.gantt-transfer-worker')) return;
-        if (e.button !== 0) return;
         startDrag(e.pageX);
       }
 
@@ -911,11 +922,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onTouchStart(e) {
+        if (!e.touches || !e.touches[0]) return;
+        moved = false;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
-        if (!e.touches || !e.touches[0]) return;
         isDown = true;
-        moved = false;
         window.gIsDragging = false;
         startX = e.touches[0].pageX - s.offsetLeft;
         scrollLeftStart = s.scrollLeft;
@@ -1269,9 +1280,19 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         closeBarMenu();
 
         var link = findActionBar(e.target);
-        if (link && (window.gIsDragging || moved || Date.now() < blockBarClickUntil)) {
+        if (!link) return;
+        if (e.detail && (window.gIsDragging || moved || Date.now() < blockBarClickUntil)) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        // Keep the bar ID stable for drag and search, and let the detector send a new event per click.
+        if (barClickEvent && barClickEvent.onclick) {
+          e.preventDefault();
+          e.stopPropagation();
+          var nonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
+          barClickEvent.id = barClickEvent.dataset.ganttBarClickEvent + link.id + ':' + nonce;
+          barClickEvent.click();
         }
       }
 
