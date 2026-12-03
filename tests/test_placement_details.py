@@ -18,17 +18,17 @@ AppTest = role_tests.AppTest
 SITE = {"address": 'Εγνατία 10 [2ος] & "Β"', "contact_phone": "+30 02310 123456 εσωτ. 2"}
 
 
-def chart(records, *, project_name="Έργο", stadium_absences=()):
+def chart(records, *, project_name="Έργο", other_projects=(), stadium_absences=()):
     env = get_source_functions(ROOT / "gantt_engine.py",
         ("generate_gantt_chart", "get_project_info", "get_employee_name", "_to_time_dt", "_clean_leave_note_from_bar"),
         {"datetime": datetime, "date": date, "timedelta": timedelta, "re": re,
          "placement_roles": placement_roles, "placement_details": details})
     day = date(2026, 11, 16)
     staff = [{"id": "e", "name": "Άννα"}, {"id": "e2", "name": "Ελένη"}]
-    projects = [{"id": "p", "name": project_name}]
+    projects = [{"id": "p", "name": project_name}, *other_projects]
     records = [{**r, "date": day} for r in records]
     return env["generate_gantt_chart"](day, 1, False, 0, {day: records}, [], staff, projects,
-                                       {e["id"]: e for e in staff}, {"p": projects[0]},
+                                       {e["id"]: e for e in staff}, {p["id"]: p for p in projects},
                                        stadium_absences=stadium_absences)
 
 
@@ -109,6 +109,49 @@ class DetailStorageTests(unittest.TestCase):
                              for tag, attrs in parsed.tags))
         self.assertIn(html.escape(site["address"].upper()), output)
         self.assertEqual(next(attrs["data-project"] for tag, attrs in parsed.tags if "data-project" in attrs), "Έργο")
+
+
+class EmployeeHandoffTests(unittest.TestCase):
+    def setUp(self):
+        day = date(2026, 11, 16)
+        self.previous_name = "Έργο <Β>"
+        _, self.groups, _ = chart([
+            {**row(), "startTime": "06:30", "endTime": "14:00"},
+            {**row(), "id": "crew", "employeeId": "e2", "startTime": "06:30", "endTime": "14:00"},
+            {**row(), "id": "short", "projectId": "b", "startTime": "08:00", "endTime": "10:00"},
+            {**row(), "id": "cancelled", "projectId": "b", "startTime": "09:00", "endTime": "11:00",
+             "is_cancelled": True},
+        ], other_projects=[{"id": "b", "name": self.previous_name}])
+        self.draw = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
+            "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
+            "st": SimpleNamespace(session_state=SimpleNamespace(
+                employees=[{"id": "e", "name": "Άννα"}, {"id": "e2", "name": "Ελένη"}],
+                leaves=[], assignments_by_date={},
+            )),
+            "utils": SimpleNamespace(supabase=None, get_employee_name=lambda eid: eid),
+            "config": SimpleNamespace(BLUE_STACK_HEX="#0000ff"), "fetch_rules": lambda _: ([], None),
+        })["build_html_gantt"]
+        self.draw_args = (self.groups, day, 1, {key: f"bar-{i}" for i, key in enumerate(self.groups)}, 500)
+
+    def test_nested_shift_marks_only_its_worker_on_the_later_finishing_bar(self):
+        longer = next(group for group in self.groups.values() if group["ProjectId"] == "p")
+        self.assertEqual(longer["EmployeeHandoffs"], {"e": (self.previous_name, "10:00")})
+        self.assertEqual(longer["StartTime"], "06:30")
+        for group in self.groups.values():
+            if group["ProjectId"] == "b":
+                self.assertEqual(group["EmployeeHandoffs"], {})
+
+    def test_html_places_time_above_the_worker_in_the_chart_and_transfer_mode(self):
+        for options in ({}, {"staff_drag_token": "test"}):
+            with self.subTest(options=options):
+                output = self.draw(*self.draw_args, **options)
+                self.assertEqual(output.count("class='gantt-handoff-time'>↪ 10:00</span>"), 1)
+                self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'", output)
+                name_end = output.index("</span>", output.index("class='gantt-handoff-person'"))
+                label_start = output.index("class='gantt-handoff-name'")
+                badge = output[label_start:name_end].upper()
+                self.assertIn("ΆΝΝΑ", badge)
+                self.assertNotIn("ΕΛΈΝΗ", badge)
 
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
