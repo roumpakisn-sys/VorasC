@@ -145,6 +145,23 @@ class ViberGroupingTests(unittest.TestCase):
         self.assertEqual(self.env["_format_viber_employees"](group["employees"]),
                          "_ΜΕΤΑ ΑΠΟ 'Προηγούμενο' >_ *Άννα*")
 
+    def test_nested_shifts_show_the_time_per_worker_after_the_previous_project(self):
+        long_a = assignment("long-a", "e1", startTime="06:30", endTime="14:00")
+        long_b = assignment("long-b", "e2", startTime="06:30", endTime="14:00")
+        short_a = assignment("short-a", "e1", projectId="previous", startTime="08:00", endTime="10:00")
+        short_b = assignment("short-b", "e2", projectId="previous", startTime="08:00", endTime="10:30")
+        cancelled = assignment("cancelled", "e1", projectId="previous", startTime="11:00",
+                               endTime="12:00", is_cancelled=True)
+        rows = [long_a, long_b, short_a, short_b, cancelled]
+        group, = self.groups([long_a, long_b], rows)
+        self.assertEqual(
+            self.env["_format_viber_employees"](group["employees"]),
+            "_ΜΕΤΑ ΑΠΟ 'Προηγούμενο' · 10:00 >_ *Άννα,* _ΜΕΤΑ ΑΠΟ 'Προηγούμενο' · 10:30 >_ *Ελένη*",
+        )
+        self.assertEqual(group["notes"], [])
+        earlier, = self.groups([short_a], rows)
+        self.assertEqual(self.env["_format_viber_employees"](earlier["employees"]), "*Άννα*")
+
     def test_blank_leave_placeholder_joins_replacement_with_site_details(self):
         site = {"address": "Εγνατία 10", "contact_phone": "+30 2310 123456"}
         replacement = assignment("replacement", "e1", notes=placement_details.combine_notes("Κλειδιά", site))

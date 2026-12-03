@@ -38,20 +38,8 @@ def _employee_name(employee_id):
     return utils.get_employee_name(employee_id)
 
 
-def _employee_viber_label(assignment, day_assignments):
-    """
-    Επιστρέφει το κείμενο εργαζομένου για Viber.
-
-    Αν η βάρδια είναι συνέχεια/επικάλυψη μετά από άλλο έργο,
-    εμφανίζεται όπως ζητήθηκε:
-    ΜΕΤΑ ΑΠΟ 'ΟΝΟΜΑ ΕΡΓΟΥ' > ΟΝΟΜΑ ΕΡΓΑΖΟΜΕΝΟΥ
-
-    Η λογική είναι αντίστοιχη με το Gantt:
-    υπάρχει προηγούμενη βάρδια ίδιου εργαζομένου, άλλου έργου,
-    που έχει αρχίσει πριν ή ίδια ώρα και τελειώνει μετά την έναρξη
-    της τρέχουσας βάρδιας, ενώ η τρέχουσα τελειώνει μετά από εκείνη.
-    """
-    import placement_confirmation
+def _employee_viber_label(assignment, shifts_by_employee):
+    from assignment_policy import interval, previous_project_handoff
 
     employee_id = assignment.get("employeeId")
     if not employee_id:
@@ -61,50 +49,14 @@ def _employee_viber_label(assignment, day_assignments):
     if not employee_name or employee_name == "Χωρίς Προσωπικό":
         return ""
 
-    start_time = str(assignment.get("startTime", ""))[:5]
-    end_time = str(assignment.get("endTime", ""))[:5]
-    project_id = assignment.get("projectId")
-    assignment_id = assignment.get("id")
-
-    previous_assignments = []
-
-    for other in day_assignments:
-        if not isinstance(other, dict):
-            continue
-
-        if other.get("id") == assignment_id:
-            continue
-
-        if other.get("is_cancelled", False) or placement_confirmation.is_pending(other):
-            continue
-
-        if other.get("employeeId") != employee_id:
-            continue
-
-        other_project_id = other.get("projectId")
-        if other_project_id == project_id:
-            continue
-
-        other_start = str(other.get("startTime", ""))[:5]
-        other_end = str(other.get("endTime", ""))[:5]
-
-        if (
-            other_start <= start_time
-            and other_end > start_time
-            and end_time > other_end
-        ):
-            previous_assignments.append(other)
-
-    if previous_assignments:
-        previous_assignments.sort(
-            key=lambda item: str(item.get("endTime", ""))[:5],
-            reverse=True,
-        )
-        previous_project_name = _project_name(previous_assignments[0].get("projectId"))
-        return f"ΜΕΤΑ ΑΠΟ '{previous_project_name}' > {employee_name}"
+    if previous := previous_project_handoff(assignment, shifts_by_employee):
+        previous_row, previous_start, previous_end = previous
+        project_name = _project_name(previous_row.get("projectId"))
+        nested = previous_start >= interval(assignment)[0]
+        time_label = f" · {previous_end:%H:%M}" if nested else ""
+        return f"ΜΕΤΑ ΑΠΟ '{project_name}'{time_label} > {employee_name}"
 
     return employee_name
-
 
 
 def _group_after_project_labels(employee_labels):
@@ -123,18 +75,12 @@ def _group_after_project_labels(employee_labels):
         if not label:
             continue
 
-        prefix_marker = "ΜΕΤΑ ΑΠΟ '"
-        split_marker = "' > "
-
-        if label.startswith(prefix_marker) and split_marker in label:
-            project_part, employee_name = label.split(split_marker, 1)
-            project_name = project_part.replace(prefix_marker, "", 1).strip()
+        if label.startswith("ΜΕΤΑ ΑΠΟ '") and " > " in label:
+            handoff, _, employee_name = label.rpartition(" > ")
             employee_name = employee_name.strip()
-
-            if project_name and employee_name:
-                grouped_after.setdefault(project_name, [])
-                if employee_name not in grouped_after[project_name]:
-                    grouped_after[project_name].append(employee_name)
+            names = grouped_after.setdefault(handoff, [])
+            if employee_name and employee_name not in names:
+                names.append(employee_name)
             continue
 
         if label not in normal_names:
@@ -142,9 +88,9 @@ def _group_after_project_labels(employee_labels):
 
     result = list(normal_names)
 
-    for project_name, names in grouped_after.items():
+    for handoff, names in grouped_after.items():
         if names:
-            result.append(f"ΜΕΤΑ ΑΠΟ '{project_name}' > {', '.join(names)}")
+            result.append(f"{handoff} > {', '.join(names)}")
 
     return result
 
@@ -160,9 +106,9 @@ def _format_viber_employees(employee_labels):
         # Το κόμμα μένει μέσα στα αστεράκια, ώστε κάθε κλείσιμο
         # μορφοποίησης να ακολουθείται από κενό ή τέλος γραμμής.
         comma = "," if index < len(grouped_labels) - 1 else ""
-        if label.startswith("ΜΕΤΑ ΑΠΟ '") and "' > " in label:
-            project_part, names = label.split("' > ", 1)
-            formatted_labels.append(f"_{project_part}' >_ *{names}{comma}*")
+        if label.startswith("ΜΕΤΑ ΑΠΟ '") and " > " in label:
+            handoff, _, names = label.rpartition(" > ")
+            formatted_labels.append(f"_{handoff} >_ *{names}{comma}*")
         else:
             formatted_labels.append(f"*{label}{comma}*")
 
@@ -197,6 +143,11 @@ def _group_viber_assignments(assignments, day_assignments):
     import placement_confirmation
     import placement_hours
     import periodic_visits
+    from assignment_policy import index_handoff_shifts
+
+    shifts_by_employee = index_handoff_shifts(
+        row for row in day_assignments if isinstance(row, dict) and not placement_confirmation.is_pending(row)
+    )
     groups, prepared, known_details = {}, [], {}
     for assignment in assignments:
         if assignment.get("is_cancelled") or placement_confirmation.is_pending(assignment):
@@ -233,7 +184,7 @@ def _group_viber_assignments(assignments, day_assignments):
             "project_details": details,
             "support_roles": {key: [] for key in placement_roles.LABELS},
         })
-        employee = _employee_viber_label(assignment, day_assignments)
+        employee = _employee_viber_label(assignment, shifts_by_employee)
         if employee and employee != "Χωρίς Προσωπικό" and employee not in group["employees"]:
             group["employees"].append(employee)
         note = _clean_viber_notes(free_notes)

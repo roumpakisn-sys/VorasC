@@ -37,6 +37,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     ROW_PAD_TOP_PX = 6
     ROW_PAD_BOTTOM_PX = 6
     STACKED_BAR_WIDTH = 54
+    WIDE_HANDOFF_WIDTH = 260
 
     emp_short_names = {}
     employee_details_by_id = {}
@@ -77,14 +78,18 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"{label_html}</span>"
         )
 
-    def handoff_label(label_html, handoff):
+    def handoff_label(label_html, handoff, *, show_project):
         if not handoff:
             return label_html
         project, end_time = handoff
         details = html_utils.escape(f"Μετά από {project} · {end_time}", quote=True)
+        previous_html = (
+            f"<span class='gantt-handoff-project'>ΜΕΤΑ ΑΠΟ {html_utils.escape(project)}</span>"
+            if show_project else ""
+        )
         return (
             f"<span class='gantt-handoff-name' title='{details}'>"
-            f"<span class='gantt-handoff-time'>↪ {html_utils.escape(end_time)}</span>"
+            f"<span class='gantt-handoff-time'>{previous_html}↪ {html_utils.escape(end_time)}</span>"
             f"<span class='gantt-handoff-person'>{label_html}</span></span>"
         )
 
@@ -296,7 +301,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           display:inline-flex; flex-direction:column; align-items:center;
           vertical-align:middle; max-width:100%; pointer-events:auto;
       }
+      .gantt-handoff-project { min-width:0; overflow:hidden; text-overflow:ellipsis; }
       .gantt-handoff-time {
+          display:inline-flex; align-items:center; gap:4px;
           max-width:100%; white-space:nowrap; background:#0f172a; color:#fef3c7;
           padding:0 2px; border-radius:3px; font-size:9px; line-height:10px;
       }
@@ -586,6 +593,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         for g, lane_idx in group_lanes:
             left_pct = t2p(g["StartTime"])
             width_pct = t2p(g["EndTime"]) - left_pct
+            width_px = width_pct * timeline_width_px / 100
+            show_handoff_project = width_px >= WIDE_HANDOFF_WIDTH
             top_px = lane_idx * LANE_STEP_PX + ROW_PAD_TOP_PX
 
             def _employee_text_html(employee_name, *, name_only=False):
@@ -671,7 +680,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             handoffs = g.get("EmployeeHandoffs", {})
             if handoffs:
                 emps_html = "".join(
-                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid))
+                    handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid),
+                                  show_project=show_handoff_project)
                     for eid, label in staff_labels.items()
                 )
             else:
@@ -683,7 +693,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     full_name = employee_details_by_id.get(eid, {}).get("name")
                     short_label = _employee_text_html(employee_label, name_only=True)
                     label = html_utils.escape(full_name) if full_name else short_label
-                    handles.append(drag_worker(eid, handoff_label(label, handoffs.get(eid)), full_name=full_name))
+                    label = handoff_label(label, handoffs.get(eid), show_project=show_handoff_project)
+                    handles.append(drag_worker(eid, label, full_name=full_name))
             proj_name = g.get("ProjectDisplay", g["Project"]).upper()
             arr_str = f"[Προσ: {g['ArrivalTime']}] " if g["ArrivalTime"] else ""
 
@@ -804,7 +815,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 ("full", f"data-full-content='{full_bar_copy_attr}'", "Αντιγραφή περιεχομένου μπάρας"),
                 ("project", f"data-project='{project_copy_attr}'", "Αντιγραφή ονόματος έργου"),
             )
-            width_px = width_pct * timeline_width_px / 100
             stacked_attr = " data-gantt-stacked='true'" if width_px < STACKED_BAR_WIDTH else ""
             buttons = "".join(
                 f"<button type='button' class='gantt-copy-{kind}-btn' {data}>{label}</button>"
