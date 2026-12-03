@@ -16,6 +16,7 @@ if not st.session_state.get("authenticated"):
 import config
 import utils
 import placement_hours
+import background_saves
 from periodic_visits_runtime import load_periodic_visits
 
 periodic_visits = load_periodic_visits()
@@ -112,6 +113,11 @@ else:
         menu_options.append("Καταγραφή Κινήσεων")
 
 # Ενσωμάτωση του μενού ψηλά στο Sidebar
+save_target = st.session_state.pop(background_saves.TARGET_KEY, None)
+if save_target and background_saves.RECURRING_MENU in menu_options:
+    st.session_state.management_menu = background_saves.RECURRING_MENU
+    st.session_state[background_saves.DETAIL_KEY] = save_target
+
 menu = utils.setup_shared_ui(show_menu=True, menu_options=menu_options)
 
 # --- ΑΠΕΝΕΡΓΟΠΟΙΗΣΗ AUTO-POLLING ΣΤΗ ΔΙΑΧΕΙΡΙΣΗ ---
@@ -800,7 +806,7 @@ elif menu == "Ώρες Εργασιών":
 elif menu == periodic_visits.MENU:
     periodic_visits.render_management(is_full_admin)
 
-elif menu == "Επαναλαμβανόμενες Εργασίες":
+elif menu == background_saves.RECURRING_MENU:
     st.title("🔄 Επαναλαμβανόμενες Εργασίες")
     if not is_full_admin:
         st.info("🔒 Έχετε δικαιώματα μόνο για ανάγνωση.")
@@ -811,7 +817,13 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
             st.session_state.rec_reset_counter = 0
         rc = st.session_state.rec_reset_counter
 
-        tab_new, tab_edit = st.tabs(["➕ Νέα Καταχώρηση", "⚙️ Διαχείριση/Επεξεργασία Υπαρχουσών"])
+        failed_save = background_saves.selected_failure(st.session_state)
+        if failed_save:
+            background_saves.render_failure(st, failed_save, utils.get_employee_name)
+
+        new_tab = "➕ Νέα Καταχώρηση"
+        edit_tab = "⚙️ Διαχείριση/Επεξεργασία Υπαρχουσών"
+        tab_new, tab_edit = st.tabs([new_tab, edit_tab], default=edit_tab if failed_save else new_tab)
 
         with tab_new:
             r_col1, r_col2 = st.columns(2)
@@ -985,13 +997,17 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
 
                         if new_assignments_batch:
                             st.session_state.assignments.extend(new_assignments_batch)
-                            utils.db_insert_bulk_background('assignments', new_assignments_batch, "ΜΑΖΙΚΗ ΠΡΟΣΘΗΚΗ", f"Δημιουργήθηκαν {len(new_assignments_batch)} βάρδιες")
+                            utils.db_insert_bulk_background(
+                                'assignments', new_assignments_batch,
+                                title=r_custom_proj_name.strip() or utils.get_project_name(final_r_proj_id),
+                                recurring_id=pattern_id,
+                            )
                             actions.append({'type': 'insert', 'table': 'assignments', 'records': new_assignments_batch})
 
                     utils.add_transaction(actions)
                     st.session_state.rec_reset_counter += 1
                     if success_count > 0:
-                        _finish_action(f"Ξεκίνησε η αποθήκευση {success_count} βαρδιών στο παρασκήνιο.", icon="ℹ️")
+                        st.rerun()
                     if conflict_count > 0:
                         st.warning(f"{conflict_count} ανάθεση/εις δεν ήταν διαθέσιμες και καταχωρήθηκαν ως 'Χωρίς προσωπικό'.")
                         with st.expander("Δείτε τις συγκρούσεις"):
@@ -1015,7 +1031,15 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
                     p['id']: f"{utils.get_project_info(p['projectId'])['name'] if utils.get_project_info(p['projectId']) else 'Άγνωστο Έργο'} | {p['type']} | Από: {p['startDate'].strftime('%d/%m/%Y')} ({p['startTime']}-{p['endTime']})"
                     for p in scheduled_patterns
                 }
-                selected_pattern_id = st.selectbox("Επιλέξτε Σειρά Εργασιών", options=list(pattern_options.keys()), format_func=lambda x: pattern_options[x], key=f"edit_pat_sel_{rc}")
+                selector_key = f"edit_pat_sel_{rc}"
+                if save_target and failed_save and failed_save.recurring_id in pattern_options:
+                    st.session_state[selector_key] = failed_save.recurring_id
+                selected_pattern_id = st.selectbox(
+                    "Επιλέξτε Σειρά Εργασιών",
+                    options=list(pattern_options),
+                    format_func=pattern_options.__getitem__,
+                    key=selector_key,
+                )
 
                 if selected_pattern_id:
                     pat = next(p for p in st.session_state.recurring_patterns if p['id'] == selected_pattern_id)
@@ -1412,16 +1436,17 @@ elif menu == "Επαναλαμβανόμενες Εργασίες":
 
                                 if new_assignments_batch:
                                     st.session_state.assignments.extend(new_assignments_batch)
-                                    utils.db_insert_bulk_background('assignments', new_assignments_batch, "ΜΑΖΙΚΗ ΠΡΟΣΘΗΚΗ", f"Δημιουργήθηκαν {len(new_assignments_batch)} βάρδιες")
+                                    utils.db_insert_bulk_background(
+                                        'assignments', new_assignments_batch,
+                                        title=e_r_custom_proj_name.strip() or utils.get_project_name(final_r_proj_id),
+                                        recurring_id=selected_pattern_id,
+                                    )
                                     actions.append({'type': 'insert', 'table': 'assignments', 'records': new_assignments_batch})
 
                             utils.add_transaction(actions)
                             st.session_state.rec_reset_counter += 1
                             if success_count > 0:
-                                _finish_action(
-                                    f"Ξεκίνησε η αποθήκευση {success_count} βαρδιών από {edit_effective_date:%d/%m/%Y}.",
-                                    icon="ℹ️",
-                                )
+                                st.rerun()
                             if conflict_count > 0:
                                 st.warning(f"{conflict_count} ανάθεση/εις δεν ήταν διαθέσιμες και καταχωρήθηκαν ως 'Χωρίς προσωπικό'.")
                                 with st.expander("Δείτε τις συγκρούσεις"):
