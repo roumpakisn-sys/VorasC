@@ -3,10 +3,6 @@ import streamlit as st
 # ΠΡΕΠΕΙ να είναι η πρώτη εντολή Streamlit
 st.set_page_config(page_title="Staff Manager Pro", layout="wide")
 
-from app_progress import install_progress
-
-install_progress()
-
 import utils
 
 # --- ΑΡΧΙΚΟΠΟΙΗΣΗ ΒΑΣΙΚΩΝ ΜΕΤΑΒΛΗΤΩΝ (Για ασφαλή λειτουργία Εκτός Σύνδεσης) ---
@@ -30,6 +26,9 @@ if "current_user" not in st.session_state:
     st.session_state.current_user = None
 
 if not st.session_state.authenticated:
+    from app_progress import install_progress
+
+    install_progress()
     st.markdown(
         "<h1 style='text-align: center; margin-top: 10vh;'>🛡️ Staff Manager Pro</h1>",
         unsafe_allow_html=True,
