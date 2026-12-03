@@ -324,40 +324,66 @@ def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False)
     return saved
 
 
-def db_insert_bulk_background(table, data, log_action="ΜΑΖΙΚΗ ΠΡΟΣΘΗΚΗ", log_details=""):
-    if not supabase or not data: return
+def db_insert_bulk_background(
+    table, data, log_action="ΜΑΖΙΚΗ ΠΡΟΣΘΗΚΗ", log_details="", *, title, recurring_id,
+):
+    from background_saves import BackgroundSave, JOBS_KEY
+
+    if not data:
+        return
+    client = supabase
+    rows = [dict(row) for row in data]
+    job = BackgroundSave(title, recurring_id, len(rows))
+    st.session_state.setdefault(JOBS_KEY, {})[job.id] = job
+    username = st.session_state.get("current_user", "Σύστημα (Παρασκήνιο)")
+
+    if not client:
+        job.record(unconfirmed=rows)
+        job.finish()
+        return
 
     def _thread_task():
         chunk_size = 500
-        inserted_any = False
-
-        for i in range(0, len(data), chunk_size):
+        for offset in range(0, len(rows), chunk_size):
+            chunk = rows[offset:offset + chunk_size]
             try:
-                supabase.table(table).insert(serialize_dates(data[i:i+chunk_size])).execute()
-                inserted_any = True
+                client.table(table).insert(serialize_dates(chunk)).execute()
             except Exception as e:
+                job.record(unconfirmed=chunk)
                 print(f"Bulk insert error: {e}")
+            else:
+                job.record(saved=len(chunk))
 
-        # Σημαντικό για smart polling:
-        # Τα μαζικά inserts γίνονται σε background thread, άρα πρέπει να χτυπήσουν
-        # και αυτά το app_sync_state για να ενημερωθούν οι άλλοι χρήστες.
-        if inserted_any:
-            touch_app_sync_state()
+        # Publish the outcome before updating sync metadata and audit history.
+        job.finish()
+        saved = job.snapshot().saved
+        if not saved:
+            return
 
+        touch_app_sync_state()
+        if saved == len(rows):
+            details = log_details or f"Προστέθηκαν {saved} εγγραφές"
+        else:
+            details = f"Αποθηκεύτηκαν {saved} από {len(rows)} βάρδιες."
         try:
-            now_utc = datetime.utcnow().isoformat() + "Z"
-            log_entry = {
+            client.table("activity_logs").insert({
                 "id": str(uuid.uuid4()),
-                "timestamp": now_utc,
-                "username": st.session_state.get("current_user", "Σύστημα (Παρασκήνιο)"),
+                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "username": username,
                 "action_type": log_action,
                 "table_name": table,
-                "details": log_details or f"Προστέθηκαν {len(data)} εγγραφές"
-            }
-            supabase.table("activity_logs").insert(log_entry).execute()
-        except: pass
+                "details": details,
+            }).execute()
+        except Exception as e:
+            print(f"Bulk insert audit error: {e}")
 
-    threading.Thread(target=_thread_task, daemon=True).start()
+    try:
+        threading.Thread(target=_thread_task, daemon=True).start()
+    except RuntimeError as e:
+        job.record(unconfirmed=rows)
+        job.finish()
+        print(f"Bulk insert could not start: {e}")
+
 
 def db_insert(table, data, track=True):
     mark_data_changed()
@@ -518,7 +544,26 @@ def cleanup_projects():
     return _cleanup_projects()
 
 def init_data_and_sync():
+    from background_saves import JOBS_KEY
+
     init_undo_stack()
+
+    if supabase and (jobs := st.session_state.get(JOBS_KEY)):
+        unconfirmed_ids = {
+            row["id"]
+            for job in jobs.values()
+            for row in job.snapshot().unconfirmed
+        }
+        if unconfirmed_ids:
+            assignments = st.session_state.get("assignments", [])
+            # Remove optimistic rows rejected by the writer. Keep rows already read from the database.
+            remaining = [
+                row for row in assignments
+                if not isinstance(row, dict) or row.get("updated_at") or row.get("id") not in unconfirmed_ids
+            ]
+            if len(remaining) != len(assignments):
+                st.session_state.assignments = remaining
+                mark_data_changed()
 
     # Full sync μία φορά ανά χρήστη/session.
     # Καλύπτει και περιπτώσεις όπου ο χρήστης μπαίνει από ήδη ανοιχτό tab

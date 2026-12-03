@@ -128,6 +128,7 @@ def render_aris_stadium_header():
 
 def setup_shared_ui(show_menu=False, menu_options=None):
     import utils
+    import background_saves
     st.markdown("""
     <style>
     /* =========================================================
@@ -438,6 +439,8 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     </script>
     """, height=0, width=0)
 
+    background_saves.render_progress(st)
+
     st.sidebar.title("STAFF.PRO")
     st.sidebar.write("---")
     
@@ -507,6 +510,9 @@ def setup_shared_ui(show_menu=False, menu_options=None):
             "assignments_by_date",
             "leaves_by_emp",
             "data_dirty",
+            background_saves.JOBS_KEY,
+            background_saves.TARGET_KEY,
+            background_saves.DETAIL_KEY,
         ]:
             st.session_state.pop(key, None)
 
