@@ -67,6 +67,7 @@ def generate_gantt_chart(
     Η σελίδα χρησιμοποιεί κυρίως τα wk_groups και export_data.
     Το πρώτο επιστρεφόμενο αντικείμενο κρατιέται για συμβατότητα με την παλιά Plotly έκδοση.
     """
+    from assignment_policy import interval
     from gantt_helpers import assignment_color
     import placement_company
     import placement_confirmation
@@ -99,11 +100,17 @@ def generate_gantt_chart(
             and stadium_tracking.assignment_attendance_key(row) in stadium_absences
         }
         emp_day_assigns = {}
+        shift_times = {}
         for da in day_assigns:
-            if not isinstance(da, dict):
+            if not isinstance(da, dict) or da.get("is_cancelled"):
                 continue
             eid = da.get("employeeId")
-            if eid and da.get("id") not in absent_ids:
+            assignment_id = da.get("id")
+            if eid and assignment_id not in absent_ids:
+                try:
+                    shift_times[assignment_id] = interval(da)
+                except ValueError:
+                    continue
                 emp_day_assigns.setdefault(eid, []).append(da)
 
         groups = {}
@@ -174,6 +181,7 @@ def generate_gantt_chart(
                     "Start": _to_time_dt(start_time),
                     "End": _to_time_dt(end_time),
                     "Employees": [],
+                    "EmployeeHandoffs": {},
                     "EmployeeIds": [],
                     "ScheduledEmployeeIds": [],
                     "AssignmentIds": [],
@@ -214,31 +222,23 @@ def generate_gantt_chart(
             groups[key]["HasAssignedEmployee"] = True
             formatted_name = emp_short_names.get(employee_id, get_employee_name(employee_id, emp_map))
 
-            # Διατηρεί τη λογική εμφάνισης "μετά από" για επιτρεπόμενη επικάλυψη.
-            prev_assigns = []
-            for pa in emp_day_assigns.get(employee_id, []):
-                if pa.get("id") == a.get("id"):
-                    continue
-                pa_start = str(pa.get("startTime", ""))[:5]
-                pa_end = str(pa.get("endTime", ""))[:5]
-                pa_proj = get_project_info(pa.get("projectId"), proj_map)
-                a_proj = get_project_info(project_id, proj_map)
-                pa_name = pa_proj.get("name", "1").strip().lower() if pa_proj else "1"
-                a_name = a_proj.get("name", "2").strip().lower() if a_proj else "2"
-
-                if (
-                    pa_name != a_name
-                    and pa_start <= start_time
-                    and pa_end > start_time
-                    and end_time > pa_end
-                ):
-                    prev_assigns.append(pa)
-
-            if prev_assigns:
-                prev_assigns.sort(key=lambda x: str(x.get("endTime", ""))[:5], reverse=True)
-                prev_proj = get_project_info(prev_assigns[0].get("projectId"), proj_map)
-                if prev_proj:
-                    formatted_name = f"[ΜΕΤΑ ΑΠΟ '{prev_proj.get('name', 'Άγνωστο')}' ▶ {formatted_name}]"
+            if times := shift_times.get(a.get("id")):
+                start, end = times
+                # A nested shift can start later and still be the one that ends first.
+                previous = max(
+                    (other for other in emp_day_assigns[employee_id]
+                     if other.get("projectId") != project_id
+                     and start < shift_times[other.get("id")][1] < end),
+                    key=lambda other: shift_times[other.get("id")][1],
+                    default=None,
+                )
+                if previous:
+                    previous_project = get_project_info(previous.get("projectId"), proj_map)
+                    if previous_project:
+                        project = previous_project.get("name", "Άγνωστο")
+                        handoff_time = shift_times[previous.get("id")][1].strftime("%H:%M")
+                        groups[key]["EmployeeHandoffs"][employee_id] = (project, handoff_time)
+                        formatted_name = f"[ΜΕΤΑ ΑΠΟ '{project}' ▶ {formatted_name}]"
 
             groups[key]["Employees"].append(formatted_name)
 
