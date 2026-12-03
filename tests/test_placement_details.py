@@ -145,13 +145,22 @@ class EmployeeHandoffTests(unittest.TestCase):
         for options in ({}, {"staff_drag_token": "test"}):
             with self.subTest(options=options):
                 output = self.draw(*self.draw_args, **options)
-                self.assertEqual(output.count("class='gantt-handoff-time'>↪ 10:00</span>"), 1)
+                self.assertEqual(output.count("class='gantt-handoff-time'>"), 1)
+                self.assertIn("class='gantt-handoff-project'>ΜΕΤΑ ΑΠΟ Έργο &lt;Β&gt;</span>↪ 10:00</span>", output)
                 self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'", output)
                 name_end = output.index("</span>", output.index("class='gantt-handoff-person'"))
                 label_start = output.index("class='gantt-handoff-name'")
                 badge = output[label_start:name_end].upper()
                 self.assertIn("ΆΝΝΑ", badge)
                 self.assertNotIn("ΕΛΈΝΗ", badge)
+
+
+    def test_narrow_bar_keeps_the_compact_time_and_tooltip(self):
+        groups, day, _, keys, height = self.draw_args
+        output = self.draw(groups, day, 0.25, keys, height)
+        self.assertIn("class='gantt-handoff-time'>↪ 10:00</span>", output)
+        self.assertNotIn("class='gantt-handoff-project'>", output)
+        self.assertIn("title='Μετά από Έργο &lt;Β&gt; · 10:00'", output)
 
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")

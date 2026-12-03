@@ -67,7 +67,7 @@ def generate_gantt_chart(
     Η σελίδα χρησιμοποιεί κυρίως τα wk_groups και export_data.
     Το πρώτο επιστρεφόμενο αντικείμενο κρατιέται για συμβατότητα με την παλιά Plotly έκδοση.
     """
-    from assignment_policy import interval
+    from assignment_policy import index_handoff_shifts, previous_project_handoff
     from gantt_helpers import assignment_color
     import placement_company
     import placement_confirmation
@@ -99,19 +99,9 @@ def generate_gantt_chart(
             if stadium_absences and isinstance(row, dict) and row.get("employeeId")
             and stadium_tracking.assignment_attendance_key(row) in stadium_absences
         }
-        emp_day_assigns = {}
-        shift_times = {}
-        for da in day_assigns:
-            if not isinstance(da, dict) or da.get("is_cancelled"):
-                continue
-            eid = da.get("employeeId")
-            assignment_id = da.get("id")
-            if eid and assignment_id not in absent_ids:
-                try:
-                    shift_times[assignment_id] = interval(da)
-                except ValueError:
-                    continue
-                emp_day_assigns.setdefault(eid, []).append(da)
+        shifts_by_employee = index_handoff_shifts(
+            row for row in day_assigns if isinstance(row, dict) and row.get("id") not in absent_ids
+        )
 
         groups = {}
         for a in day_assigns:
@@ -222,23 +212,13 @@ def generate_gantt_chart(
             groups[key]["HasAssignedEmployee"] = True
             formatted_name = emp_short_names.get(employee_id, get_employee_name(employee_id, emp_map))
 
-            if times := shift_times.get(a.get("id")):
-                start, end = times
-                # A nested shift can start later and still be the one that ends first.
-                previous = max(
-                    (other for other in emp_day_assigns[employee_id]
-                     if other.get("projectId") != project_id
-                     and start < shift_times[other.get("id")][1] < end),
-                    key=lambda other: shift_times[other.get("id")][1],
-                    default=None,
-                )
-                if previous:
-                    previous_project = get_project_info(previous.get("projectId"), proj_map)
-                    if previous_project:
-                        project = previous_project.get("name", "Άγνωστο")
-                        handoff_time = shift_times[previous.get("id")][1].strftime("%H:%M")
-                        groups[key]["EmployeeHandoffs"][employee_id] = (project, handoff_time)
-                        formatted_name = f"[ΜΕΤΑ ΑΠΟ '{project}' ▶ {formatted_name}]"
+            if previous := previous_project_handoff(a, shifts_by_employee):
+                previous_row, _, previous_end = previous
+                previous_project = get_project_info(previous_row.get("projectId"), proj_map)
+                if previous_project:
+                    project = previous_project.get("name", "Άγνωστο")
+                    groups[key]["EmployeeHandoffs"][employee_id] = (project, previous_end.strftime("%H:%M"))
+                    formatted_name = f"[ΜΕΤΑ ΑΠΟ '{project}' ▶ {formatted_name}]"
 
             groups[key]["Employees"].append(formatted_name)
 
