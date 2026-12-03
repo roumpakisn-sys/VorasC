@@ -420,7 +420,7 @@ def db_delete_in(table, column, values, deleted_records=None, track=True):
             except Exception as e:
                 st.error(f"Σφάλμα μαζικής διαγραφής: {e}")
 
-def db_update(table, id_val, new_data, old_data=None, track=True):
+def db_update(table, id_val, new_data, old_data=None, track=True, *, confirm=False):
     mark_data_changed()
     if track and not old_data:
         table_data = st.session_state.get(table, [])
@@ -436,11 +436,16 @@ def db_update(table, id_val, new_data, old_data=None, track=True):
         add_transaction([{'type': 'update', 'table': table, 'old_records': [old_data], 'new_records': [new_data]}])
     if supabase:
         try:
-            supabase.table(table).update(serialize_dates(new_data)).eq('id', id_val).execute()
+            result = supabase.table(table).update(serialize_dates(new_data)).eq('id', id_val).execute()
+            if confirm and not any(str(row.get("id")) == str(id_val) for row in result.data or []):
+                st.error("Η αλλαγή δεν επιβεβαιώθηκε από τη βάση.")
+                return False
             touch_app_sync_state()
             log_activity("ΕΝΗΜΕΡΩΣΗ", table, format_log_details(table, new_data))
         except Exception as e:
             st.error(f"Σφάλμα ενημέρωσης στη βάση: {e}")
+            return False
+    return True
 
 def perform_undo():
     if not st.session_state.get('undo_stack'): return
