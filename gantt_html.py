@@ -21,31 +21,6 @@ def get_local_today():
         return (datetime.utcnow() + timedelta(hours=3)).date()
 
 
-def _bar_preview_html(group, day_label, employee_names, status):
-    project = group.get("ProjectDisplay") or group["Project"]
-    schedule = f"{group['StartTime']}–{group['EndTime']}"
-    if group.get("ArrivalTime"):
-        schedule += f" · Προσέλευση {group['ArrivalTime']}"
-
-    details = [
-        ("Προσωπικό", ", ".join(employee_names) or "Χωρίς προσωπικό"),
-        ("Επόπτης", (group.get("SupportRoles") or {}).get("supervisor")),
-        ("Κατάσταση", status),
-        ("Σημειώσεις", group.get("Notes")),
-    ]
-    rows = "".join(
-        f"<dt>{label}</dt><dd>{html_utils.escape(str(value))}</dd>"
-        for label, value in details if value
-    )
-    return (
-        "<template class='gantt-preview-template'>"
-        f"<strong class='gantt-preview-project'>{html_utils.escape(project)}</strong>"
-        f"<div class='gantt-preview-date'>{html_utils.escape(day_label)}"
-        f" · <b>{html_utils.escape(schedule)}</b></div>"
-        f"<dl>{rows}</dl></template>"
-    )
-
-
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False):
@@ -53,6 +28,30 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     import gantt_history
     import placement_company
     import placement_confirmation
+
+    def _bar_preview_html(group, day_label, employee_names, status):
+        project = group.get("ProjectDisplay") or group["Project"]
+        schedule = f"{group['StartTime']}–{group['EndTime']}"
+        if group.get("ArrivalTime"):
+            schedule += f" · Προσέλευση {group['ArrivalTime']}"
+
+        details = [
+            ("Προσωπικό", ", ".join(employee_names) or "Χωρίς προσωπικό"),
+            ("Επόπτης", (group.get("SupportRoles") or {}).get("supervisor")),
+            ("Κατάσταση", status),
+            ("Σημειώσεις", group.get("Notes")),
+        ]
+        rows = "".join(
+            f"<dt>{label}</dt><dd>{html_utils.escape(str(value))}</dd>"
+            for label, value in details if value
+        )
+        return (
+            "<template class='gantt-preview-template'>"
+            f"<strong class='gantt-preview-project'>{html_utils.escape(project)}</strong>"
+            f"<div class='gantt-preview-date'>{html_utils.escape(day_label)}"
+            f" · <b>{html_utils.escape(schedule)}</b></div>"
+            f"<dl>{rows}</dl></template>"
+        )
 
     timeline_width_px = int(2400 * zoom_factor)
     day_names_gr = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
@@ -898,7 +897,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 f"background-color: {bg_color}; border: {bar_border}; border-radius: 6px; "
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
                 f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
-                f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' aria-label='{tooltip}'>"
+                f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' aria-label='{tooltip}' title='{tooltip}'>"
                 f"{company_logo}<div class='{content_class}'>{base_text}</div>"
                 f"{actions}{preview_html}</a>"
             )
@@ -1292,6 +1291,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (bar === previewBar) return;
         hideBarPreview();
         previewBar = bar;
+        bar.removeAttribute('title');
         previewTimer = setTimeout(function() {
           if (!isDown && !staffDrag && !menu && !s.dataset.ganttTimeDragging) showBarPreview(bar, false);
         }, 450);
