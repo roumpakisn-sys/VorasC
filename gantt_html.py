@@ -402,6 +402,13 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #1e293b);
           box-shadow:0 12px 32px rgb(15 23 42 / 25%); font:13px/1.45 system-ui,sans-serif;
       }
+      @media (prefers-reduced-motion: no-preference) {
+          .gantt-preview-card { animation:gantt-preview-enter 150ms ease-out; }
+      }
+      @keyframes gantt-preview-enter {
+          from { opacity:0; transform:translateY(4px); }
+          to { opacity:1; transform:translateY(0); }
+      }
       .gantt-preview-card[role='tooltip'] { pointer-events:none; }
       dialog.gantt-preview-card { padding-right:42px; }
       dialog.gantt-preview-card::backdrop { background:rgb(15 23 42 / 32%); }
