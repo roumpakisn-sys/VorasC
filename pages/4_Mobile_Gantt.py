@@ -602,8 +602,6 @@ st.divider()
 # =========================================================
 # NEW ASSIGNMENT
 # =========================================================
-placement_receipt.render("mobile", open_search_result)
-
 with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
     qa_rc = st.session_state.mobile_qa_rc
 
@@ -778,6 +776,8 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
                 else:
                     st.error("Δεν έγινε αποθήκευση στη βάση.")
 
+
+placement_receipt.render("mobile", open_search_result)
 
 # =========================================================
 # EDIT ASSIGNMENT BAR

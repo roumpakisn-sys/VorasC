@@ -156,12 +156,12 @@ if view == "desktop":
                 and n.items[0].context_expr.id == "col_edit")
 else:
     if st.session_state.get("fixture_show_add"):
-        placement_receipt.render("mobile", open_search_result)
         add = next(n for n in tree.body if isinstance(n, ast.With)
                    and isinstance(n.items[0].context_expr, ast.Call)
                    and ast.unparse(n.items[0].context_expr.func) == "st.expander"
                    and n.items[0].context_expr.args[0].value == "➕ Νέα Τοποθέτηση")
         exec(compile(ast.Module(body=[add], type_ignores=[]), str(path), "exec"), globals())
+        placement_receipt.render("mobile", open_search_result)
     edit = next(n for n in tree.body if isinstance(n, ast.With)
                 and isinstance(n.items[0].context_expr, ast.Call)
                 and ast.unparse(n.items[0].context_expr.func) == "st.expander"
