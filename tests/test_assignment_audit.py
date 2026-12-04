@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from uuid import UUID
 
 from assignment_audit import activity_summary, bar_activity_lines, fetch_bar_activity, format_assignment_changes, format_bar_activity
+from audit_display import readable_assignment_activity
 from placement_details import combine_notes as with_details
 from placement_roles import combine_notes as with_roles
 
@@ -83,3 +84,39 @@ class AssignmentAuditTests(unittest.TestCase):
         self.assertEqual(entry["id"], "new")
         self.assertTrue(entry["changes"][0].startswith("Προσθήκη:"))
         query.or_.assert_called_once_with(f"details.like.*|{key}|*")
+
+
+class AuditDisplayTests(unittest.TestCase):
+    def test_existing_reactivation_is_readable_as_status_then_staff_then_old_reason(self):
+        old = (
+            "Αλλαγή: CITY GATE ΥΑΛΟΠΙΝΑΚΕΣ — Χωρίς προσωπικό (26/11/2026, 10:30–14:00); "
+            "Εργαζόμενος: Χωρίς προσωπικό → GOLEMI SABRIJE; Ακύρωση: Ναι → Όχι; "
+            "Αιτία ακύρωσης: ακυρωση απο πελατη / θα μας ειδοποιησει εκ νεου → (κενό)"
+        )
+        heading = "CITY GATE ΥΑΛΟΠΙΝΑΚΕΣ · 26/11/2026 · 10:30–14:00"
+        changes = [
+            "Η βάρδια ενεργοποιήθηκε ξανά.",
+            "Ανάθεση σε GOLEMI SABRIJE.",
+            "Προηγούμενη αιτία ακύρωσης «ακυρωση απο πελατη / θα μας ειδοποιησει εκ νεου».",
+        ]
+        self.assertEqual(readable_assignment_activity(old, multiline=True), "\n".join(
+            [heading, *(f"• {change}" for change in changes)]
+        ))
+        self.assertEqual(readable_assignment_activity(old), f"{heading} — {' '.join(changes)}")
+
+    def test_readable_summary_preserves_content_of_separate_bars_in_stored_history(self):
+        row = dict(id="a", projectId="p", employeeId="e", date="2026-11-26", startTime="10:30",
+                   endTime="14:00", notes="πρώτα τζάμια; μετά πάτωμα | Αλλαγή: σε οδηγίες")
+        old = [row, {**row, "id": "other", "startTime": "08:00", "endTime": "09:00"}]
+        new = [{**old[0], "notes": "νέα οδηγία"}, {**old[1], "endTime": "09:30"}]
+        stored = format_bar_activity(old, new, [{"id": "e", "name": "Άννα"}], [{"id": "p", "name": "Έργο"}])
+        summary = readable_assignment_activity(stored)
+        self.assertEqual(readable_assignment_activity(activity_summary(stored)), summary)
+        self.assertIn("Παρατηρήσεις από «πρώτα τζάμια; μετά πάτωμα | Αλλαγή: σε οδηγίες» σε «νέα οδηγία».", summary)
+        self.assertIn("Λήξη από «09:00» σε «09:30».", summary)
+        selected, = bar_activity_lines(stored, ["a"])
+        self.assertNotIn("09:30", readable_assignment_activity(selected, multiline=True))
+
+    def test_older_unstructured_logs_are_shown_as_recorded(self):
+        raw = "Δημιουργήθηκαν 12 βάρδιες"
+        self.assertEqual(readable_assignment_activity(raw), raw)

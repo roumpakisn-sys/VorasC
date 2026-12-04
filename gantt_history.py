@@ -54,6 +54,7 @@ def show_pending():
     import streamlit as st
     import utils
     from assignment_audit import fetch_bar_activity
+    from audit_display import readable_assignment_activity
 
     selection = st.session_state.pop("gantt_pending_history", None)
     if not selection or not can_view(st.session_state):
@@ -78,6 +79,6 @@ def show_pending():
         for entry in entries:
             with st.expander(f"{_local_time(entry['timestamp'])} · {entry.get('username') or 'Άγνωστος'}"):
                 for line in entry["changes"]:
-                    st.write(line)
+                    st.text(readable_assignment_activity(line, multiline=True))
 
     show()
