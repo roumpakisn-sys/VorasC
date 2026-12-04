@@ -34,6 +34,7 @@ import utils
 import gantt_html
 import gantt_live_sync
 import gantt_live_view
+import gantt_history
 import gantt_controls
 import gantt_export
 import gantt_excel_export
@@ -69,6 +70,7 @@ if total_indexed != len(st.session_state.get("assignments", [])):
     utils.init_data_and_sync()
 
 utils.setup_shared_ui()
+gantt_history.show_pending()
 
 is_full_admin = st.session_state.get("current_user") != "TAN"
 active_employee_ids = [e["id"] for e in st.session_state.employees if e.get("status", "Ενεργός") == "Ενεργός"]
@@ -255,13 +257,15 @@ if transfer_mode or time_mode:
         scroll_to_focus=opening_search_result,
         staff_drag_token=staff_drag_token, email_menu=True,
         time_drag_token=time_drag_token, bar_click_events=True,
+        history_menu=gantt_history.can_view(st.session_state),
         time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
     detector_mode = "time_compact" if time_mode else "transfer_compact"
     clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
     gantt_export.render_gantt_html_export(export_html, start_of_week)
-    handle_chart_click(clicked_safe_id, safe_mapping)
+    if not gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups):
+        handle_chart_click(clicked_safe_id, safe_mapping)
     if transfer_mode:
         gantt_staff_transfer.render_transfer(
             wk_groups, st.session_state.assignments, st.session_state.employees,

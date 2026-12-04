@@ -1,8 +1,10 @@
 from copy import deepcopy
 from datetime import date
 import unittest
+from unittest.mock import Mock
+from uuid import UUID
 
-from assignment_audit import format_assignment_changes
+from assignment_audit import activity_summary, bar_activity_lines, fetch_bar_activity, format_assignment_changes, format_bar_activity
 from placement_details import combine_notes as with_details
 from placement_roles import combine_notes as with_roles
 
@@ -52,3 +54,32 @@ class AssignmentAuditTests(unittest.TestCase):
         self.assertGreater(len(result), 2000)
         self.assertIn('Εργαζόμενος 79', result)
         self.assertEqual(result.count('Προσθήκη:'), 80)
+
+
+    def test_bar_history_includes_removed_worker_and_excludes_another_bar_in_same_save(self):
+        coworker = {**self.row, "id": "removed", "employeeId": "e2"}
+        separate = {**self.row, "id": "other", "notes": with_details("", {"address": "Άλλος χώρος"})}
+        before = [self.row, coworker, separate]
+        after = [{**self.row, "endTime": "13:00"}, {**separate, "startTime": "09:30"}]
+        activity = format_bar_activity(before, after, self.employees, self.projects)
+        selected = "\n".join(bar_activity_lines(activity, ["a"]))
+        self.assertIn("Λήξη: 12:00 → 13:00", selected)
+        self.assertIn("Αφαίρεση: Γυμναστήριο — Ελένη", selected)
+        self.assertNotIn("09:30", selected)
+        other, = bar_activity_lines(activity, ["other"])
+        self.assertIn("Έναρξη: 09:00 → 09:30", other)
+        self.assertEqual(activity_summary(activity), self.render(before, after))
+
+    def test_load_matches_uuid_references_and_keeps_older_unlinked_logs_out(self):
+        key = str(UUID(int=1))
+        row = {**self.row, "id": key}
+        client = Mock()
+        query = client.table.return_value.select.return_value.eq.return_value.eq.return_value
+        query.or_.return_value.order.return_value.limit.return_value.execute.return_value.data = [
+            {"id": "old", "timestamp": "2026-11-18", "details": "Παλιότερο κείμενο"},
+            {"id": "new", "timestamp": "2026-11-19", "details": format_bar_activity([], [row])},
+        ]
+        entry, = fetch_bar_activity(client, [key, "bad value"])
+        self.assertEqual(entry["id"], "new")
+        self.assertTrue(entry["changes"][0].startswith("Προσθήκη:"))
+        query.or_.assert_called_once_with(f"details.like.*|{key}|*")

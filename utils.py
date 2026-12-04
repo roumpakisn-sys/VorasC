@@ -177,6 +177,9 @@ def format_log_details(table_name, records):
     return " | ".join(lines)
 
 def parse_old_log_details(table_name, details_str):
+    from assignment_audit import activity_summary
+
+    details_str = activity_summary(details_str)
     if not isinstance(details_str, str): return details_str
     if not (details_str.startswith("[{") or details_str.startswith("{")): return details_str
     try:
@@ -288,7 +291,7 @@ def sync_data_incremental():
 
 def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False):
     """Update session and undo history only after the atomic write is confirmed."""
-    from assignment_audit import format_assignment_changes
+    from assignment_audit import format_bar_activity
     from assignment_store import AssignmentSaveError, preserve_ids, save_changes, undo_actions
     from gantt_helpers import assignment_absence_names, record_assignment_absence
     if keep_worker_ids:
@@ -315,7 +318,7 @@ def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False)
     add_transaction(actions)
     mark_data_changed()
     touch_app_sync_state()
-    details = format_assignment_changes(
+    details = format_bar_activity(
         before, saved, st.session_state.get('employees', []), st.session_state.get('projects', [])
     )
     log_activity('ΑΠΟΘΗΚΕΥΣΗ GANTT', 'assignments', details, max_length=None)

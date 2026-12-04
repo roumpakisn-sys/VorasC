@@ -23,8 +23,9 @@ def get_local_today():
 
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
-                     time_drag_token=None, time_drag_data=None, bar_click_events=False):
+                     time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False):
     import gantt_email
+    import gantt_history
     import placement_company
     import placement_confirmation
 
@@ -811,7 +812,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 for kind, data, label in copy_actions
             )
             email_options = gantt_email.menu_html(g, employee_details_by_id) if email_menu else ""
-            actions = f"<template class='gantt-action-options'>{buttons}{email_options}</template>"
+            history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
+            actions = f"<template class='gantt-action-options'>{buttons}{history_option}{email_options}</template>"
 
             transfer_attr = ""
             if handles:
@@ -842,6 +844,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         "</div><button type='button' id='gantt-floating-actions' class='gantt-floating-actions' "
         "aria-label='Ενέργειες μπάρας' aria-expanded='false' title='Ενέργειες μπάρας' tabindex='-1' hidden></button>"
     )
+
+    if history_menu:
+        html += gantt_history.HISTORY_LINK
 
     if bar_click_events:
         html += (
@@ -898,6 +903,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var actionButton = document.getElementById('gantt-floating-actions');
       var actionBar = null;
       var barClickEvent = document.querySelector('[data-gantt-bar-click-event]');
+      var historyEvent = document.querySelector('[data-gantt-history-event]');
       var actionTimer;
 
       function onScroll() {
@@ -1324,7 +1330,15 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             e.preventDefault();
             e.stopPropagation();
             closeBarMenu(true);
-            copyBarAction(option);
+            if (option.getAttribute('data-gantt-history') === 'true') {
+              if (historyEvent && historyEvent.onclick && actionBar) {
+                var historyNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
+                historyEvent.id = historyEvent.dataset.ganttHistoryEvent + actionBar.id + ':' + historyNonce;
+                historyEvent.click();
+              }
+            } else {
+              copyBarAction(option);
+            }
           }
           return;
         }

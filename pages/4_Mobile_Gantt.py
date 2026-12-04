@@ -8,6 +8,7 @@ import re
 import config
 import utils
 import gantt_live_view
+import gantt_history
 import gantt_search
 import placement_roles
 import placement_details
@@ -53,6 +54,7 @@ if not st.session_state.get("authenticated"):
 # --- DATA / UI ---
 utils.init_data_and_sync()
 utils.setup_shared_ui()
+gantt_history.show_pending()
 
 # Στη mobile έκδοση αφαιρούμε το πάνω δεξιά ρολόι που προσθέτει το κοινό ui_shell.
 # Δεν επηρεάζει το desktop Gantt.

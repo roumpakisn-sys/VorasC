@@ -68,7 +68,7 @@ def generate_gantt_chart(
     Το πρώτο επιστρεφόμενο αντικείμενο κρατιέται για συμβατότητα με την παλιά Plotly έκδοση.
     """
     from assignment_policy import index_handoff_shifts, previous_project_handoff
-    from gantt_helpers import assignment_color
+    from gantt_bar_identity import bar_fields
     import placement_company
     import placement_confirmation
     import placement_hours
@@ -111,82 +111,27 @@ def generate_gantt_chart(
 
             project_id = a.get("projectId")
             proj = get_project_info(project_id, proj_map)
-            project_name = proj.get("name", "Άγνωστο") if proj else "Άγνωστο"
-
-            c_hex = assignment_color(a, proj)
-            c_name = a.get("colorName", "Προεπιλογή")
+            bar = bar_fields(a, curr_date, proj)
+            key = bar["Key"]
+            match_opponent = bar["MatchOpponent"]
+            actual_hours = bar["ActualHours"]
             notes = a.get("notes", "") or ""
-            _, match_opponent = placement_details.split_match_link(notes)
-            _, support_roles = placement_roles.split_notes(notes)
-            _, project_details = placement_details.split_notes(notes)
-            _, company = placement_company.split_notes(notes)
-            company = placement_company.for_blue(company, c_hex)
-            _, actual_hours = placement_hours.split_notes(notes)
-            _, periodic_link = periodic_visits.split_notes(notes)
-            project_display = placement_details.project_label(project_name, project_details)
-            if periodic_link:
-                project_display += ' | ' + periodic_link['name']
-            is_stadium = stadium_tracking.is_stadium_bar({
-                "Project": project_name, "ProjectDisplay": project_display, "ColorHex": c_hex,
-            })
-            _, customer_confirmation = placement_confirmation.split_notes(notes)
-            is_canc = bool(a.get("is_cancelled", False))
-            c_reason = a.get("cancel_reason", "") or ""
-            is_general = bool(a.get("is_general", False))
-
-            arrival_time = a.get("arrivalTime", "") or ""
-            if arrival_time:
-                arrival_time = str(arrival_time)[:5]
-
-            start_time = str(a.get("startTime", "09:00"))[:5]
-            end_time = str(a.get("endTime", "17:00"))[:5]
-
-            key = (
-                f"{curr_date}_{project_id}_{start_time}_{end_time}_{c_hex}_"
-                f"{is_canc}_{c_reason}_{arrival_time}_{is_general}"
-                f"{placement_roles.group_suffix(support_roles)}"
-                f"{placement_details.group_suffix(project_details)}"
-                f"{'_company_' + company if company else ''}"
-                f"{placement_hours.group_suffix(None if is_stadium or match_opponent else actual_hours)}"
-                f"{periodic_visits.group_suffix(notes)}"
-                f"{placement_confirmation.group_suffix(customer_confirmation)}"
-            )
 
             if key not in groups:
-                legend_val = f"{project_name} ({c_name})"
                 groups[key] = {
-                    "Key": key,
-                    "ProjectId": project_id,
-                    "Date": curr_date,
-                    "Project": project_name,
-                    "ProjectDisplay": project_display,
-                    "ProjectDetails": project_details,
-                    "Company": company,
-                    "IsStadium": is_stadium,
-                    "MatchOpponent": match_opponent,
-                    "ActualHours": actual_hours,
-                    "CustomerConfirmation": customer_confirmation,
-                    "ArrivalTime": arrival_time,
-                    "StartTime": start_time,
-                    "EndTime": end_time,
-                    "Start": _to_time_dt(start_time),
-                    "End": _to_time_dt(end_time),
+                    **bar,
+                    "Start": _to_time_dt(bar["StartTime"]),
+                    "End": _to_time_dt(bar["EndTime"]),
                     "Employees": [],
                     "EmployeeHandoffs": {},
                     "EmployeeIds": [],
                     "ScheduledEmployeeIds": [],
                     "AssignmentIds": [],
-                    "ColorHex": c_hex,
-                    "ColorName": c_name,
                     "Notes_List": [],
                     "Notes_Raw": "",
                     "Notes": "",
-                    "SupportRoles": support_roles,
-                    "is_cancelled": is_canc,
-                    "cancel_reason": c_reason,
-                    "LegendGroup": legend_val,
+                    "LegendGroup": f"{bar['Project']} ({bar['ColorName']})",
                     "RecurringId": a.get("recurring_id"),
-                    "IsGeneral": is_general,
                     "HasAssignedEmployee": False,
                 }
 
