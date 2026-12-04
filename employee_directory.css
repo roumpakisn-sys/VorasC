@@ -82,11 +82,45 @@ button:focus-visible { outline-offset: -2px; }
 .row-role, .profile-role, dt, .hint { color: var(--muted); font-size: 13px; }
 
 .avatar {
-  display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px;
-  border-radius: 10px; background: var(--avatar); color: var(--accent);
+  position: relative; display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px;
+  border-radius: 50%; background: var(--avatar); color: var(--accent);
   font-size: 12px; font-weight: 750; letter-spacing: 0.03em;
 }
-.avatar-large { width: 44px; height: 44px; border-radius: 13px; font-size: 15px; }
+.avatar-large { width: 44px; height: 44px; font-size: 15px; }
+.avatar-role {
+  position: absolute; inset: auto -4px -3px auto; display: grid; place-items: center;
+  width: 20px; height: 20px; border: 2px solid var(--canvas); border-radius: 50%;
+  pointer-events: none;
+}
+.avatar-role::before, .avatar-role::after { content: ""; }
+.avatar-role-driver { background: #dbeafe; color: #1e40af; }
+.avatar-role-driver::before {
+  width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 50%;
+  background: conic-gradient(from -8deg,
+    currentColor 16deg, transparent 16deg 120deg,
+    currentColor 136deg, transparent 136deg 240deg,
+    currentColor 256deg, transparent 256deg);
+}
+.avatar-role-driver::after {
+  position: absolute; width: 4px; height: 4px; border-radius: 50%; background: currentColor;
+}
+.avatar-role-supervisor { background: #ede9fe; color: #5b21b6; }
+.avatar-role-supervisor::before {
+  width: 9px; height: 11px; border: 1px solid currentColor; border-radius: 2px;
+  background: repeating-linear-gradient(to bottom, currentColor 0 1px, transparent 1px 3px)
+    center 4px / 4px 4px no-repeat;
+}
+.avatar-role-supervisor::after {
+  position: absolute; top: 2px; width: 5px; height: 3px; border-radius: 1px; background: currentColor;
+}
+.avatar-role-worker { background: #ccfbf1; color: #115e59; transform: rotate(35deg); }
+.avatar-role-worker::before {
+  position: absolute; top: 2px; width: 2px; height: 6px; border-radius: 1px; background: currentColor;
+}
+.avatar-role-worker::after {
+  position: absolute; bottom: 3px; width: 8px; height: 5px; border-radius: 2px 2px 1px 1px;
+  background: repeating-linear-gradient(to right, currentColor 0 2px, transparent 2px 3px);
+}
 .profile {
   min-width: 0; align-self: start; overflow: hidden; overflow-wrap: anywhere;
   border: 1px solid var(--line); border-radius: 22px; background: var(--canvas);

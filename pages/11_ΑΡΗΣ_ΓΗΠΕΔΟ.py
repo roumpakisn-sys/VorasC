@@ -1,6 +1,7 @@
 from collections import Counter
 from datetime import date, timedelta
 from hashlib import sha256
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -305,40 +306,50 @@ def open_match_attendance(match_day, day_records, bar_key):
     render_attendance(match_day, day_records, initial_bar=bar_key)
 
 
-def match_table(rows, readiness, attendance_by_day, section):
-    widths = [2, 1, 3, 2, 3]
-    headings = ("Ημερομηνία αγώνα", "Ώρα", "Αντίπαλος", "Διοργάνωση", "Ετοιμότητα")
-    for col, label in zip(st.columns(widths), headings):
-        col.markdown(f"**{label}**")
-    for index, row in enumerate(rows):
-        match_day = date.fromisoformat(row["match_date"])
-        columns = st.columns(widths, vertical_alignment="center")
-        details = (f"{match_day:%d/%m/%Y}", row.get("kickoff") or "—",
-                   row.get("opponent") or "—", row["competition"])
-        for col, detail in zip(columns, details):
-            col.write(detail)
-        button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
+def render_match_cards(rows, readiness, attendance_by_day, section):
+    with st.container(key=f"stadium_match_list_{section}"):
+        for index, row in enumerate(rows):
+            if index % 3 == 0:
+                columns = st.columns(3)
+            match_day = date.fromisoformat(row["match_date"])
+            opponent = escape(row.get("opponent") or "Αντίπαλος προς ανακοίνωση")
+            kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
+            competition = escape(row["competition"])
+            button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
 
-        if match_day not in readiness:
-            columns[-1].write("—")
-            continue
-        status, bar = readiness[match_day]
-        attendance_status = status in (tracking.MATCH_PENDING, tracking.MATCH_COMPLETE)
-        help_text = "Άνοιγμα παρουσιών της βάρδιας" if attendance_status else "Άνοιγμα στο Gantt"
-        if columns[-1].button(status, key=button_key, width="stretch", help=help_text):
-            if attendance_status:
-                open_match_attendance(match_day, attendance_by_day.get(row["match_date"], []), bar["Key"])
-            else:
-                assignment_id = str(bar["AssignmentIds"][0]) if bar else None
-                state.stadium_gantt_target = (match_day, assignment_id)
-                st.switch_page("pages/1_Gantt_Dashboard.py")
-        if status == tracking.MATCH_NO_SHIFT and columns[-1].button(
-            "Δημιούργησε βάρδια", key=f"{button_key}_create", width="stretch", type="primary",
-        ):
-            if row.get("kickoff") and row.get("opponent"):
-                create_match_shifts(match_day, row["kickoff"], row["opponent"])
-            else:
-                complete_match_details(match_day, row)
+            with columns[index % 3], st.container(key=f"stadium_match_ticket_{section}_{index}", border=True):
+                st.html(f"""
+                    <div class="stadium-ticket">
+                        <p class="stadium-ticket-competition">{competition}</p>
+                        <div class="stadium-ticket-teams">
+                            <span>ΑΡΗΣ</span><span class="stadium-ticket-separator">–</span><span>{opponent}</span>
+                        </div>
+                        <div class="stadium-ticket-schedule">
+                            <time datetime="{match_day.isoformat()}">{match_day:%d/%m/%Y}</time>
+                            <span>{kickoff}</span>
+                        </div>
+                    </div>
+                """)
+                if match_day not in readiness:
+                    st.caption("Ετοιμότητα προς επιβεβαίωση")
+                    continue
+                status, bar = readiness[match_day]
+                attendance_status = status in (tracking.MATCH_PENDING, tracking.MATCH_COMPLETE)
+                help_text = "Άνοιγμα παρουσιών της βάρδιας" if attendance_status else "Άνοιγμα στο Gantt"
+                if st.button(status, key=button_key, width="stretch", help=help_text):
+                    if attendance_status:
+                        open_match_attendance(match_day, attendance_by_day.get(row["match_date"], []), bar["Key"])
+                    else:
+                        assignment_id = str(bar["AssignmentIds"][0]) if bar else None
+                        state.stadium_gantt_target = (match_day, assignment_id)
+                        st.switch_page("pages/1_Gantt_Dashboard.py")
+                if status == tracking.MATCH_NO_SHIFT and st.button(
+                    "Δημιούργησε βάρδια", key=f"{button_key}_create", width="stretch", type="primary",
+                ):
+                    if row.get("kickoff") and row.get("opponent"):
+                        create_match_shifts(match_day, row["kickoff"], row["opponent"])
+                    else:
+                        complete_match_details(match_day, row)
 
 
 def sync_match_shift_hours(scheduled, groups_by_day):
@@ -378,6 +389,41 @@ def sync_match_shift_hours(scheduled, groups_by_day):
 
 
 def render_matches():
+    st.html("""
+        <style>
+        [class*="st-key-stadium_match_ticket_"] {
+            background: var(--aris-soft, #fff9de);
+            border-color: var(--aris-line, #e4cb74);
+            border-radius: 14px;
+            box-shadow: 0 4px 12px rgb(34 27 9 / 8%);
+        }
+        .stadium-ticket { color: var(--aris-ink, #513900); text-align: center; }
+        .stadium-ticket-competition {
+            margin: 0; font-size: .79rem; font-weight: 650;
+        }
+        .stadium-ticket-teams {
+            display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            align-items: center; gap: .45rem; min-height: 3.2rem;
+            padding: .5rem 0; overflow-wrap: anywhere;
+            font-size: 1.05rem; font-weight: 800; line-height: 1.2;
+        }
+        .stadium-ticket-separator { font-weight: 500; }
+        .stadium-ticket-schedule {
+            display: flex; justify-content: center; flex-wrap: wrap; gap: .25rem .8rem;
+            padding: .45rem .6rem; border: 1px dashed #c99f24; border-radius: 8px;
+            background: #241b06; color: #ffe37a;
+            font-size: .88rem; font-weight: 700; font-variant-numeric: tabular-nums;
+        }
+        @media (max-width: 700px) {
+            [class*="st-key-stadium_match_list_"] [data-testid="stHorizontalBlock"] {
+                flex-direction: column;
+            }
+            [class*="st-key-stadium_match_list_"] [data-testid="stColumn"] {
+                width: 100%; flex: 1 1 auto;
+            }
+        }
+        </style>
+    """)
     st.caption("Κλεάνθης Βικελίδης · Επίσημο πρόγραμμα ΠΑΕ ΑΡΗΣ")
     if sources_failed:
         st.warning(
@@ -431,7 +477,7 @@ def render_matches():
 
     st.subheader("Επόμενοι αγώνες")
     if upcoming:
-        match_table(upcoming, readiness, attendance_by_day, "upcoming")
+        render_match_cards(upcoming, readiness, attendance_by_day, "upcoming")
     else:
         st.info("Δεν υπάρχει διαθέσιμη ημερομηνία επόμενου αγώνα στο γήπεδο.")
     pending = sum(f.date is None for schedule in schedules.values() for f in schedule.fixtures)
@@ -440,7 +486,7 @@ def render_matches():
 
     st.subheader(f"Αγώνες μήνα · {day:%m/%Y}")
     if matches:
-        match_table(matches, readiness, attendance_by_day, "month")
+        render_match_cards(matches, readiness, attendance_by_day, "month")
     else:
         st.info("Δεν υπάρχουν καταχωρισμένοι αγώνες γι’ αυτόν τον μήνα.")
 

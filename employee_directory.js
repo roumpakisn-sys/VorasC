@@ -3,6 +3,13 @@ const collator = new Intl.Collator("el", { sensitivity: "base" });
 const fold = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLocaleUpperCase("el");
 const digits = value => value.replace(/\D/g, "");
 const fields = ["first_name", "last_name", "position", "phone", "id_number", "status", "is_external_crew"];
+const roleIcons = new Map([
+  ["ΟΔΗΓΟΣ", "driver"],
+  ["ΕΠΟΠΤΗΣ", "supervisor"],
+  ["ΕΠΟΠΤΡΙΑ", "supervisor"],
+  ["ΕΡΓΑΤΗΣ", "worker"],
+  ["ΕΡΓΑΤΡΙΑ", "worker"],
+]);
 
 function element(tag, value, className = "") {
   const node = document.createElement(tag);
@@ -11,11 +18,14 @@ function element(tag, value, className = "") {
   return node;
 }
 
-function avatar(name, className = "avatar") {
-  const names = name.split(/\s+/);
+function avatar(employee, className = "avatar") {
+  const names = employee.name.split(/\s+/);
   const initials = names.length > 1 ? [names[0], names.at(-1)] : names;
   const symbol = element("span", fold(initials.map(part => [...part][0]).join("")), className);
   symbol.setAttribute("aria-hidden", "true");
+
+  const role = roleIcons.get(fold(employee.position).trim());
+  if (role) symbol.append(element("span", "", `avatar-role avatar-role-${role}`));
   return symbol;
 }
 
@@ -63,7 +73,7 @@ function mount(root) {
     }
     const header = element("div", "", "profile-head");
     const statusClass = fold(selected.status) === "ΕΝΕΡΓΟΣ" ? "status status-active" : "status";
-    header.append(avatar(selected.name, "avatar avatar-large"), identity,
+    header.append(avatar(selected, "avatar avatar-large"), identity,
       element("span", selected.status, statusClass));
 
     const details = document.createElement("dl");
@@ -150,7 +160,7 @@ function mount(root) {
       const caption = document.createElement("span");
       caption.append(element("strong", employee.name, "row-name"));
       if (employee.position) caption.append(element("span", employee.position, "row-role"));
-      button.append(avatar(employee.name), caption);
+      button.append(avatar(employee), caption);
       button.onclick = () => {
         if (pending) return;
         results.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
