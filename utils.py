@@ -177,9 +177,10 @@ def format_log_details(table_name, records):
     return " | ".join(lines)
 
 def parse_old_log_details(table_name, details_str):
-    from assignment_audit import activity_summary
+    if table_name == 'assignments':
+        from audit_display import readable_assignment_activity
 
-    details_str = activity_summary(details_str)
+        details_str = readable_assignment_activity(details_str)
     if not isinstance(details_str, str): return details_str
     if not (details_str.startswith("[{") or details_str.startswith("{")): return details_str
     try:
