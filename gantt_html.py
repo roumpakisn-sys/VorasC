@@ -1240,6 +1240,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function hideBarPreview() {
         clearTimeout(previewTimer);
+        if (previewBar && preview) {
+          previewBar.setAttribute('title', previewBar.getAttribute('aria-label'));
+        }
         previewBar = null;
         if (!preview) return;
         var card = preview;
@@ -1276,6 +1279,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         }
 
         previewBar = bar;
+        bar.removeAttribute('title');
         card.setAttribute('role', 'tooltip');
         s.parentElement.appendChild(card);
         var anchor = bar.getBoundingClientRect();
@@ -1291,7 +1295,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (bar === previewBar) return;
         hideBarPreview();
         previewBar = bar;
-        bar.removeAttribute('title');
         previewTimer = setTimeout(function() {
           if (!isDown && !staffDrag && !menu && !s.dataset.ganttTimeDragging) showBarPreview(bar, false);
         }, 450);
