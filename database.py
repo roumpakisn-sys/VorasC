@@ -157,7 +157,7 @@ def sync_data_incremental(*, silent=False):
     # --- INCREMENTAL SYNC (Delta Updates) ---
     try:
         tables_to_sync = ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations")
-        requests = [("deleted_records", "table_name, record_id", "deleted_at")]
+        requests = [("deleted_records", "table_name, record_id, deleted_at", "deleted_at")]
         requests.extend((table, "*", "updated_at") for table in tables_to_sync)
 
         def fetch_delta(request):
@@ -169,13 +169,25 @@ def sync_data_incremental(*, silent=False):
         deltas = _sync_reads.map(fetch_delta, requests)
         deleted_by_table = {}
         for deletion in next(deltas):
-            deleted_by_table.setdefault(deletion["table_name"], []).append(str(deletion["record_id"]))
+            deleted_at = to_timestamp(deletion.get("deleted_at"))
+            by_id = deleted_by_table.setdefault(deletion["table_name"], {})
+            row_id = str(deletion["record_id"])
+            by_id[row_id] = max(deleted_at, by_id.get(row_id, 0))
 
         pending = {}
         for table, delta_records in zip(tables_to_sync, deltas):
-            table_deleted_ids = deleted_by_table.get(table, [])
-            if not delta_records and not table_deleted_ids:
+            deleted_rows = deleted_by_table.get(table, {})
+            if not delta_records and not deleted_rows:
                 continue
+
+            if deleted_rows:
+                # A concurrent read can return the row just before it was deleted.
+                # A newer row with the same ID is valid, for example after Undo.
+                delta_records = [
+                    row for row in delta_records
+                    if deleted_rows.get(str(row["id"]), 0) <= 0
+                    or to_timestamp(row.get("updated_at")) > deleted_rows[str(row["id"])]
+                ]
 
             date_fields = {
                 "assignments": ("date",),
@@ -189,7 +201,7 @@ def sync_data_incremental(*, silent=False):
                         row[field] = parsed
 
             pending[table] = apply_delta_updates(
-                table, st.session_state.get(table, []), delta_records, table_deleted_ids,
+                table, st.session_state.get(table, []), delta_records, deleted_rows.keys(),
             )
 
         for table, rows in pending.items():

@@ -14,7 +14,7 @@ from test_ui_storage import State
 
 
 class IncrementalSyncTests(unittest.TestCase):
-    def load(self, responses):
+    def load(self, responses, *, deleted_at=None):
         state = State(last_sync_time="old", assignments=[{"id": "removed"}], employees=[])
         barrier = Barrier(7, timeout=3)
 
@@ -24,7 +24,9 @@ class IncrementalSyncTests(unittest.TestCase):
             def execute():
                 barrier.wait()
                 if name == "deleted_records":
-                    return SimpleNamespace(data=[{"table_name": "assignments", "record_id": "removed"}])
+                    return SimpleNamespace(data=[{
+                        "table_name": "assignments", "record_id": "removed", "deleted_at": deleted_at,
+                    }])
                 value = responses.get(name, [])
                 if isinstance(value, Exception):
                     raise value
@@ -52,6 +54,16 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(state.assignments, [{"id": "added", "date": date(2026, 11, 20)}])
         self.assertEqual(state.last_sync_time, "new")
         changed.assert_called_once()
+
+    def test_overlapping_reads_respect_deletion_and_later_reinsertion(self):
+        for modified, expected in (("09:00:00", []), ("11:00:00", ["removed"])):
+            with self.subTest(modified=modified):
+                module, state, _ = self.load({
+                    "assignments": [{"id": "removed", "date": "2026-11-20",
+                                     "updated_at": f"2026-11-20T{modified}Z"}],
+                }, deleted_at="2026-11-20T10:00:00Z")
+                module.sync_data_incremental(silent=True)
+                self.assertEqual([row["id"] for row in state.assignments], expected)
 
     def test_failed_read_keeps_existing_snapshot_and_cursor(self):
         module, state, changed = self.load({
@@ -103,6 +115,7 @@ class PageInitializationTests(unittest.TestCase):
 
     def test_incoming_changes_are_normalized_and_reindexed_on_navigation(self):
         self.visit_page()
+
         def apply_incoming_change():
             self.state.assignments = [{"id": "added", "date": "2026-11-20"}]
             self.env["mark_data_changed"]()
