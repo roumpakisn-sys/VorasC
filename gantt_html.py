@@ -445,8 +445,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-preview-card dd { margin:0; }
       .gantt-preview-close {
           position:absolute; top:7px; right:7px; width:30px; height:30px;
+          display:grid; place-items:center; padding:0;
           border:0; border-radius:7px; background:var(--gantt-menu-active, #eef2ff);
-          color:inherit; font:20px/1 system-ui,sans-serif; cursor:pointer;
+          color:inherit; font:700 16px/1 system-ui,sans-serif; cursor:pointer;
       }
     </style>
     """
@@ -1297,7 +1298,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           close.type = 'button';
           close.className = 'gantt-preview-close';
           close.setAttribute('aria-label', 'Κλείσιμο προεπισκόπησης');
-          close.textContent = '×';
+          close.textContent = 'X';
           close.addEventListener('click', hideBarPreview);
           card.prepend(close);
           card.addEventListener('close', function() {
