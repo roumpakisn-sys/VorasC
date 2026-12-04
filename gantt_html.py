@@ -21,6 +21,31 @@ def get_local_today():
         return (datetime.utcnow() + timedelta(hours=3)).date()
 
 
+def _bar_preview_html(group, day_label, employee_names, status):
+    project = group.get("ProjectDisplay") or group["Project"]
+    schedule = f"{group['StartTime']}–{group['EndTime']}"
+    if group.get("ArrivalTime"):
+        schedule += f" · Προσέλευση {group['ArrivalTime']}"
+
+    details = [
+        ("Προσωπικό", ", ".join(employee_names) or "Χωρίς προσωπικό"),
+        ("Επόπτης", (group.get("SupportRoles") or {}).get("supervisor")),
+        ("Κατάσταση", status),
+        ("Σημειώσεις", group.get("Notes")),
+    ]
+    rows = "".join(
+        f"<dt>{label}</dt><dd>{html_utils.escape(str(value))}</dd>"
+        for label, value in details if value
+    )
+    return (
+        "<template class='gantt-preview-template'>"
+        f"<strong class='gantt-preview-project'>{html_utils.escape(project)}</strong>"
+        f"<div class='gantt-preview-date'>{html_utils.escape(day_label)}"
+        f" · <b>{html_utils.escape(schedule)}</b></div>"
+        f"<dl>{rows}</dl></template>"
+    )
+
+
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False):
@@ -369,6 +394,31 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-bar-menu > button + .gantt-email-options {
           margin-top:4px; padding-top:4px; border-top:1px solid var(--gantt-line, #e2e8f0);
+      }
+      .gantt-preview-card {
+          position:fixed; z-index:10001; box-sizing:border-box;
+          width:min(23rem, calc(100vw - 16px)); max-height:calc(100vh - 16px);
+          padding:14px 16px; overflow:auto; overflow-wrap:anywhere;
+          border:1px solid var(--gantt-edge, #cbd5e1); border-radius:12px;
+          background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #1e293b);
+          box-shadow:0 12px 32px rgb(15 23 42 / 25%); font:13px/1.45 system-ui,sans-serif;
+      }
+      .gantt-preview-card[role='tooltip'] { pointer-events:none; }
+      dialog.gantt-preview-card { padding-right:42px; }
+      dialog.gantt-preview-card::backdrop { background:rgb(15 23 42 / 32%); }
+      .gantt-preview-project { display:block; font-size:16px; color:var(--gantt-heading, #0f172a); }
+      .gantt-preview-date { margin-top:2px; }
+      .gantt-preview-card dl {
+          display:grid; grid-template-columns:max-content minmax(0, 1fr);
+          column-gap:10px; row-gap:6px; margin:10px 0 0; padding-top:10px;
+          border-top:1px solid var(--gantt-line, #e2e8f0);
+      }
+      .gantt-preview-card dt { font-weight:650; }
+      .gantt-preview-card dd { margin:0; }
+      .gantt-preview-close {
+          position:absolute; top:7px; right:7px; width:30px; height:30px;
+          border:0; border-radius:7px; background:var(--gantt-menu-active, #eef2ff);
+          color:inherit; font:20px/1 system-ui,sans-serif; cursor:pointer;
       }
     </style>
     """
@@ -748,6 +798,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             # και αποφεύγουμε διπλότυπα για την ίδια μπάρα.
             crew_lines = []
             crew_html_items = []
+            preview_names = []
             seen_crew_ids = set()
             for employee_id in g.get("EmployeeIds", []):
                 if not employee_id or employee_id in seen_crew_ids:
@@ -757,6 +808,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 full_employee_name = str(
                     details.get("name") or utils.get_employee_name(employee_id)
                 ).strip()
+                preview_names.append(full_employee_name)
                 card_number = str(details.get("id_number") or "").strip()
                 card_display = card_number if card_number else "δεν έχει καταχωρηθεί"
                 item_text = f"{full_employee_name}, με Α.Δ.Τ.: {card_display}"
@@ -813,7 +865,20 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             )
             email_options = gantt_email.menu_html(g, employee_details_by_id) if email_menu else ""
             history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
-            actions = f"<template class='gantt-action-options'>{buttons}{history_option}{email_options}</template>"
+            preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
+            actions = (
+                f"<template class='gantt-action-options'>{preview_option}{buttons}{history_option}{email_options}</template>"
+            )
+            preview_status = ""
+            if g["is_cancelled"]:
+                preview_status = "Ακυρωμένη"
+                if g["cancel_reason"]:
+                    preview_status += f" · {g['cancel_reason']}"
+            elif pending is not None:
+                preview_status = " · ".join(filter(None, (pending_label, follow_up)))
+            preview_html = _bar_preview_html(
+                g, f"{day_names_gr[i]} {curr_date:%d/%m/%Y}", preview_names, preview_status,
+            )
 
             transfer_attr = ""
             if handles:
@@ -833,9 +898,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 f"background-color: {bg_color}; border: {bar_border}; border-radius: 6px; "
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
                 f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
-                f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' title='{tooltip}'>"
+                f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' aria-label='{tooltip}'>"
                 f"{company_logo}<div class='{content_class}'>{base_text}</div>"
-                f"{actions}</a>"
+                f"{actions}{preview_html}</a>"
             )
 
         html += "</div></div>"
@@ -905,6 +970,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var barClickEvent = document.querySelector('[data-gantt-bar-click-event]');
       var historyEvent = document.querySelector('[data-gantt-history-event]');
       var actionTimer;
+      var preview = null;
+      var previewBar = null;
+      var previewTimer;
 
       function onScroll() {
         hideBarActions();
@@ -971,6 +1039,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onBlur() {
         endDrag();
+        hideBarPreview();
       }
 
       function onTouchStart(e) {
@@ -1170,7 +1239,66 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (restoreFocus && actionBar && actionBar.isConnected) actionBar.focus({preventScroll: true});
       }
 
+      function hideBarPreview() {
+        clearTimeout(previewTimer);
+        previewBar = null;
+        if (!preview) return;
+        var card = preview;
+        preview = null;
+        if (card.open) card.close();
+        card.remove();
+      }
+
+      function showBarPreview(bar, pinned) {
+        hideBarPreview();
+        var template = bar.querySelector('.gantt-preview-template');
+        if (!template || !s.contains(bar)) return;
+
+        var card = document.createElement(pinned ? 'dialog' : 'div');
+        card.className = 'gantt-preview-card';
+        card.appendChild(template.content.cloneNode(true));
+        preview = card;
+
+        if (pinned) {
+          card.setAttribute('aria-label', 'Προεπισκόπηση βάρδιας');
+          var close = document.createElement('button');
+          close.type = 'button';
+          close.className = 'gantt-preview-close';
+          close.setAttribute('aria-label', 'Κλείσιμο προεπισκόπησης');
+          close.textContent = '×';
+          close.addEventListener('click', hideBarPreview);
+          card.prepend(close);
+          card.addEventListener('close', function() {
+            if (preview === card) hideBarPreview();
+          });
+          s.parentElement.appendChild(card);
+          card.showModal();
+          return;
+        }
+
+        previewBar = bar;
+        card.setAttribute('role', 'tooltip');
+        s.parentElement.appendChild(card);
+        var anchor = bar.getBoundingClientRect();
+        var viewport = document.documentElement;
+        var above = anchor.top - card.offsetHeight - 8;
+        var below = anchor.bottom + 8;
+        var top = below + card.offsetHeight > viewport.clientHeight - 8 && above >= 8 ? above : below;
+        card.style.left = Math.max(8, Math.min(anchor.left, viewport.clientWidth - card.offsetWidth - 8)) + 'px';
+        card.style.top = Math.max(8, Math.min(top, viewport.clientHeight - card.offsetHeight - 8)) + 'px';
+      }
+
+      function scheduleBarPreview(bar) {
+        if (bar === previewBar) return;
+        hideBarPreview();
+        previewBar = bar;
+        previewTimer = setTimeout(function() {
+          if (!isDown && !staffDrag && !menu && !s.dataset.ganttTimeDragging) showBarPreview(bar, false);
+        }, 450);
+      }
+
       function hideBarActions() {
+        hideBarPreview();
         clearTimeout(actionTimer);
         closeBarMenu();
         actionBar = null;
@@ -1239,11 +1367,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onActionsPointerOver(e) {
-        if (e.pointerType === 'touch' || isDown || staffDrag || menu || s.dataset.ganttTimeDragging) return;
+        if (e.pointerType === 'touch' || isDown || staffDrag || menu || (preview && preview.open) ||
+            s.dataset.ganttTimeDragging) return;
         clearTimeout(actionTimer);
         if (e.target === actionButton) return;
         var bar = findActionBar(e.target);
         if (bar) {
+          if (!e.target.closest('.gantt-transfer-worker')) scheduleBarPreview(bar);
+          else hideBarPreview();
           if (!actionBar) showBarActions(bar);
           else if (bar !== actionBar) actionTimer = setTimeout(function() { showBarActions(bar); }, 110);
         } else if (actionBar) {
@@ -1252,7 +1383,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onActionsPointerOut(e) {
-        if (!e.relatedTarget && !menu) hideBarActions();
+        if (previewBar && !previewBar.contains(e.relatedTarget)) hideBarPreview();
+        if (!e.relatedTarget && !menu && !(preview && preview.open)) hideBarActions();
       }
 
       function onBarContextMenu(e) {
@@ -1263,6 +1395,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function toggleBarMenu() {
+        hideBarPreview();
         var wasOpen = !!menu;
         closeBarMenu();
         if (wasOpen || !actionBar) return;
@@ -1291,6 +1424,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onMenuKeyDown(e) {
         if (!menu) {
+          if (e.key === 'Escape' && previewBar) hideBarPreview();
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onBarContextMenu(e);
           return;
         }
@@ -1306,7 +1440,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onMenuFocus(e) {
-        if (e.target === actionButton || e.target.matches('[data-gantt-clipboard]') || (menu && menu.contains(e.target))) return;
+        if (e.target === actionButton || e.target.matches('[data-gantt-clipboard]') ||
+            (menu && menu.contains(e.target)) || (preview && preview.open && preview.contains(e.target))) return;
         var bar = findActionBar(e.target);
         if (bar && !staffDrag) {
           closeBarMenu();
@@ -1330,7 +1465,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             e.preventDefault();
             e.stopPropagation();
             closeBarMenu(true);
-            if (option.getAttribute('data-gantt-history') === 'true') {
+            if (option.hasAttribute('data-gantt-preview') && actionBar) {
+              showBarPreview(actionBar, true);
+            } else if (option.getAttribute('data-gantt-history') === 'true') {
               if (historyEvent && historyEvent.onclick && actionBar) {
                 var historyNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
                 historyEvent.id = historyEvent.dataset.ganttHistoryEvent + actionBar.id + ':' + historyNonce;
@@ -1362,6 +1499,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       s.addEventListener('scroll', onScroll);
+      s.addEventListener('pointerdown', hideBarPreview, true);
       if (target) onScroll();
       s.addEventListener('mousedown', onMouseDown, true);
       s.addEventListener('mousemove', onMouseMoveLocal, true);
@@ -1407,6 +1545,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (themeObserver) themeObserver.disconnect();
         hideBarActions();
         s.removeEventListener('scroll', onScroll);
+        s.removeEventListener('pointerdown', hideBarPreview, true);
         s.removeEventListener('mousedown', onMouseDown, true);
         s.removeEventListener('mousemove', onMouseMoveLocal, true);
 
