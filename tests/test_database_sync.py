@@ -1,3 +1,4 @@
+import ast
 from contextlib import redirect_stdout
 from datetime import date
 import importlib.util
@@ -15,23 +16,21 @@ from test_ui_storage import State
 class IncrementalSyncTests(unittest.TestCase):
     def load(self, responses):
         state = State(last_sync_time="old", assignments=[{"id": "removed"}], employees=[])
-        barrier = Barrier(6, timeout=3)
+        barrier = Barrier(7, timeout=3)
 
         def table(name):
             query = Mock()
-            if name == "deleted_records":
-                query.select.return_value.gte.return_value.execute.return_value.data = [
-                    {"table_name": "assignments", "record_id": "removed"}
-                ]
-            else:
-                def execute():
-                    barrier.wait()
-                    value = responses.get(name, [])
-                    if isinstance(value, Exception):
-                        raise value
-                    return SimpleNamespace(data=value)
 
-                query.select.return_value.gte.return_value.execute.side_effect = execute
+            def execute():
+                barrier.wait()
+                if name == "deleted_records":
+                    return SimpleNamespace(data=[{"table_name": "assignments", "record_id": "removed"}])
+                value = responses.get(name, [])
+                if isinstance(value, Exception):
+                    raise value
+                return SimpleNamespace(data=value)
+
+            query.select.return_value.gte.return_value.execute.side_effect = execute
             return query
 
         helpers = SimpleNamespace(
@@ -47,7 +46,7 @@ class IncrementalSyncTests(unittest.TestCase):
         module.get_db_current_time = lambda: "new"
         return module, state, helpers.mark_data_changed
 
-    def test_table_reads_run_in_parallel_and_preserve_updates_and_deletions(self):
+    def test_updates_and_deletions_are_read_in_parallel(self):
         module, state, changed = self.load({"assignments": [{"id": "added", "date": "2026-11-20"}]})
         module.sync_data_incremental(silent=True)
         self.assertEqual(state.assignments, [{"id": "added", "date": date(2026, 11, 20)}])
@@ -64,3 +63,62 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(state.assignments, [{"id": "removed"}])
         self.assertEqual(state.last_sync_time, "old")
         changed.assert_not_called()
+
+
+class PageInitializationTests(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[1] / "utils.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        names = {"init_data_and_sync", "init_undo_stack", "rebuild_schedule_indexes", "mark_data_changed"}
+        helpers = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        self.state = State(
+            employees=[], projects=[], assignments=[], leaves=[], last_auto_extend_check=100,
+        )
+        self.database = SimpleNamespace(sync_data_incremental=Mock())
+        self.cleanup_duplicates = Mock()
+        self.cleanup_projects = Mock()
+        self.auto_extend = Mock()
+        self.env = {
+            "st": SimpleNamespace(session_state=self.state), "supabase": None,
+            "date": date, "time": SimpleNamespace(time=lambda: 100),
+            "safe_date_parse": date.fromisoformat,
+            "cleanup_duplicates": self.cleanup_duplicates,
+            "cleanup_projects": self.cleanup_projects,
+            "auto_extend_recurring_patterns": self.auto_extend,
+        }
+        exec(compile(ast.Module(body=helpers, type_ignores=[]), str(path), "exec"), self.env)
+
+    def visit_page(self):
+        with patch.dict(sys.modules, {"database": self.database}):
+            self.env["init_data_and_sync"]()
+
+    def test_navigation_reuses_unchanged_indexes_and_still_checks_the_database(self):
+        self.visit_page()
+        original_index = self.state.assignments_by_date
+        self.visit_page()
+        self.assertIs(self.state.assignments_by_date, original_index)
+        self.cleanup_duplicates.assert_called_once()
+        self.cleanup_projects.assert_called_once()
+        self.assertEqual(self.database.sync_data_incremental.call_count, 2)
+
+    def test_incoming_changes_are_normalized_and_reindexed_on_navigation(self):
+        self.visit_page()
+        def apply_incoming_change():
+            self.state.assignments = [{"id": "added", "date": "2026-11-20"}]
+            self.env["mark_data_changed"]()
+
+        self.database.sync_data_incremental.side_effect = apply_incoming_change
+        self.visit_page()
+        self.assertEqual(self.state.assignments_by_date, {
+            date(2026, 11, 20): [{"id": "added", "date": date(2026, 11, 20)}],
+        })
+        self.assertEqual(self.cleanup_duplicates.call_count, 2)
+
+    def test_project_merges_schedule_one_follow_up_cleanup(self):
+        self.cleanup_projects.side_effect = lambda: self.state.update(projects=[{"id": "kept"}])
+        self.visit_page()
+        self.cleanup_projects.side_effect = None
+        self.visit_page()
+        self.visit_page()
+        self.assertEqual(self.cleanup_duplicates.call_count, 2)
+        self.assertFalse(self.state.data_dirty)

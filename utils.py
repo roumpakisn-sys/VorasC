@@ -585,31 +585,35 @@ def init_data_and_sync():
     if 'view_week_date' not in st.session_state:
         st.session_state.view_week_date = date.today()
 
-    valid_assignments = []
-    for a in st.session_state.get('assignments', []):
-        if isinstance(a, dict):
-            parsed_d = safe_date_parse(a.get('date'))
-            if parsed_d:
-                a['date'] = parsed_d
-                valid_assignments.append(a)
-    st.session_state.assignments = valid_assignments
+    indexes_ready = all(
+        key in st.session_state for key in ("emp_map", "proj_map", "assignments_by_date", "leaves_by_emp")
+    )
+    if not indexes_ready or st.session_state.get("data_dirty", True):
+        valid_assignments = []
+        for a in st.session_state.get('assignments', []):
+            if isinstance(a, dict):
+                parsed_d = safe_date_parse(a.get('date'))
+                if parsed_d:
+                    a['date'] = parsed_d
+                    valid_assignments.append(a)
+        st.session_state.assignments = valid_assignments
 
-    valid_leaves = []
-    for l in st.session_state.get('leaves', []):
-        if isinstance(l, dict):
-            sd = safe_date_parse(l.get('startDate'))
-            ed = safe_date_parse(l.get('endDate'))
-            if sd: l['startDate'] = sd
-            if ed: l['endDate'] = ed
-            valid_leaves.append(l)
-    st.session_state.leaves = valid_leaves
+        valid_leaves = []
+        for l in st.session_state.get('leaves', []):
+            if isinstance(l, dict):
+                sd = safe_date_parse(l.get('startDate'))
+                ed = safe_date_parse(l.get('endDate'))
+                if sd: l['startDate'] = sd
+                if ed: l['endDate'] = ed
+                valid_leaves.append(l)
+        st.session_state.leaves = valid_leaves
 
-    cleanup_duplicates()
-    cleanup_projects()
-
-    rebuild_schedule_indexes()
-
-    st.session_state.data_dirty = False
+        cleanup_duplicates()
+        projects_before_cleanup = st.session_state.get("projects")
+        cleanup_projects()
+        rebuild_schedule_indexes()
+        # Merging projects can make two assignments duplicates for the next cleanup.
+        st.session_state.data_dirty = st.session_state.get("projects") is not projects_before_cleanup
 
     if "last_auto_extend_check" not in st.session_state or time.time() - st.session_state.last_auto_extend_check > 3600:
         auto_extend_recurring_patterns()
