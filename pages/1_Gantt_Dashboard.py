@@ -44,6 +44,7 @@ import gantt_staff_transfer
 import gantt_time_drag
 import employee_directory
 import placement_roles
+import placement_receipt
 import placement_details
 import placement_company
 import placement_confirmation
@@ -308,6 +309,8 @@ def _gantt_target_dates(first_date, mode, duration, additional_dates):
         dates = [first_date + timedelta(days=i) for i in range(int(duration))]
     else:
         dates = [first_date] + list(additional_dates)
+    if None in dates:
+        raise ValueError("Επίλεξε όλες τις ημερομηνίες της τοποθέτησης.")
     if not dates or len(dates) != len(set(dates)):
         raise ValueError("Υπάρχουν ίδιες ημερομηνίες. Κάθε ημερομηνία πρέπει να είναι διαφορετική.")
     return dates
@@ -426,11 +429,10 @@ if not presentation_mode:
                 st.caption("Συμπλήρωσε την πρώτη ημερομηνία και τις επιπλέον, ακόμη κι αν δεν είναι συνεχόμενες.")
 
             with st.form("quick_add", clear_on_submit=False):
-                qa_first_default = _form_prefill_date(
-                    qa_prefill.get("first_date"), None if text_draft else st.session_state.view_week_date
-                )
                 add_date = st.date_input(
-                    "Πρώτη ημερομηνία", value=qa_first_default, key=f"qa_date_{qa_rc}"
+                    "Πρώτη ημερομηνία",
+                    value=_form_prefill_date(qa_prefill.get("first_date"), None),
+                    key=f"qa_date_{qa_rc}",
                 )
                 duration_days = 1
                 extra_add_dates = []
@@ -443,12 +445,8 @@ if not presentation_mode:
                     )
                 else:
                     saved_extra = qa_prefill.get("extra_dates", [])
-                    extra_base = add_date or st.session_state.view_week_date
                     for i in range(int(qa_specific_count) - 1):
-                        initial_day = (
-                            _form_prefill_date(saved_extra[i], extra_base + timedelta(days=i + 1))
-                            if i < len(saved_extra) else extra_base + timedelta(days=i + 1)
-                        )
+                        initial_day = _form_prefill_date(saved_extra[i], None) if i < len(saved_extra) else None
                         extra_add_dates.append(
                             st.date_input(
                                 f"{i + 2}η ημερομηνία", value=initial_day,
@@ -553,9 +551,9 @@ if not presentation_mode:
                 add_spacing_key = f"desktop_add_{qa_rc}"
                 add_spacing_override = periodic_visits.spacing_review_control(add_spacing_key)
 
-                complete_placement = all(value is not None for value in (add_date, t_start, t_end))
-                if not complete_placement and (copy_new or submit_new or add_spacing_override):
-                    st.error("Συμπλήρωσε ημερομηνία και ώρες έναρξης και λήξης.")
+                times_ready = t_start is not None and t_end is not None
+                if copy_new and not times_ready:
+                    st.error("Συμπλήρωσε τις ώρες έναρξης και λήξης.")
                 elif copy_new:
                     _save_placement_clipboard(_form_clipboard_payload(
                         first_date=add_date, mode=qa_date_mode,
@@ -571,7 +569,15 @@ if not presentation_mode:
                         start_time=t_start, end_time=t_end,
                     ))
 
-                if complete_placement and (submit_new or add_spacing_override):
+                save_requested = submit_new or add_spacing_override
+                if save_requested:
+                    placement_receipt.clear("desktop")
+                    if add_date is None:
+                        st.error("Επίλεξε την πρώτη ημερομηνία πριν από την καταχώρηση.")
+                    elif not times_ready:
+                        st.error("Συμπλήρωσε τις ώρες έναρξης και λήξης.")
+
+                if save_requested and add_date is not None and times_ready:
                     str_arrival = t_arrival.strftime("%H:%M") if use_arr else ""
                     str_start = t_start.strftime("%H:%M")
                     str_end = t_end.strftime("%H:%M")
@@ -667,7 +673,8 @@ if not presentation_mode:
                         periodic_visits.confirm_spacing([], new_assigns, add_spacing_key, override=add_spacing_override)
                         saved = utils.save_assignment_batch([], new_assigns, project=pending_new_project)
                         if saved is not None:
-                            st.success(f"Η ανάθεση ολοκληρώθηκε επιτυχώς για {len(new_target_dates)} ημέρα/ες!")
+                            project_name = pending_new_project["name"] if pending_new_project else utils.get_project_name(final_proj_id)
+                            placement_receipt.remember("desktop", project_name, saved)
                             utils.mark_data_changed()
 
                             st.session_state.qa_rc += 1
@@ -677,6 +684,8 @@ if not presentation_mode:
                             st.rerun()
                         else:
                             st.error("Δεν έγινε αποθήκευση στη βάση. Δοκιμάστε ξανά ή πατήστε Άμεση Ανανέωση πριν ξανακαταχωρήσετε.")
+
+            placement_receipt.render("desktop", open_search_result)
 
         with col_edit:
             st.subheader("✏️ Επεξεργασία Μπάρας της Εβδομάδας")

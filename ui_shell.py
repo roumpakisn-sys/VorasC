@@ -473,6 +473,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
             background_saves.JOBS_KEY,
             background_saves.TARGET_KEY,
             background_saves.DETAIL_KEY,
+            "gantt_placement_receipt",
         ]:
             st.session_state.pop(key, None)
 

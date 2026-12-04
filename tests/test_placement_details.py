@@ -216,6 +216,8 @@ class DetailFormTests(unittest.TestCase):
             for values in ({}, SITE):
                 with self.subTest(view=view, filled=bool(values)):
                     app = self.app(view, add=True)
+                    date_key = "qa_date_0" if view == "desktop" else "mqa_date_0"
+                    app.date_input(key=date_key).set_value(date(2026, 11, 16))
                     self.fill(app, values)
                     next(n for n in app.number_input if "Διάρκεια" in n.label).set_value(2)
                     app.multiselect[0].set_value(["e1", "e2"])

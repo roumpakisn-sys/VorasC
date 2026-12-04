@@ -157,6 +157,8 @@ class ContactFormTests(unittest.TestCase):
             for contacts in ({}, CONTACTS):
                 with self.subTest(view=view, contacts=bool(contacts)):
                     app = self.app(view, add=True)
+                    date_key = "qa_date_0" if view == "desktop" else "mqa_date_0"
+                    app.date_input(key=date_key).set_value(date(2026, 11, 16))
                     self.fill(app, contacts)
                     duration = next(n for n in app.number_input if "Διάρκεια" in n.label)
                     duration.set_value(2)

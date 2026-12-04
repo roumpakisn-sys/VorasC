@@ -29,6 +29,40 @@ class InlineFormTests(unittest.TestCase):
     def button(self, app, label):
         return next(b for b in app.button if b.label == label)
 
+    def test_manual_placement_requires_a_date_and_opens_the_saved_bar(self):
+        for view in ("desktop", "mobile"):
+            with self.subTest(view=view):
+                app = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"))
+                app.session_state["fixture_headless"] = True
+                app.session_state["fixture_show_add"] = True
+                app.run()
+                if view == "mobile":
+                    next(s for s in app.selectbox if s.label == "Έκδοση").set_value(view).run()
+
+                date_key = "qa_date_0" if view == "desktop" else "mqa_date_0"
+                submit = "✅ Καταχώρηση" if view == "desktop" else "Καταχώρηση"
+                self.assertIsNone(app.date_input(key=date_key).value)
+                self.button(app, submit).click().run()
+                self.assertFalse(app.exception)
+                self.assertIn("Επίλεξε την πρώτη ημερομηνία", app.error[0].value)
+                self.assertEqual(app.session_state.save_calls, [])
+                self.assertFalse(any(b.label == "Άνοιγμα μπάρας" for b in app.button))
+
+                day = date(2026, 12, 4)
+                app.date_input(key=date_key).set_value(day)
+                self.button(app, submit).click().run()
+                self.assertFalse(app.exception)
+                saved, = app.session_state.save_calls[0]["new"]
+                self.assertEqual(saved["date"], day)
+                self.assertIn(
+                    "Το Δοκιμαστικό έργο καταχωρήθηκε την Παρασκευή 04/12/2026.",
+                    [item.value for item in app.success],
+                )
+                self.button(app, "Άνοιγμα μπάρας").click().run()
+                self.assertFalse(app.exception)
+                target = "gantt_search_target" if view == "desktop" else "mobile_search_target"
+                self.assertEqual(app.session_state[target], (day, saved["id"]))
+
     def test_text_prefill_requires_normal_save_and_preserves_validated_values(self):
         app = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"))
         app.session_state["fixture_headless"] = True
