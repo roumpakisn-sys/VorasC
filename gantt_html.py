@@ -47,9 +47,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         )
         return (
             "<template class='gantt-preview-template'>"
-            f"<strong class='gantt-preview-project'>{html_utils.escape(project)}</strong>"
+            "<div class='gantt-preview-header'>"
+            "<span class='gantt-preview-calendar' aria-hidden='true'></span>"
+            f"<div><strong class='gantt-preview-project'>{html_utils.escape(project)}</strong>"
             f"<div class='gantt-preview-date'>{html_utils.escape(day_label)}"
-            f" · <b>{html_utils.escape(schedule)}</b></div>"
+            f" · <b>{html_utils.escape(schedule)}</b></div></div></div>"
             f"<dl>{rows}</dl></template>"
         )
 
@@ -412,6 +414,26 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-preview-card[role='tooltip'] { pointer-events:none; }
       dialog.gantt-preview-card { padding-right:42px; }
       dialog.gantt-preview-card::backdrop { background:rgb(15 23 42 / 32%); }
+      .gantt-preview-header {
+          display:grid; grid-template-columns:38px minmax(0, 1fr);
+          align-items:start; gap:10px;
+      }
+      .gantt-preview-calendar {
+          position:relative; display:grid; place-items:center; width:38px; height:38px;
+          border-radius:10px; color:var(--gantt-heading, #0f172a);
+          background:var(--gantt-menu-active, #eef2ff);
+          background:color-mix(in srgb, var(--gantt-preview-accent, #6366f1) 27%, var(--gantt-menu-bg, #fff));
+          box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--gantt-preview-accent, #6366f1) 70%, transparent);
+      }
+      .gantt-preview-calendar::before {
+          content:""; box-sizing:border-box; width:20px; height:18px;
+          border:1.5px solid currentColor; border-radius:4px;
+          background:linear-gradient(to bottom, transparent 4px, currentColor 4px 5px, transparent 5px);
+      }
+      .gantt-preview-calendar::after {
+          content:""; position:absolute; top:8px; left:13px; width:2px; height:6px;
+          border-radius:1px; background:currentColor; box-shadow:10px 0 currentColor;
+      }
       .gantt-preview-project { display:block; font-size:16px; color:var(--gantt-heading, #0f172a); }
       .gantt-preview-date { margin-top:2px; }
       .gantt-preview-card dl {
@@ -1265,6 +1287,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
         var card = document.createElement(pinned ? 'dialog' : 'div');
         card.className = 'gantt-preview-card';
+        card.style.setProperty('--gantt-preview-accent', bar.style.backgroundColor);
         card.appendChild(template.content.cloneNode(true));
         preview = card;
 
