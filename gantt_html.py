@@ -866,7 +866,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
             preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
             actions = (
-                f"<template class='gantt-action-options'>{preview_option}{buttons}{history_option}{email_options}</template>"
+                f"<template class='gantt-action-options'>{buttons}{preview_option}{history_option}{email_options}</template>"
             )
             preview_status = ""
             if g["is_cancelled"]:
