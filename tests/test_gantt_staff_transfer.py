@@ -357,12 +357,21 @@ window.addEventListener('load', () => {
     button.click();
     const menu = document.querySelector('.gantt-bar-menu');
     const actionsAvailable = button.getAttribute('aria-expanded') === 'true' && !!menu &&
-        menu.querySelectorAll('button').length === 3;
+        menu.querySelectorAll('button:not([data-gantt-preview])').length === 3;
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    const menuClosed = !document.querySelector('.gantt-bar-menu');
+    button.click();
+    document.querySelector('.gantt-bar-menu [data-gantt-preview]').click();
+    const card = document.querySelector('dialog.gantt-preview-card');
+    const previewWorks = card.open && card.textContent.includes('09:00–09:15')
+        && card.textContent.includes(workers[0].textContent);
+    card.querySelector('.gantt-preview-close').click();
     document.body.dataset.transferLayout = JSON.stringify({
         externalActions,
         actionsAvailable,
-        menuClosed: !document.querySelector('.gantt-bar-menu'),
+        menuClosed,
+        previewWorks,
+        previewClosed: !document.querySelector('.gantt-preview-card'),
         barWidth: Math.round(bounds.width),
         barHeight: Math.round(bounds.height),
         project: within(project.getBoundingClientRect(), bounds) && bar.title.includes(project.textContent),
@@ -391,6 +400,7 @@ window.addEventListener('load', () => {
             "barWidth": 15, "barHeight": 44, "project": True, "workers": True,
             "rosterScrolls": True, "nextFits": True, "sameLane": True,
             "externalActions": True, "actionsAvailable": True, "menuClosed": True,
+            "previewWorks": True, "previewClosed": True,
         })
 
 
