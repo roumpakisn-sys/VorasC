@@ -110,6 +110,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         <style>
             #gantt-master-container .gantt-transfer-worker {
                 --gantt-context-color: #fda4af;
+                --gantt-name-color: #f8fafc;
                 pointer-events: auto;
                 cursor: grab;
                 display: inline-block;
@@ -271,6 +272,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           --gantt-menu-bg: #1e293b;
           --gantt-menu-active: #334b6d;
           --gantt-menu-focus: #93c5fd;
+          --gantt-bar-base: #1e293b;
+          --gantt-bar-text: #f8fafc;
+          --gantt-bar-warning: #fca5a5;
       }
       #gantt-master-container::-webkit-scrollbar { width:12px; height:12px; }
       #gantt-master-container::-webkit-scrollbar-track { background:var(--gantt-header, #f1f5f9); border-radius:8px; }
@@ -278,6 +282,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           background:#94a3b8; border-radius:8px; border:3px solid var(--gantt-header, #f1f5f9);
       }
       #gantt-master-container::-webkit-scrollbar-thumb:hover { background:#64748b; }
+      .mygantt-bar {
+          --gantt-name-color: var(--gantt-bar-text, #0f172a);
+          --gantt-context-color: var(--gantt-bar-warning, #b91c1c);
+          color: var(--gantt-name-color);
+          background-color: var(--gantt-bar-base, #fff);
+          background-color: color-mix(in srgb, var(--gantt-bar-accent) 24%, var(--gantt-bar-base, #fff));
+      }
+      .mygantt-bar::before {
+          content: ""; position: absolute; inset: auto 0 0; height: 3px;
+          background-color: var(--gantt-bar-accent); pointer-events: none;
+      }
       .mygantt-bar:hover {
           z-index:30 !important;
           box-shadow:0 6px 12px rgba(0,0,0,0.3) !important; outline:2px solid #1e293b !important;
@@ -596,9 +611,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             def _employee_text_html(employee_name, *, name_only=False):
                 """
                 Μορφοποίηση μόνο του ονόματος εργαζόμενου μέσα στη μπάρα.
-                - Κανονικά ονόματα: λευκά γράμματα.
-                - Ένδειξη [ΜΕΤΑ ΑΠΟ ...]: κόκκινη ένδειξη, λευκό το όνομα.
-                Δεν αλλάζει δεδομένα ή λογική, μόνο HTML εμφάνιση.
+                Τα χρώματα ακολουθούν το θέμα της μπάρας και τις ενδείξεις μεταφοράς.
                 """
                 text_value = str(employee_name or "").upper().strip()
                 if text_value.startswith("[ΜΕΤΑ ΑΠΟ ") and "▶" in text_value:
@@ -613,22 +626,22 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                         text_value = after_arrow
                     else:
                         red_part = html_utils.escape(before_arrow.strip() + " ▶")
-                        white_name = html_utils.escape(after_arrow)
+                        employee_name_html = html_utils.escape(after_arrow)
                         red_closing = html_utils.escape(closing)
                         return (
-                            "<span style='color:var(--gantt-context-color, #dc2626); font-weight:900;'>"
+                            "<span style='color:var(--gantt-context-color); font-weight:900;'>"
                             + red_part
                             + " </span>"
-                            + "<span style='color:var(--gantt-name-color, #ffffff); font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
-                            + white_name
+                            + "<span style='color:var(--gantt-name-color); font-weight:900;'>"
+                            + employee_name_html
                             + "</span>"
-                            + "<span style='color:var(--gantt-context-color, #dc2626); font-weight:900;'>"
+                            + "<span style='color:var(--gantt-context-color); font-weight:900;'>"
                             + red_closing
                             + "</span>"
                         )
 
                 return (
-                    "<span style='color:var(--gantt-name-color, #ffffff); font-weight:900; text-shadow:0 1px 2px rgba(0,0,0,0.55);'>"
+                    "<span style='color:var(--gantt-name-color); font-weight:900;'>"
                     + html_utils.escape(text_value)
                     + "</span>"
                 )
@@ -727,9 +740,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 if g["cancel_reason"]:
                     cancel_reason_upper = g["cancel_reason"].upper()
                     base_text_plain += f" [{cancel_reason_upper}]"
-                    base_text += f"<br><span style='color:#dc2626;'>[{html_utils.escape(cancel_reason_upper)}]</span>"
+                    base_text += f"<br><span style='color:var(--gantt-context-color);'>[{html_utils.escape(cancel_reason_upper)}]</span>"
 
-            bg_color = g["ColorHex"]
+            bar_accent = html_utils.escape(str(g["ColorHex"]), quote=True)
             company = g.get("Company", "")
             company_name = placement_company.COMPANIES.get(company)
             company_logo = ""
@@ -830,9 +843,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             html += (
                 f"<a href='javascript:void(0);' id='{safe_id}' draggable='false' class='mygantt-bar' aria-keyshortcuts='Shift+F10'{focus_attr}{drop_attr}{stacked_attr}{transfer_attr} "
                 f"style='position: absolute; left: {left_pct}%; width: {width_pct}%; top: {top_px}px; height: {BAR_HEIGHT_PX}px; "
-                f"background-color: {bg_color}; border: {bar_border}; border-radius: 6px; "
+                f"--gantt-bar-accent: {bar_accent}; border: {bar_border}; border-radius: 6px; "
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
-                f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
+                f"font-size: 11px; font-weight: bold; text-decoration: none; cursor: pointer; transition: all 0.1s; "
                 f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' title='{tooltip}'>"
                 f"{company_logo}<div class='{content_class}'>{base_text}</div>"
                 f"{actions}</a>"
