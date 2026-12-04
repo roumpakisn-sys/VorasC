@@ -26,6 +26,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False):
     import gantt_email
     import gantt_history
+    import gantt_preview_background
     import placement_company
     import placement_confirmation
 
@@ -276,6 +277,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             for company in sorted(companies)
         ) + "</style>"
 
+    if wk_groups:
+        preview_image = gantt_preview_background.background_url()
+        html += f"<style>.gantt-preview-card{{--gantt-preview-image:url('{preview_image}');}}</style>"
+
     html += """
     <style>
       :root[data-staff-theme="dark"] {
@@ -297,6 +302,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           --gantt-menu-bg: #1e293b;
           --gantt-menu-active: #334b6d;
           --gantt-menu-focus: #93c5fd;
+          --gantt-preview-overlay-start: rgb(15 23 42 / 77%);
+          --gantt-preview-overlay-end: rgb(15 23 42 / 88%);
       }
       #gantt-master-container::-webkit-scrollbar { width:12px; height:12px; }
       #gantt-master-container::-webkit-scrollbar-track { background:var(--gantt-header, #f1f5f9); border-radius:8px; }
@@ -401,7 +408,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           width:min(23rem, calc(100vw - 16px)); max-height:calc(100vh - 16px);
           padding:14px 16px; overflow:auto; overflow-wrap:anywhere;
           border:1px solid var(--gantt-edge, #cbd5e1); border-radius:12px;
-          background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #1e293b);
+          background-color:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #1e293b);
+          background-image:linear-gradient(to right,
+              var(--gantt-preview-overlay-start, rgb(255 255 255 / 73%)),
+              var(--gantt-preview-overlay-end, rgb(255 255 255 / 87%)) 58%),
+              var(--gantt-preview-image, none);
+          background-position:left center; background-size:cover; background-repeat:no-repeat;
           box-shadow:0 12px 32px rgb(15 23 42 / 25%); font:13px/1.45 system-ui,sans-serif;
       }
       @media (prefers-reduced-motion: no-preference) {
