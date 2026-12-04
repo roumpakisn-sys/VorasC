@@ -12,6 +12,7 @@ import gantt_excel_export
 import gantt_export
 import gantt_filters
 import gantt_html
+import gantt_history
 import gantt_live_sync
 import gantt_search
 import placement_confirmation
@@ -104,6 +105,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             visible_groups, start_of_week, zoom_factor, ids, height,
             focused_key=focus, scroll_to_focus=first_render and opening_search, email_menu=email_menu,
             bar_click_events=desktop and on_click is not None,
+            history_menu=gantt_history.can_view(state),
         )
         click_map = {value: key for key, value in ids.items()}
 
@@ -116,7 +118,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
             clicked = click_detector(html, key=detector_key)
-            if on_click is not None:
+            if not gantt_history.handle_click(clicked, click_map, visible_groups) and on_click is not None:
                 on_click(clicked, click_map)
             if desktop:
                 gantt_export.render_gantt_html_export(html, start_of_week)
