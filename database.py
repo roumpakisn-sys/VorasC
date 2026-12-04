@@ -9,7 +9,7 @@ import utils
 
 # Αναφορά στον έτοιμο Supabase Client από το utils
 supabase = utils.supabase
-_sync_reads = ThreadPoolExecutor(max_workers=6, thread_name_prefix="schedule-sync")
+_sync_reads = ThreadPoolExecutor(max_workers=7, thread_name_prefix="schedule-sync")
 
 def inject_silent_refresh_css():
     """
@@ -156,28 +156,38 @@ def sync_data_incremental(*, silent=False):
 
     # --- INCREMENTAL SYNC (Delta Updates) ---
     try:
-        # 1. Ανακτούμε τις διαγραφές
-        deleted_res = supabase.table("deleted_records").select("table_name, record_id").gte("deleted_at", last_sync).execute()
-        deletions = deleted_res.data or []
-        
-        deleted_by_table = {}
-        for d in deletions:
-            t = d['table_name']
-            if t not in deleted_by_table:
-                deleted_by_table[t] = []
-            deleted_by_table[t].append(str(d['record_id']))
-
-        # Read independent tables concurrently. Only the script thread updates the session.
         tables_to_sync = ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations")
+        requests = [("deleted_records", "table_name, record_id, deleted_at", "deleted_at")]
+        requests.extend((table, "*", "updated_at") for table in tables_to_sync)
 
-        def fetch_delta(table):
-            return supabase.table(table).select("*").gte("updated_at", last_sync).execute().data or []
+        def fetch_delta(request):
+            table, columns, timestamp = request
+            return supabase.table(table).select(columns).gte(timestamp, last_sync).execute().data or []
+
+        # Deletions and updates share the same cursor and can be fetched together.
+        # Only the script thread applies the results, after all reads succeed.
+        deltas = _sync_reads.map(fetch_delta, requests)
+        deleted_by_table = {}
+        for deletion in next(deltas):
+            deleted_at = to_timestamp(deletion.get("deleted_at"))
+            by_id = deleted_by_table.setdefault(deletion["table_name"], {})
+            row_id = str(deletion["record_id"])
+            by_id[row_id] = max(deleted_at, by_id.get(row_id, 0))
 
         pending = {}
-        for table, delta_records in zip(tables_to_sync, _sync_reads.map(fetch_delta, tables_to_sync)):
-            table_deleted_ids = deleted_by_table.get(table, [])
-            if not delta_records and not table_deleted_ids:
+        for table, delta_records in zip(tables_to_sync, deltas):
+            deleted_rows = deleted_by_table.get(table, {})
+            if not delta_records and not deleted_rows:
                 continue
+
+            if deleted_rows:
+                # A concurrent read can return the row just before it was deleted.
+                # A newer row with the same ID is valid, for example after Undo.
+                delta_records = [
+                    row for row in delta_records
+                    if deleted_rows.get(str(row["id"]), 0) <= 0
+                    or to_timestamp(row.get("updated_at")) > deleted_rows[str(row["id"])]
+                ]
 
             date_fields = {
                 "assignments": ("date",),
@@ -191,7 +201,7 @@ def sync_data_incremental(*, silent=False):
                         row[field] = parsed
 
             pending[table] = apply_delta_updates(
-                table, st.session_state.get(table, []), delta_records, table_deleted_ids,
+                table, st.session_state.get(table, []), delta_records, deleted_rows.keys(),
             )
 
         for table, rows in pending.items():
