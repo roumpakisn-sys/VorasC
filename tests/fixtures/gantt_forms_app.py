@@ -20,6 +20,7 @@ from st_click_detector import click_detector
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import placement_roles
+import placement_receipt
 import placement_details
 import placement_company
 import placement_confirmation
@@ -106,7 +107,8 @@ utils = SimpleNamespace(
 
 path = ROOT / "pages" / ("1_Gantt_Dashboard.py" if view == "desktop" else "4_Mobile_Gantt.py")
 tree = ast.parse(path.read_text())
-names = {"clear_bar_selection", "preserve_context_notes", "_form_time", "_form_prefill_date",
+is_full_admin = True
+names = {"clear_bar_selection", "open_search_result", "preserve_context_notes", "_form_time", "_form_prefill_date",
          "_save_placement_clipboard", "_form_clipboard_payload", "clear_mobile_selection",
          "_time_to_str", "_make_or_get_project", "_replace_local_assignments", "_gantt_target_dates"}
 for node in tree.body:
@@ -159,6 +161,7 @@ else:
                    and ast.unparse(n.items[0].context_expr.func) == "st.expander"
                    and n.items[0].context_expr.args[0].value == "➕ Νέα Τοποθέτηση")
         exec(compile(ast.Module(body=[add], type_ignores=[]), str(path), "exec"), globals())
+        placement_receipt.render("mobile", open_search_result)
     edit = next(n for n in tree.body if isinstance(n, ast.With)
                 and isinstance(n.items[0].context_expr, ast.Call)
                 and ast.unparse(n.items[0].context_expr.func) == "st.expander"

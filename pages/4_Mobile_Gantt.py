@@ -11,6 +11,7 @@ import gantt_live_view
 import gantt_history
 import gantt_search
 import placement_roles
+import placement_receipt
 import placement_details
 import placement_company
 import placement_confirmation
@@ -606,8 +607,8 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
 
     with st.form("mobile_quick_add", clear_on_submit=False):
         add_date = st.date_input(
-            "Ημερομηνία",
-            value=st.session_state.mobile_view_date,
+            "Πρώτη ημερομηνία",
+            value=None,
             key=f"mqa_date_{qa_rc}",
         )
 
@@ -688,7 +689,13 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
         add_spacing_key = f"mobile_add_{qa_rc}"
         add_spacing_override = periodic_visits.spacing_review_control(add_spacing_key)
 
-        if submit_add or add_spacing_override:
+        save_requested = submit_add or add_spacing_override
+        if save_requested:
+            placement_receipt.clear("mobile")
+
+        if save_requested and add_date is None:
+            st.error("Επίλεξε την πρώτη ημερομηνία πριν από την καταχώρηση.")
+        elif save_requested:
             str_arrival = _time_to_str(t_arrival) if use_arr else ""
             str_start = _time_to_str(t_start)
             str_end = _time_to_str(t_end)
@@ -763,11 +770,14 @@ with st.expander("➕ Νέα Τοποθέτηση", expanded=False):
                     st.session_state.mobile_qa_rc += 1
                     clear_mobile_selection()
                     st.session_state.skip_remote_sync_once = True
-                    st.success("Η τοποθέτηση καταχωρήθηκε.")
+                    project_name = pending_new_project["name"] if pending_new_project else utils.get_project_name(final_proj_id)
+                    placement_receipt.remember("mobile", project_name, saved)
                     st.rerun()
                 else:
                     st.error("Δεν έγινε αποθήκευση στη βάση.")
 
+
+placement_receipt.render("mobile", open_search_result)
 
 # =========================================================
 # EDIT ASSIGNMENT BAR

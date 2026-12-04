@@ -85,6 +85,7 @@ class ConfirmationFormTests(unittest.TestCase):
             with self.subTest(view=view):
                 app = self.app(view, add=True)
                 prefix = "qa" if view == "desktop" else "mqa"
+                app.date_input(key=f"{prefix}_date_0").set_value(date(2026, 11, 16))
                 app.checkbox(key=f"{prefix}_customer_0_pending").set_value(True)
                 follow_up = date(2026, 11, 17)
                 app.date_input(key=f"{prefix}_customer_0_follow_up").set_value(follow_up)
