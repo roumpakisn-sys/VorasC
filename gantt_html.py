@@ -24,13 +24,32 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False,
-                     delete_menu=False, day_notes_html=None):
+                     delete_menu=False, day_notes_html=None, handoff_arrows=False):
     import gantt_bar_delete
     import gantt_email
     import gantt_history
     import gantt_preview_background
     import placement_company
     import placement_confirmation
+
+    handoff_links = {}
+    if handoff_arrows:
+        keys_by_assignment = {
+            assignment_id: key
+            for key, group in wk_groups.items() if not group.get("is_cancelled")
+            for assignment_id in group.get("AssignmentIds", ()) if assignment_id
+        }
+        for key, group in wk_groups.items():
+            destination = key_to_safe_id.get(key)
+            if not destination or group.get("is_cancelled"):
+                continue
+            for employee_id, previous_id in group.get("EmployeeHandoffSourceIds", {}).items():
+                previous_key = keys_by_assignment.get(previous_id)
+                source = key_to_safe_id.get(previous_key)
+                if source and source != destination:
+                    link = (source, destination)
+                    handoff_links.setdefault((previous_key, employee_id), []).append(link)
+                    handoff_links.setdefault((key, employee_id), []).append(link)
 
     def _bar_preview_html(group, day_label, employee_names, status):
         project = group.get("ProjectDisplay") or group["Project"]
@@ -107,10 +126,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"{label_html}</span>"
         )
 
-    def handoff_label(label_html, handoff, *, is_previous=False):
+    def handoff_label(label_html, handoff, *, is_previous=False, links=()):
+        hover = f" data-gantt-handoff='{html_utils.escape(json.dumps(links), quote=True)}'" if links else ""
         if is_previous:
             label_html = (
-                "<span class='gantt-handoff-source' title='Επικάλυψη βαρδιών · προηγούμενο έργο'>"
+                f"<span class='gantt-handoff-source' title='Επικάλυψη βαρδιών · προηγούμενο έργο'{hover if not handoff else ''}>"
                 f"{label_html}</span>"
             )
         if not handoff:
@@ -119,7 +139,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         details = html_utils.escape(f"Μετά από {project} · {end_time}", quote=True)
         return (
             "<span class='gantt-handoff-name'>"
-            f"<span class='gantt-handoff-person'>{label_html}</span>"
+            f"<span class='gantt-handoff-person'{hover}>{label_html}</span>"
             f"<span class='gantt-handoff-marker' title='{details}'>↪"
             f"<span class='gantt-handoff-clock'>{html_utils.escape(end_time)}</span></span></span>"
         )
@@ -361,6 +381,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-handoff-person {
           min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+      }
+      [data-gantt-handoff] { pointer-events:auto; }
+      .gantt-handoff-overlay {
+          position:fixed; inset:0; width:100%; height:100%; z-index:120; pointer-events:none;
       }
       .gantt-handoff-marker {
           flex:none; white-space:nowrap; pointer-events:auto;
@@ -802,7 +826,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             if handoffs or handoff_sources:
                 emps_html = ", ".join(
                     handoff_label(_employee_text_html(label, name_only=True), handoffs.get(eid),
-                                  is_previous=eid in handoff_sources)
+                                  is_previous=eid in handoff_sources, links=handoff_links.get((g["Key"], eid)))
                     for eid, label in staff_labels.items()
                 )
             else:
@@ -814,7 +838,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     full_name = employee_details_by_id.get(eid, {}).get("name")
                     short_label = _employee_text_html(employee_label, name_only=True)
                     label = html_utils.escape(full_name) if full_name else short_label
-                    label = handoff_label(label, handoffs.get(eid), is_previous=eid in handoff_sources)
+                    label = handoff_label(label, handoffs.get(eid), is_previous=eid in handoff_sources,
+                                          links=handoff_links.get((g["Key"], eid)))
                     handles.append(drag_worker(eid, label, full_name=full_name))
             proj_name = g.get("ProjectDisplay", g["Project"]).upper()
             arr_str = f"[Προσ: {g['ArrivalTime']}] " if g["ArrivalTime"] else ""
@@ -1052,6 +1077,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var preview = null;
       var previewBar = null;
       var previewTimer;
+      var handoffTarget = null;
+      var handoffTimer;
+      var handoffOverlay = null;
+      var handoffTitle = null;
 
       function onScroll() {
         hideBarActions();
@@ -1381,8 +1410,102 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         }, 450);
       }
 
-      function hideBarActions() {
+      function hideHandoff() {
+        clearTimeout(handoffTimer);
+        if (handoffOverlay) {
+          handoffOverlay.remove();
+          handoffOverlay = null;
+          if (handoffTitle === null) handoffTarget.removeAttribute('title');
+          else handoffTarget.setAttribute('title', handoffTitle);
+        }
+        handoffTarget = null;
+      }
+
+      function chartViewport() {
+        var frame = s.getBoundingClientRect();
+        var header = s.querySelector('.gantt-timeline-header');
+        var labels = header && header.previousElementSibling;
+        var viewport = document.documentElement;
+        return {
+          left: Math.max(0, frame.left + s.clientLeft, labels ? labels.getBoundingClientRect().right : 0),
+          top: Math.max(0, frame.top + s.clientTop, header ? header.getBoundingClientRect().bottom : 0),
+          right: Math.min(viewport.clientWidth, frame.left + s.clientLeft + s.clientWidth),
+          bottom: Math.min(viewport.clientHeight, frame.top + s.clientTop + s.clientHeight)
+        };
+      }
+
+      function showHandoff(target) {
+        var bounds = chartViewport();
+        if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return;
+        var viewport = document.documentElement;
+        function svgElement(tag, attributes) {
+          var element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+          Object.keys(attributes).forEach(function(name) { element.setAttribute(name, attributes[name]); });
+          return element;
+        }
+        var overlay = svgElement('svg', {'class': 'gantt-handoff-overlay', 'aria-hidden': 'true'});
+        var clip = [bounds.top, viewport.clientWidth - bounds.right,
+                    viewport.clientHeight - bounds.bottom, bounds.left];
+        overlay.style.clipPath = 'inset(' + clip.join('px ') + 'px)';
+        var defs = svgElement('defs', {});
+        var marker = svgElement('marker', {
+          id: 'gantt-handoff-arrowhead', viewBox: '0 0 12 12', refX: '10', refY: '6',
+          markerWidth: '12', markerHeight: '12', markerUnits: 'userSpaceOnUse', orient: 'auto'
+        });
+        marker.appendChild(svgElement('path', {
+          d: 'M 1 1 L 11 6 L 1 11 Z', fill: '#facc15', stroke: '#422006', 'stroke-width': '1.2'
+        }));
+        defs.appendChild(marker);
+        overlay.appendChild(defs);
+
+        JSON.parse(target.dataset.ganttHandoff).forEach(function(link) {
+          var source = document.getElementById(link[0]);
+          var destination = document.getElementById(link[1]);
+          if (!s.contains(source) || !s.contains(destination)) return;
+          var from = source.getBoundingClientRect();
+          var to = destination.getBoundingClientRect();
+          var below = to.top > from.top;
+          var startX = Math.max(from.left + 1, from.right - 5);
+          var endX = Math.min(to.right - 5, Math.max(to.left + 5, from.right + 18));
+          var startY = below ? from.bottom - 8 : from.top + 8;
+          var endY = below ? to.top + 8 : to.bottom - 8;
+          var middleY = (startY + endY) / 2;
+          var path = 'M ' + startX + ' ' + startY + ' C ' + startX + ' ' + middleY +
+                     ' ' + endX + ' ' + middleY + ' ' + endX + ' ' + endY;
+          overlay.appendChild(svgElement('path', {
+            d: path, fill: 'none', stroke: '#422006', 'stroke-width': '5', 'stroke-linecap': 'round'
+          }));
+          overlay.appendChild(svgElement('path', {
+            d: path, fill: 'none', stroke: '#facc15', 'stroke-width': '2.5',
+            'marker-end': 'url(#gantt-handoff-arrowhead)'
+          }));
+        });
+        if (overlay.childElementCount === 1) return;
+        handoffTitle = target.getAttribute('title');
+        target.setAttribute('title', '');
+        s.parentElement.appendChild(overlay);
+        handoffOverlay = overlay;
+      }
+
+      function scheduleHandoff(target) {
+        if (handoffTarget === target) return;
+        hideHandoff();
         hideBarPreview();
+        handoffTarget = target;
+        handoffTimer = setTimeout(function() {
+          if (!isDown && !staffDrag && !menu && !s.dataset.ganttTimeDragging && s.contains(target)) {
+            showHandoff(target);
+          }
+        }, 500);
+      }
+
+      function hideBarHover() {
+        hideBarPreview();
+        hideHandoff();
+      }
+
+      function hideBarActions() {
+        hideBarHover();
         clearTimeout(actionTimer);
         closeBarMenu();
         actionBar = null;
@@ -1404,15 +1527,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (actionBar === bar && !actionButton.hidden) return true;
         closeBarMenu();
 
-        var frame = s.getBoundingClientRect();
         var rect = bar.getBoundingClientRect();
-        var header = s.querySelector('.gantt-timeline-header');
-        var labels = header && header.previousElementSibling;
-        var viewport = document.documentElement;
-        var left = Math.max(0, frame.left + s.clientLeft, labels ? labels.getBoundingClientRect().right : 0);
-        var top = Math.max(0, frame.top + s.clientTop, header ? header.getBoundingClientRect().bottom : 0);
-        var right = Math.min(viewport.clientWidth, frame.left + s.clientLeft + s.clientWidth);
-        var bottom = Math.min(viewport.clientHeight, frame.top + s.clientTop + s.clientHeight);
+        var bounds = chartViewport();
+        var left = bounds.left, top = bounds.top, right = bounds.right, bottom = bounds.bottom;
         var barLeft = Math.max(rect.left, left);
         var barRight = Math.min(rect.right, right);
         var barTop = Math.max(rect.top, top);
@@ -1457,8 +1574,13 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (e.target === actionButton) return;
         var bar = findActionBar(e.target);
         if (bar) {
-          if (!e.target.closest('.gantt-transfer-worker')) scheduleBarPreview(bar);
-          else hideBarPreview();
+          var handoff = e.target.closest('[data-gantt-handoff]');
+          if (handoff) scheduleHandoff(handoff);
+          else {
+            hideHandoff();
+            if (!e.target.closest('.gantt-transfer-worker')) scheduleBarPreview(bar);
+            else hideBarPreview();
+          }
           if (!actionBar) showBarActions(bar);
           else if (bar !== actionBar) actionTimer = setTimeout(function() { showBarActions(bar); }, 110);
         } else if (actionBar) {
@@ -1468,6 +1590,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onActionsPointerOut(e) {
         if (previewBar && !previewBar.contains(e.relatedTarget)) hideBarPreview();
+        if (handoffTarget && !handoffTarget.contains(e.relatedTarget)) hideHandoff();
         if (!e.relatedTarget && !menu && !(preview && preview.open)) hideBarActions();
       }
 
@@ -1479,7 +1602,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function toggleBarMenu() {
-        hideBarPreview();
+        hideBarHover();
         var wasOpen = !!menu;
         closeBarMenu();
         if (wasOpen || !actionBar) return;
@@ -1508,7 +1631,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       function onMenuKeyDown(e) {
         if (!menu) {
-          if (e.key === 'Escape' && previewBar) hideBarPreview();
+          if (e.key === 'Escape') hideBarHover();
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onBarContextMenu(e);
           return;
         }
@@ -1589,7 +1712,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       s.addEventListener('scroll', onScroll);
-      s.addEventListener('pointerdown', hideBarPreview, true);
+      s.addEventListener('pointerdown', hideBarHover, true);
       if (target) onScroll();
       s.addEventListener('mousedown', onMouseDown, true);
       s.addEventListener('mousemove', onMouseMoveLocal, true);
@@ -1635,7 +1758,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (themeObserver) themeObserver.disconnect();
         hideBarActions();
         s.removeEventListener('scroll', onScroll);
-        s.removeEventListener('pointerdown', hideBarPreview, true);
+        s.removeEventListener('pointerdown', hideBarHover, true);
         s.removeEventListener('mousedown', onMouseDown, true);
         s.removeEventListener('mousemove', onMouseMoveLocal, true);
 

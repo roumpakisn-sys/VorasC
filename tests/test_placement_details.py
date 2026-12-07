@@ -2,6 +2,7 @@ import base64
 from datetime import date, datetime, timedelta
 import html
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 from types import SimpleNamespace
@@ -125,7 +126,7 @@ class EmployeeHandoffTests(unittest.TestCase):
              "is_cancelled": True},
         ], other_projects=[{"id": "b", "name": self.previous_name}])
         self.draw = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
-            "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
+            "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64, "json": json,
             "st": SimpleNamespace(session_state=SimpleNamespace(
                 employees=[{"id": "e", "name": "Άννα"}, {"id": "e2", "name": "Ελένη"}, {"id": "e3", "name": "e3"}],
                 leaves=[], assignments_by_date={},
@@ -138,6 +139,7 @@ class EmployeeHandoffTests(unittest.TestCase):
     def test_nested_shift_marks_only_its_worker_on_the_later_finishing_bar(self):
         longer = next(group for group in self.groups.values() if group["ProjectId"] == "p")
         self.assertEqual(longer["EmployeeHandoffs"], {"e": (self.previous_name, "10:00")})
+        self.assertEqual(longer["EmployeeHandoffSourceIds"], {"e": "short"})
         self.assertEqual(longer["StartTime"], "06:30")
         for group in self.groups.values():
             if group["ProjectId"] == "b":
@@ -173,6 +175,21 @@ class EmployeeHandoffTests(unittest.TestCase):
         self.assertIn("class='gantt-bar-content gantt-bar-handoffs'", output)
         self.assertIn(".gantt-handoff-clock { display:none; }", output)
         self.assertIn("@container gantt-handoffs (min-width: 160px)", output)
+
+    def test_hover_connects_exactly_the_visible_source_and_destination_for_the_worker(self):
+        source = next(key for key, group in self.groups.items() if "short" in group["AssignmentIds"])
+        destination = next(key for key, group in self.groups.items() if group["ProjectId"] == "p")
+        ids = self.draw_args[3]
+        for options in ({}, {"staff_drag_token": "test"}):
+            output = self.draw(*self.draw_args, handoff_arrows=True, **options)
+            targets = re.findall(r"data-gantt-handoff='([^']+)'[^>]*>((?:<span[^>]*>)?[^<]+)", output)
+            self.assertEqual(len(targets), 2)
+            for encoded, worker in targets:
+                self.assertEqual(json.loads(html.unescape(encoded)), [[ids[source], ids[destination]]])
+                self.assertIn("ΆΝΝΑ", worker.upper())
+
+        filtered = {key: group for key, group in self.groups.items() if key != source}
+        self.assertNotIn("data-gantt-handoff='", self.draw(filtered, *self.draw_args[1:], handoff_arrows=True))
 
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
