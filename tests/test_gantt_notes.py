@@ -57,7 +57,10 @@ class GanttNotesTests(unittest.TestCase):
             st.session_state["employees"] = [{"id": "emp1", "name": "Εργαζόμενος Α"},
                                              {"id": "emp2", "name": "Εργαζόμενος Β", "status": "Ανενεργός"}]
             day = date(2026, 12, 7)
-            gantt_notes.render(Mock(), day, day, "gantt", editable=True)
+            client = Mock()
+            gantt_notes.render(client, day, day, "gantt", editable=True)
+            if chart_html := gantt_notes.chart_notes(client, day).get(day):
+                st.html(chart_html)
 
         scheduled = [(date(2026, 12, 7), {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη <Α>",
                                        "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"})]
@@ -87,6 +90,10 @@ class GanttNotesTests(unittest.TestCase):
             self.assertIn("10:15", cards)
             self.assertIn("Με Εργαζόμενος Α", cards)
             self.assertIn("Επίσκεψη &lt;Α&gt;", cards)
+            day_notes = next(item.proto.body for item in page.get("html") if item.proto.body.startswith("<aside"))
+            self.assertIn("<time datetime='2026-12-07T10:15'>10:15</time>", day_notes)
+            self.assertIn("Με Εργαζόμενος Α", day_notes)
+            self.assertIn("Επίσκεψη &lt;Α&gt;", day_notes)
             self.assertEqual(load.call_count, 2)
             args = save.call_args.args
             args[0].table.return_value.upsert.assert_called_once_with(
@@ -105,3 +112,11 @@ class GanttNotesTests(unittest.TestCase):
             self.assertEqual(save.call_args.args[2], other_week)
             self.assertIn("Η σημείωση αποθηκεύτηκε για τις 11/02/2027.", [item.value for item in page.success])
             self.assertEqual(load.call_args.args[2], date(2026, 12, 7))
+
+            from gantt_export import render_gantt_html_export
+
+            with patch("gantt_export.st.download_button") as download:
+                render_gantt_html_export(f"<div>{day_notes}<p>Βάρδια Δευτέρας</p></div>", date(2026, 12, 7))
+            exported = download.call_args.kwargs["data"].decode("utf-8")
+            self.assertNotIn("Επίσκεψη", exported)
+            self.assertIn("Βάρδια Δευτέρας", exported)
