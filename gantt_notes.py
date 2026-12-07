@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from html import escape
 from pathlib import Path
 from time import monotonic
@@ -18,13 +18,17 @@ CSS = Path(__file__).with_name("gantt_notes.css")
 TOOLS_CSS = CSS.with_name("gantt_tools.css")
 
 
+class NoteChanged(ValueError):
+    pass
+
+
 def _week_key(day):
     return f"{KEY_PREFIX}{day.isoformat()}:"
 
 
 def load_week(client, username, start):
     rows = (
-        client.table(TABLE).select("username,preference_key,preference_value")
+        client.table(TABLE).select("id,username,preference_key,preference_value,updated_at")
         .in_("username", [username, SHARED_OWNER])
         .gte("preference_key", _week_key(start))
         .lt("preference_key", _week_key(start + timedelta(days=7)))
@@ -41,7 +45,10 @@ def load_week(client, username, start):
         if shared and value["kind"] != "reminder":
             continue
         day = date.fromisoformat(row["preference_key"].removeprefix(KEY_PREFIX).partition(":")[0])
-        notes.append((day, dict(value, shared=shared)))
+        notes.append((day, dict(
+            value, shared=shared, record_id=row["id"], record_key=row["preference_key"],
+            revision=row["updated_at"], owner=value.get("created_by") if shared else username,
+        )))
     return sorted(notes, key=lambda note: (note[0], note[1].get("time") or ""))
 
 
@@ -66,7 +73,7 @@ def visible_week(client, start):
     return notes
 
 
-def save_note(client, username, day, kind, clock, text, note_id, *, employee=None, shared=False):
+def _note_value(username, kind, clock, text, employee, shared):
     text = text.strip()
     if not text:
         raise ValueError("Γράψε πρώτα τη σημείωση ή το θέμα του ραντεβού.")
@@ -82,12 +89,44 @@ def save_note(client, username, day, kind, clock, text, note_id, *, employee=Non
     elif kind == "reminder" and shared:
         value["created_by"] = username
         username = SHARED_OWNER
+    return username, value
+
+
+def save_note(client, username, day, kind, clock, text, note_id, *, employee=None, shared=False):
+    username, value = _note_value(username, kind, clock, text, employee, shared)
     result = client.table(TABLE).upsert(
         {"username": username, "preference_key": f"{_week_key(day)}{note_id}", "preference_value": value},
         on_conflict="username,preference_key",
     ).execute()
     if not result.data:
         raise RuntimeError("The note write did not return a saved row.")
+
+
+def _can_edit(note, username):
+    return bool(note.get("record_id") and note.get("revision") and note.get("owner") == username)
+
+
+def update_note(client, username, original, day, clock, text, *, employee=None, shared=False):
+    if not _can_edit(original, username):
+        raise ValueError("Μόνο ο δημιουργός μπορεί να επεξεργαστεί την καταχώρηση.")
+    owner, value = _note_value(username, original["kind"], clock, text, employee, shared)
+    note_id = original["record_key"].rsplit(":", 1)[-1]
+    query = (
+        client.table(TABLE).update({
+            "username": owner,
+            "preference_key": f"{_week_key(day)}{note_id}",
+            "preference_value": value,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+        .eq("id", original["record_id"])
+        .eq("username", SHARED_OWNER if original["shared"] else username)
+        .eq("preference_key", original["record_key"])
+        .eq("updated_at", original["revision"])
+    )
+    if original["shared"]:
+        query = query.eq("preference_value->>created_by", username)
+    if not query.execute().data:
+        raise NoteChanged("Η καταχώρηση έχει αλλάξει. Επίλεξέ την ξανά για επεξεργασία.")
 
 
 def _notes_html(notes, employee_names):
@@ -143,6 +182,28 @@ def chart_notes(client, start):
     }
 
 
+def _note_form(prefix, day, kind, employee_names, submit, *, original=None):
+    initial = original or {}
+    with st.form(f"{prefix}_form", enter_to_submit=False):
+        st.date_input("Ημερομηνία", value=day, format="DD/MM/YYYY", key=f"{prefix}_day")
+        clock = initial.get("time")
+        st.time_input("Ώρα", value=time.fromisoformat(clock) if clock else None, step=timedelta(minutes=1),
+                      key=f"{prefix}_time", help="Υποχρεωτική για ραντεβού, προαιρετική για υπενθύμιση.")
+        if kind == "appointment":
+            ordered = sorted(employee_names, key=lambda employee_id: employee_names[employee_id].casefold())
+            assigned = initial.get("employee_id")
+            st.selectbox("Άτομο", ordered, index=ordered.index(assigned) if assigned in employee_names else None,
+                         format_func=employee_names.__getitem__, placeholder="Επίλεξε εργαζόμενο",
+                         key=f"{prefix}_employee")
+        else:
+            st.radio("Ορατότητα", tuple(VISIBILITY), index=int(bool(initial.get("shared"))),
+                     format_func=VISIBILITY.__getitem__, key=f"{prefix}_visibility")
+        st.text_area("Σημείωση ή θέμα ραντεβού", value=initial.get("text", ""), max_chars=MAX_LENGTH,
+                     key=f"{prefix}_text")
+        st.form_submit_button("Αποθήκευση αλλαγών" if original else "Αποθήκευση", on_click=submit,
+                              args=(prefix, kind, employee_names, original), type="primary")
+
+
 @st.fragment
 def render(client, start, selected_day, view, *, editable):
     state = st.session_state
@@ -155,6 +216,8 @@ def render(client, start, selected_day, view, *, editable):
     pending_key = f"{prefix}_pending"
     feedback_key = f"{prefix}_feedback"
     refresh_key = f"{prefix}_refresh_chart"
+    edit_choice_key = f"{prefix}_edit_choice"
+    edit_snapshot_key = f"{prefix}_edit_snapshot"
     refresh_chart = state.pop(refresh_key, False)
     employees = {
         employee["id"]: employee for employee in state.get("employees", [])
@@ -166,37 +229,56 @@ def render(client, start, selected_day, view, *, editable):
         for employee_id, employee in employees.items() if employee.get("status", "Ενεργός") == "Ενεργός"
     }
 
-    def save():
+    def close_editor():
+        state[edit_choice_key] = None
+        state.pop(edit_snapshot_key, None)
+
+    def save(form_key, kind, names, original):
         if not editable or not state.get("authenticated") or owner != state.get("current_user"):
             return
-        day, kind, clock, text = (state[f"{prefix}_{name}"] for name in ("day", "kind", "time", "text"))
-        employee_id = state.get(f"{prefix}_employee") if kind == "appointment" else None
-        employee = (employee_id, active_names[employee_id]) if employee_id in active_names else None
-        shared = kind == "reminder" and state.get(f"{prefix}_visibility") == "shared"
-        selection = (day, kind, clock, text, employee_id, shared)
-        pending = state.get(pending_key)
-        note_id = pending[1] if pending and pending[0] == selection else uuid4().hex
-        state[pending_key] = (selection, note_id)
+        day, clock, text = (state[f"{form_key}_{name}"] for name in ("day", "time", "text"))
+        employee_id = state.get(f"{form_key}_employee") if kind == "appointment" else None
+        employee = (employee_id, names[employee_id]) if employee_id in names else None
+        shared = kind == "reminder" and state.get(f"{form_key}_visibility") == "shared"
         try:
-            save_note(client, owner, day, kind, clock, text, note_id, employee=employee, shared=shared)
+            if original:
+                update_note(client, owner, original, day, clock, text, employee=employee, shared=shared)
+            else:
+                selection = (day, kind, clock, text, employee_id, shared)
+                pending = state.get(pending_key)
+                note_id = pending[1] if pending and pending[0] == selection else uuid4().hex
+                state[pending_key] = (selection, note_id)
+                save_note(client, owner, day, kind, clock, text, note_id, employee=employee, shared=shared)
+        except NoteChanged as exc:
+            close_editor()
+            state.pop(CACHE_KEY, None)
+            state[refresh_key] = True
+            state[feedback_key] = (False, str(exc))
         except ValueError as exc:
             state[feedback_key] = (False, str(exc))
         except Exception:
             state[feedback_key] = (False, "Η αποθήκευση δεν επιβεβαιώθηκε. Δοκίμασε ξανά.")
         else:
             state.pop(CACHE_KEY, None)
-            state.pop(pending_key, None)
-            state[f"{prefix}_text"] = ""
-            if kind == "appointment":
-                state[f"{prefix}_employee"] = None
+            if original:
+                close_editor()
+                state[feedback_key] = (True, f"Οι αλλαγές αποθηκεύτηκαν για τις {day:%d/%m/%Y}.")
             else:
-                state[f"{prefix}_visibility"] = "private"
-            state[feedback_key] = (True, f"Η σημείωση αποθηκεύτηκε για τις {day:%d/%m/%Y}.")
-            if start <= day < start + timedelta(days=7):
+                state.pop(pending_key, None)
+                state[f"{form_key}_text"] = ""
+                if kind == "appointment":
+                    state[f"{form_key}_employee"] = None
+                else:
+                    state[f"{form_key}_visibility"] = "private"
+                state[feedback_key] = (True, f"Η σημείωση αποθηκεύτηκε για τις {day:%d/%m/%Y}.")
+            if original or start <= day < start + timedelta(days=7):
                 state[refresh_key] = True
 
     notes = visible_week(client, start)
     unavailable = notes is None
+    editable_notes = {
+        note["record_id"]: (day, note) for day, note in notes or () if _can_edit(note, owner)
+    } if editable else {}
 
     if not editable and not notes:
         return
@@ -208,20 +290,30 @@ def render(client, start, selected_day, view, *, editable):
             with st.popover("Προσθήκη σημείωσης", icon=":material/add:"):
                 kind = st.radio("Τύπος", tuple(TYPES), format_func=TYPES.__getitem__,
                                 horizontal=True, key=f"{prefix}_kind")
-                with st.form(f"{prefix}_form", enter_to_submit=False):
-                    st.date_input("Ημερομηνία", value=selected_day,
-                                  format="DD/MM/YYYY", key=f"{prefix}_day")
-                    st.time_input("Ώρα", value=None, step=timedelta(minutes=1), key=f"{prefix}_time",
-                                  help="Υποχρεωτική για ραντεβού, προαιρετική για υπενθύμιση.")
-                    if kind == "appointment":
-                        st.selectbox("Άτομο", sorted(active_names, key=lambda employee_id: active_names[employee_id].casefold()),
-                                     index=None, format_func=active_names.__getitem__, placeholder="Επίλεξε εργαζόμενο",
-                                     key=f"{prefix}_employee")
-                    else:
-                        st.radio("Ορατότητα", tuple(VISIBILITY), format_func=VISIBILITY.__getitem__,
-                                 key=f"{prefix}_visibility")
-                    st.text_area("Σημείωση ή θέμα ραντεβού", max_chars=MAX_LENGTH, key=f"{prefix}_text")
-                    st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
+                _note_form(prefix, selected_day, kind, active_names, save)
+        if editable_notes:
+            if state.get(edit_choice_key) not in editable_notes:
+                close_editor()
+            with st.popover("Επεξεργασία καταχώρησης", icon=":material/edit:"):
+                def note_label(record_id):
+                    day, note = editable_notes[record_id]
+                    clock = f" · {note['time']}" if note.get("time") else ""
+                    return f"{day:%d/%m} · {TYPES[note['kind']]}{clock} — {' '.join(note['text'].split())}"
+
+                selected = st.selectbox(
+                    "Καταχώρηση", tuple(editable_notes), index=None, format_func=note_label,
+                    placeholder="Επίλεξε υπενθύμιση ή ραντεβού", key=edit_choice_key,
+                )
+                if selected:
+                    snapshot = state.get(edit_snapshot_key)
+                    if not snapshot or snapshot[1]["record_id"] != selected:
+                        snapshot = state[edit_snapshot_key] = editable_notes[selected]
+                    day, original = snapshot
+                    names = active_names.copy()
+                    assigned = original.get("employee_id")
+                    if assigned is not None and assigned not in names:
+                        names[assigned] = employee_names.get(assigned) or original.get("employee_name") or "Άγνωστο άτομο"
+                    _note_form(f"{prefix}_edit_{selected}", day, original["kind"], names, save, original=original)
         if unavailable:
             st.warning("Οι σημειώσεις δεν είναι διαθέσιμες αυτή τη στιγμή.")
         if not refresh_chart and (feedback := state.pop(feedback_key, None)):
