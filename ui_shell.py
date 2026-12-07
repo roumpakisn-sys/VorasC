@@ -17,39 +17,72 @@ _ARIS_LINK = ':is([href*="ΑΡΗΣ_ΓΗΠΕΔΟ"], [href*="' + quote("ΑΡΗΣ_�
 _TRUEWORK_LINK = ':is([href$="/TRUEWORK" i], [href="TRUEWORK" i])'
 
 _NAV_ICONS = {
+    "page": '<path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6m-6 4h6"/>',
+    "home": '<path d="m4 10 8-6 8 6M6 9v11h12V9m-8 11v-6h4v6"/>',
+    "menu": '<path d="M5 7h14M5 12h14M5 17h14"/>',
     "gantt": '<path d="M4 4v16h16M8 8h7m-4 4h8m-5 4h4"/>',
+    "management": '<path d="M5 7h14M5 12h14M5 17h14M9 5v4m6 1v4m-5 1v4"/>',
+    "message": '<path d="M5 5h14v11H9l-4 4zM8 9h8m-8 4h5"/>',
+    "mobile": '<rect x="7" y="3.5" width="10" height="17" rx="2"/><path d="M11 17h2"/>',
     "people": '<circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m2-14a3 3 0 0 1 0 6m4 8v-1a4 4 0 0 0-3-3.9"/>',
     "leave": '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 5 2 2 4-4"/>',
     "hours": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+    "replacement": '<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
+    "bulk": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M9 5v14"/>',
+    "availability": '<circle cx="9" cy="7.5" r="3"/><path d="M3.5 19v-1.5a4 4 0 0 1 4-4h3a4 4 0 0 1 2.5.9m1.5 2.6 2 2 4-5"/>',
+    "absence": '<path d="M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm3-2v4m8-4v4M4 10h16m-8 3v2.5m0 2.2h.01"/>',
+    "projects": '<path d="M4 7h6l2 2h8v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 11h16"/>',
+    "leave_total": '<path d="M7 3.5h11.5v13M5.5 6.5h10v14h-10zM8.5 11h4m-4 3h4m-4 3h4"/>',
+    "repeat": '<path d="M5 10V8a2 2 0 0 1 2-2h12m-3-3 3 3-3 3m3 5v2a2 2 0 0 1-2 2H5m3-3-3 3 3 3"/>',
+    "periodic": '<path d="M13 20H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M8 4v4m8-4v4M4 10h16m-12 4h2"/><circle cx="17" cy="16.5" r="3.5"/><path d="M17 15v1.5l1 .7"/>',
+    "review": '<path d="M9 5H6v15h12V5h-3M9 3.5h6v4H9zM8.5 14l2 2 4.5-4.5"/>',
+    "history": '<path d="M4 11a8 8 0 1 1 1.7 6M4 6v5h5m3-3v4l3 2"/>',
 }
-_MANAGEMENT_ICONS = {"Προσωπικό": "people", "Άδειες": "leave", "Ώρες Εργασιών": "hours"}
+
+_PAGE_ICONS = {
+    "Gantt_Dashboard": "gantt",
+    "Management": "management",
+    "Viber_Export": "message",
+    "Mobile_Gantt": "mobile",
+    "Employee_Hours": "hours",
+    "Smart_Replacement": "replacement",
+    "Bulk_Gantt": "bulk",
+    "Employee_Availability": "availability",
+    "Sudden_Absence": "absence",
+}
+_MANAGEMENT_ICONS = {
+    "Διαχείριση Έργων": "projects",
+    "Προσωπικό": "people",
+    "Άδειες": "leave",
+    "Σύνολο Αδειών": "leave_total",
+    "Επαναλαμβανόμενες Εργασίες": "repeat",
+    "Περιοδικές Εργασίες": "periodic",
+    "Ώρες Εργασιών": "hours",
+    "Αξιολόγηση Προσωπικού": "review",
+    "Καταγραφή Κινήσεων": "history",
+}
 
 
 def _sidebar_icon_styles(menu_options):
-    links = {
-        f'{_SIDEBAR_NAV} a:is([href$="/Gantt_Dashboard"], [href="Gantt_Dashboard"])': "gantt",
-        f'{_SIDEBAR_NAV} a:is([href$="/Employee_Hours"], [href="Employee_Hours"])': "hours",
+    selectors = {
+        f"{_SIDEBAR_NAV} a, {_MANAGEMENT_RADIO} label": "page",
+        f'{_SIDEBAR_NAV} [data-testid="stSidebarNavItems"] li:first-child a': "home",
+        f'{_SIDEBAR_NAV} [data-testid="stSidebarNavViewButton"]': "menu",
     }
-    management = {
-        f'{_MANAGEMENT_RADIO} label:has(input[value="{index}"])': _MANAGEMENT_ICONS[option]
-        for index, option in enumerate(menu_options or ())
-        if option in _MANAGEMENT_ICONS
-    }
+    for route, icon in _PAGE_ICONS.items():
+        selectors[f'{_SIDEBAR_NAV} a:is([href$="/{route}"], [href="{route}"])'] = icon
+    for index, option in enumerate(menu_options or ()):
+        icon = _MANAGEMENT_ICONS.get(option, "page")
+        selectors[f'{_MANAGEMENT_RADIO} label:has(input[value="{index}"])'] = icon
+
     rules = []
-    for selector, icon in (links | management).items():
+    for selector, icon in selectors.items():
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
             'fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" '
             f'stroke-linejoin="round">{_NAV_ICONS[icon]}</svg>'
         )
-        rules.append(f'{selector} {{ --staff-nav-icon: url("data:image/svg+xml,{quote(svg, safe="")}"); --staff-nav-icon-content: ""; }}')
-    for selector in management:
-        # Streamlit has used both Base Web and React Aria to render radio controls.
-        rules.append(
-            f'{selector}:not([data-testid="stRadioOption"]) > div:first-child, '
-            f'{selector}[data-testid="stRadioOption"] > div:first-of-type > div:first-child '
-            '{ display: none; }'
-        )
+        rules.append(f'{selector} {{ --staff-nav-icon: url("data:image/svg+xml,{quote(svg, safe="")}"); }}')
     return "\n".join(rules)
 
 
@@ -247,9 +280,15 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         font-weight: 800 !important;
     }
 
+    [data-testid="stSidebarNav"] [data-testid="stSidebarNavViewButton"] {
+        display: flex;
+        align-items: center;
+    }
+
     [data-testid="stSidebarNav"] a::before,
+    [data-testid="stSidebarNav"] [data-testid="stSidebarNavViewButton"]::before,
     .st-key-management_menu [role="radiogroup"] label::before {
-        content: var(--staff-nav-icon-content, none);
+        content: "";
         width: 1.15rem;
         height: 1.15rem;
         flex: none;
@@ -397,6 +436,12 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     .st-key-management_menu [role="radiogroup"] label:has(input:checked) p {
         color: var(--staff-text-strong, #0f172a) !important;
         font-weight: 800 !important;
+    }
+
+    /* The radio marker is a separate element in Base Web and React Aria. */
+    .st-key-management_menu [role="radiogroup"] label:not([data-testid="stRadioOption"]) > div:first-child,
+    .st-key-management_menu [role="radiogroup"] label[data-testid="stRadioOption"] > div:first-of-type > div:first-child {
+        display: none;
     }
 
     __SIDEBAR_ICONS__
