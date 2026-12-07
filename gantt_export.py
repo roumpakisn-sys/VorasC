@@ -1,6 +1,7 @@
 from datetime import timedelta
 from functools import partial
 import io
+import re
 
 import pandas as pd
 import streamlit as st
@@ -40,6 +41,7 @@ def render_gantt_export(export_data, start_of_week):
 
 
 def render_gantt_html_export(html_chart, start_of_week):
+    html_chart = re.sub(r"<aside class='gantt-day-notes'[^>]*>.*?</aside>", "", html_chart, flags=re.DOTALL)
     downloadable_gantt_html = f"""<!doctype html>
 <html lang="el">
 <head>

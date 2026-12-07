@@ -24,7 +24,7 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False,
-                     delete_menu=False):
+                     delete_menu=False, day_notes_html=None):
     import gantt_bar_delete
     import gantt_email
     import gantt_history
@@ -314,6 +314,24 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           background:#94a3b8; border-radius:8px; border:3px solid var(--gantt-header, #f1f5f9);
       }
       #gantt-master-container::-webkit-scrollbar-thumb:hover { background:#64748b; }
+      .gantt-day-notes { margin:0 0 8px; }
+      .gantt-day-notes > ul { margin:0; padding:0; list-style:none; display:grid; gap:4px; }
+      .gantt-day-note {
+          --gantt-day-note-accent:var(--gantt-unavailable, #92400e);
+          border:1px solid var(--gantt-line, #e2e8f0);
+          border-inline-start:3px solid var(--gantt-day-note-accent);
+          border-radius:6px; padding:4px 6px;
+          background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #334155);
+          font-size:11px; line-height:1.35; overflow-wrap:anywhere;
+      }
+      .gantt-day-note[data-kind='appointment'] { --gantt-day-note-accent:var(--gantt-later, #075985); }
+      .gantt-day-note-heading {
+          display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 4px;
+          color:var(--gantt-day-note-accent);
+      }
+      .gantt-day-note-heading time { font-weight:700; font-variant-numeric:tabular-nums; }
+      .gantt-day-note-text { white-space:pre-wrap; }
+      .gantt-day-note-person { font-weight:600; }
       .mygantt-bar {
           background-image:
               linear-gradient(rgb(15 23 42 / 34%), rgb(15 23 42 / 34%)),
@@ -633,6 +651,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     )
 
         label_html = f"<div style='font-size: 14px; font-weight: bold; margin-bottom: 8px; color: var(--gantt-heading, inherit);'>🗓️ {day_str}</div>"
+        if day_notes_html:
+            label_html += day_notes_html.get(curr_date, "")
         if leaves_today:
             label_html += f"<div style='color: var(--gantt-leave, #d32f2f); margin-bottom: 8px; font-size: 11px;'><b>Άδειες:</b><br>{'<br>'.join(leaves_today)}</div>"
         if available_after_6:

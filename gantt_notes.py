@@ -45,6 +45,27 @@ def load_week(client, username, start):
     return sorted(notes, key=lambda note: (note[0], note[1].get("time") or ""))
 
 
+def visible_week(client, start):
+    state = st.session_state
+    owner = state.get("current_user")
+    if not state.get("authenticated") or not owner:
+        return []
+    if client is None:
+        return None
+
+    scope = (owner, start)
+    cached = state.get(CACHE_KEY)
+    now = monotonic()
+    if cached and cached[0] == scope and now - cached[1] < 15:
+        return cached[2]
+    try:
+        notes = load_week(client, owner, start)
+    except Exception:
+        return None
+    state[CACHE_KEY] = (scope, now, notes)
+    return notes
+
+
 def save_note(client, username, day, kind, clock, text, note_id, *, employee=None, shared=False):
     text = text.strip()
     if not text:
@@ -95,6 +116,33 @@ def _notes_html(notes, employee_names):
     return '<ul class="gantt-note-list" role="list">' + "".join(cards) + "</ul>"
 
 
+def chart_notes(client, start):
+    notes = visible_week(client, start)
+    if not notes:
+        return {}
+    employee_names = {
+        employee["id"]: employee.get("name")
+        for employee in st.session_state.get("employees", []) if "id" in employee
+    }
+    by_day = {}
+    for day, note in notes:
+        kind = note["kind"]
+        clock = note.get("time")
+        time_tag = f"<time datetime='{day.isoformat()}T{escape(clock)}'>{escape(clock)}</time>" if clock else ""
+        person = employee_names.get(note.get("employee_id")) or note.get("employee_name")
+        person_tag = f"<span class='gantt-day-note-person'>Με {escape(person)}</span>" if person else ""
+        by_day.setdefault(day, []).append(
+            f"<li class='gantt-day-note' data-kind='{kind}'>"
+            f"<div class='gantt-day-note-heading'><strong>{TYPES[kind]}</strong>{time_tag}</div>"
+            f"<div class='gantt-day-note-text'>{escape(note['text'])}</div>{person_tag}</li>"
+        )
+    return {
+        day: "<aside class='gantt-day-notes' aria-label='Σημειώσεις και ραντεβού'><ul role='list'>"
+        + "".join(items) + "</ul></aside>"
+        for day, items in by_day.items()
+    }
+
+
 @st.fragment
 def render(client, start, selected_day, view, *, editable):
     state = st.session_state
@@ -103,10 +151,11 @@ def render(client, start, selected_day, view, *, editable):
         return
     editable = editable and owner != "TAN"
 
-    scope = (owner, start)
     prefix = f"{view}_week_note_{owner}_{start.isoformat()}"
     pending_key = f"{prefix}_pending"
     feedback_key = f"{prefix}_feedback"
+    refresh_key = f"{prefix}_refresh_chart"
+    refresh_chart = state.pop(refresh_key, False)
     employees = {
         employee["id"]: employee for employee in state.get("employees", [])
         if employee.get("id") is not None and employee.get("name")
@@ -143,19 +192,11 @@ def render(client, start, selected_day, view, *, editable):
             else:
                 state[f"{prefix}_visibility"] = "private"
             state[feedback_key] = (True, f"Η σημείωση αποθηκεύτηκε για τις {day:%d/%m/%Y}.")
+            if start <= day < start + timedelta(days=7):
+                state[refresh_key] = True
 
-    notes = []
-    unavailable = client is None
-    if not unavailable:
-        try:
-            cached = state.get(CACHE_KEY)
-            now = monotonic()
-            if not cached or cached[0] != scope or now - cached[1] >= 15:
-                cached = (scope, now, load_week(client, owner, start))
-                state[CACHE_KEY] = cached
-            notes = cached[2]
-        except Exception:
-            unavailable = True
+    notes = visible_week(client, start)
+    unavailable = notes is None
 
     if not editable and not notes:
         return
@@ -183,8 +224,11 @@ def render(client, start, selected_day, view, *, editable):
                     st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
         if unavailable:
             st.warning("Οι σημειώσεις δεν είναι διαθέσιμες αυτή τη στιγμή.")
-        if feedback := state.pop(feedback_key, None):
+        if not refresh_chart and (feedback := state.pop(feedback_key, None)):
             success, message = feedback
             (st.success if success else st.error)(message)
         if notes:
             st.html(_notes_html(notes, employee_names))
+    if refresh_chart:
+        state["skip_remote_sync_once"] = True
+        st.rerun()

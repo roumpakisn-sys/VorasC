@@ -15,6 +15,7 @@ import gantt_filters
 import gantt_html
 import gantt_history
 import gantt_live_sync
+import gantt_notes
 import gantt_search
 import placement_confirmation
 import stadium_tracking
@@ -109,6 +110,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             bar_click_events=desktop and on_click is not None,
             history_menu=gantt_history.can_view(state),
             delete_menu=delete_menu,
+            day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None,
         )
         click_map = {value: key for key, value in ids.items()}
 

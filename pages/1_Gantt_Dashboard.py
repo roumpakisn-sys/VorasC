@@ -276,6 +276,7 @@ if transfer_mode or time_mode:
         time_drag_token=time_drag_token, bar_click_events=True,
         history_menu=gantt_history.can_view(st.session_state),
         delete_menu=delete_menu,
+        day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week),
         time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
     detector_mode = "time_compact" if time_mode else "transfer_compact"

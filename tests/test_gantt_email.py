@@ -92,7 +92,12 @@ class GanttEmailTests(unittest.TestCase):
         })
         draw = env["build_html_gantt"]
         args = (groups, date(2026, 11, 16), 1, {group["Key"]: "bar-test"}, 500)
-        live_html = draw(*args, email_menu=True, history_menu=True, delete_menu=True)
+        day_notes = "<aside class='gantt-day-notes'>Σημείωση Τρίτης</aside>"
+        live_html = draw(*args, email_menu=True, history_menu=True, delete_menu=True, day_notes_html={
+            date(2026, 11, 17): day_notes,
+        })
+        self.assertIn("Τρίτη 17/11</div>" + day_notes, live_html)
+        self.assertEqual(live_html.count(day_notes), 1)
         self.assertIn(gantt_history.HISTORY_BUTTON, live_html)
         self.assertIn(gantt_history.HISTORY_LINK, live_html)
         exported = gantt_history.without_history_menu(live_html)
