@@ -155,9 +155,7 @@ def render(client, start, selected_day, view, *, editable):
     pending_key = f"{prefix}_pending"
     feedback_key = f"{prefix}_feedback"
     refresh_key = f"{prefix}_refresh_chart"
-    if state.pop(refresh_key, False):
-        state["skip_remote_sync_once"] = True
-        st.rerun()
+    refresh_chart = state.pop(refresh_key, False)
     employees = {
         employee["id"]: employee for employee in state.get("employees", [])
         if employee.get("id") is not None and employee.get("name")
@@ -226,8 +224,11 @@ def render(client, start, selected_day, view, *, editable):
                     st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
         if unavailable:
             st.warning("Οι σημειώσεις δεν είναι διαθέσιμες αυτή τη στιγμή.")
-        if feedback := state.pop(feedback_key, None):
+        if not refresh_chart and (feedback := state.pop(feedback_key, None)):
             success, message = feedback
             (st.success if success else st.error)(message)
         if notes:
             st.html(_notes_html(notes, employee_names))
+    if refresh_chart:
+        state["skip_remote_sync_once"] = True
+        st.rerun()
