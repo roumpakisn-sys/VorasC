@@ -150,9 +150,9 @@ def preserve_context_notes(original_notes, edited_notes):
 
 # Το πάνω control panel του Gantt μεταφέρθηκε στο gantt_controls.py.
 # Επιστρέφει τις ίδιες τιμές που υπολογίζονταν πριν μέσα στη σελίδα.
-start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
 tools_css = (Path(__file__).resolve().parents[1] / "gantt_tools.css").read_text(encoding="utf-8")
 st.html(f"<style>{tools_css}</style>")
+start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
 with st.container(key="gantt_tool_search"):
     gantt_search.render_schedule_search(
         st.session_state, get_local_today(), open_search_result,

@@ -85,3 +85,147 @@
     outline: 2px solid var(--gantt-tool-color);
     outline-offset: 2px;
 }
+
+.st-key-gantt_overview {
+    --gantt-heading-accent: var(--staff-nav-accent, #1d5eb5);
+    --gantt-overview-border: var(--staff-line, #dce5f0);
+    --gantt-overview-surface: var(--staff-surface, #f8fafd);
+    border: 1px solid var(--gantt-overview-border);
+    border-radius: 14px;
+    padding: 0.8rem 1rem;
+    background: var(--gantt-overview-surface);
+}
+
+.st-key-gantt_overview .gantt-overview-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--gantt-overview-border);
+}
+
+.st-key-gantt_overview .gantt-overview-heading h3 {
+    margin: 0;
+    padding: 0;
+    color: var(--staff-text-strong, #192e48);
+    font-size: clamp(1.05rem, 1rem + 0.35vw, 1.4rem);
+    line-height: 1.25;
+}
+
+.st-key-gantt_overview .gantt-overview-symbol {
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.2rem;
+    height: 2.2rem;
+    color: var(--gantt-heading-accent);
+    background: var(--staff-nav-current, #eaf1fd);
+    border-radius: 9px;
+}
+
+.st-key-gantt_overview .gantt-overview-symbol::before {
+    content: "";
+    width: 1.2rem;
+    height: 1.2rem;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4v16h16M8 8h7m-4 4h8m-5 4h4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.st-key-gantt_overview [data-testid="stWidgetLabel"] p,
+.st-key-gantt_overview [data-testid="stCheckbox"] p {
+    color: var(--staff-text-strong, #192e48);
+    font-weight: 650;
+}
+
+.st-key-gantt_overview :is([data-testid="stDateInput"], [data-testid="stSlider"]) {
+    font-variant-numeric: tabular-nums;
+}
+
+.st-key-gantt_overview [data-testid="stDateInput"] :is(input, [role="spinbutton"]) {
+    font-weight: 650;
+}
+
+.st-key-gantt_overview [data-testid="stSliderThumbValue"] {
+    padding-inline: 0.35rem;
+    border-radius: 5px;
+    color: var(--gantt-heading-accent);
+    background: var(--staff-nav-current, #eaf1fd);
+    font-weight: 700;
+}
+
+.st-key-gantt_overview [data-testid="stSliderThumbValue"] p {
+    color: inherit;
+    font-weight: inherit;
+}
+
+.st-key-gantt_overview [data-testid="stButton"] button {
+    min-height: 2.45rem;
+    border-color: var(--gantt-overview-border);
+    border-radius: 9px;
+}
+
+.st-key-gantt_overview [data-testid="stCheckbox"] {
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--gantt-overview-border);
+    border-radius: 9px;
+}
+
+.st-key-gantt_overview [data-testid="stCheckbox"]:has(input:checked) {
+    border-color: var(--gantt-heading-accent);
+    background: var(--staff-nav-current, #eaf1fd);
+}
+
+.st-key-gantt_overview_height {
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--gantt-overview-border);
+}
+
+@media (max-width: 850px) {
+    .st-key-gantt_overview [data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap;
+    }
+
+    .st-key-gantt_overview [data-testid="stColumn"] {
+        flex: 1 1 8rem;
+        min-width: min(100%, 8rem);
+    }
+}
+
+.st-key-gantt_orphan_shifts {
+    --gantt-orphan-border: #efcfaf;
+    --gantt-orphan-accent: #945021;
+    --gantt-orphan-bg: #fffaf5;
+    --gantt-orphan-heading: #fff0e2;
+    border: 1px solid var(--gantt-orphan-border);
+    border-inline-start: 3px solid var(--gantt-orphan-accent);
+    border-radius: 12px;
+    padding: 0.6rem 0.75rem;
+    background: var(--gantt-orphan-bg);
+}
+
+:root[data-staff-theme="dark"] .st-key-gantt_orphan_shifts {
+    --gantt-orphan-border: #6b4a34;
+    --gantt-orphan-accent: #f3b580;
+    --gantt-orphan-bg: #281e1a;
+    --gantt-orphan-heading: #39291f;
+}
+
+.st-key-gantt_orphan_shifts [data-testid="stExpander"] > details {
+    border-color: var(--gantt-orphan-border);
+    border-radius: 9px;
+}
+
+.st-key-gantt_orphan_shifts [data-testid="stExpander"] > details > summary {
+    border-radius: 8px;
+    background: var(--gantt-orphan-heading);
+}
+
+.st-key-gantt_orphan_shifts [data-testid="stExpander"] > details > summary p {
+    color: var(--staff-text-strong, #192e48);
+    font-weight: 650;
+}
+
+.st-key-gantt_orphan_shifts [data-testid="stExpanderDetails"] p {
+    padding: 0.4rem 0.6rem;
+    border-inline-start: 2px solid var(--gantt-orphan-border);
+    background: var(--gantt-orphan-bg);
+}
