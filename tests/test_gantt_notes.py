@@ -13,24 +13,38 @@ except ModuleNotFoundError as exc:
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
 class GanttNotesTests(unittest.TestCase):
-    def test_reads_only_the_requested_owner_and_week(self):
+    def test_reads_own_notes_and_shared_reminders_from_the_requested_week(self):
         start = date(2026, 12, 28)
         client = Mock()
         query = client.table.return_value.select.return_value
-        week = query.eq.return_value.gte.return_value
+        week = query.in_.return_value.gte.return_value
         week.lt.return_value.execute.return_value.data = [
-            {"preference_key": "gantt_note:2027-01-02:2",
+            {"username": "Admin", "preference_key": "gantt_note:2027-01-02:2",
              "preference_value": {"kind": "appointment", "time": "10:00", "text": "Ραντεβού"}},
-            {"preference_key": "gantt_note:2026-12-28:1",
+            {"username": notes.SHARED_OWNER, "preference_key": "gantt_note:2026-12-28:1",
              "preference_value": {"kind": "reminder", "time": None, "text": "Υπενθύμιση"}},
+            {"username": "NAK", "preference_key": "gantt_note:2026-12-29:3",
+             "preference_value": {"kind": "reminder", "time": None, "text": "Ιδιωτική"}},
         ]
-        self.assertEqual([day for day, _ in notes.load_week(client, "Admin", start)],
-                         [start, date(2027, 1, 2)])
-        query.eq.assert_called_once_with("username", "Admin")
-        query.eq.return_value.gte.assert_called_once_with("preference_key", "gantt_note:2026-12-28:")
+        self.assertEqual([(day, note["shared"]) for day, note in notes.load_week(client, "Admin", start)],
+                         [(start, True), (date(2027, 1, 2), False)])
+        query.in_.assert_called_once_with("username", ["Admin", notes.SHARED_OWNER])
+        query.in_.return_value.gte.assert_called_once_with("preference_key", "gantt_note:2026-12-28:")
         week.lt.assert_called_once_with("preference_key", "gantt_note:2027-01-04:")
 
-    def test_form_validates_then_saves_and_refreshes_notes(self):
+    def test_shared_visibility_is_applied_only_to_reminders(self):
+        client = Mock()
+        day = date(2026, 12, 7)
+        notes.save_note(client, "Admin", day, "reminder", None, "Μήνυμα", "1", shared=True)
+        notes.save_note(client, "Admin", day, "reminder", None, "Ιδιωτική", "2")
+        notes.save_note(client, "Admin", day, "appointment", time(10), "Ραντεβού", "3",
+                        employee=("emp1", "Εργαζόμενος Α"), shared=True)
+        payloads = [call.args[0] for call in client.table.return_value.upsert.call_args_list]
+        self.assertEqual([row["username"] for row in payloads], [notes.SHARED_OWNER, "Admin", "Admin"])
+        self.assertEqual(payloads[0]["preference_value"]["created_by"], "Admin")
+        self.assertEqual(payloads[2]["preference_value"]["employee_id"], "emp1")
+
+    def test_form_validates_appointment_and_renders_html(self):
         def app():
             from datetime import date
             from unittest.mock import Mock
@@ -40,15 +54,21 @@ class GanttNotesTests(unittest.TestCase):
 
             st.session_state["current_user"] = "Admin"
             st.session_state["authenticated"] = True
+            st.session_state["employees"] = [{"id": "emp1", "name": "Εργαζόμενος Α"},
+                                             {"id": "emp2", "name": "Εργαζόμενος Β", "status": "Ανενεργός"}]
             day = date(2026, 12, 7)
-            gantt_notes.render(Mock(), day, day, "gantt")
+            gantt_notes.render(Mock(), day, day, "gantt", editable=True)
 
         with patch.object(notes, "load_week", side_effect=[
-            [], [(date(2026, 12, 7), {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη"})],
+            [], [(date(2026, 12, 7), {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη <Α>",
+                                    "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"})],
         ]) as load, patch.object(notes, "save_note", wraps=notes.save_note) as save:
             page = AppTest.from_function(app).run()
-            page.radio[0].set_value("appointment")
-            page.text_area[0].set_value("Επίσκεψη")
+            self.assertEqual(page.radio[1].value, "private")
+            page.radio[0].set_value("appointment").run()
+            self.assertEqual(len(page.radio), 1)
+            self.assertEqual(page.selectbox[0].options, ["Εργαζόμενος Α"])
+            page.text_area[0].set_value("Επίσκεψη <Α>")
             page.button[0].click().run()
             self.assertFalse(page.exception)
             self.assertIn("Διάλεξε ώρα για το ραντεβού.", [item.value for item in page.error])
@@ -56,13 +76,22 @@ class GanttNotesTests(unittest.TestCase):
 
             page.time_input[0].set_value(time(10, 15))
             page.button[0].click().run()
+            self.assertIn("Διάλεξε άτομο για το ραντεβού.", [item.value for item in page.error])
+            save.call_args.args[0].table.assert_not_called()
+
+            page.selectbox[0].set_value("emp1")
+            page.button[0].click().run()
             self.assertFalse(page.exception)
             self.assertEqual(page.text_area[0].value, "")
-            self.assertIn("07/12 · Ραντεβού · 10:15 — Επίσκεψη", [item.value for item in page.text])
+            cards = next(item.proto.body for item in page.get("html") if "gantt-note-card gantt-note-appointment" in item.proto.body)
+            self.assertIn("10:15", cards)
+            self.assertIn("Με Εργαζόμενος Α", cards)
+            self.assertIn("Επίσκεψη &lt;Α&gt;", cards)
             self.assertEqual(load.call_count, 2)
             args = save.call_args.args
             args[0].table.return_value.upsert.assert_called_once_with(
                 {"username": "Admin", "preference_key": f"gantt_note:2026-12-07:{args[-1]}",
-                 "preference_value": {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη"}},
+                 "preference_value": {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη <Α>",
+                                      "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"}},
                 on_conflict="username,preference_key",
             )

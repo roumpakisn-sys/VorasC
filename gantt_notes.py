@@ -1,4 +1,6 @@
 from datetime import date, timedelta
+from html import escape
+from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
@@ -7,9 +9,12 @@ import streamlit as st
 
 TABLE = "user_preferences"
 KEY_PREFIX = "gantt_note:"
+SHARED_OWNER = "__gantt_shared__"
 CACHE_KEY = "gantt_week_notes_cache"
 TYPES = {"reminder": "Υπενθύμιση", "appointment": "Ραντεβού"}
+VISIBILITY = {"private": "Μόνο στον λογαριασμό μου", "shared": "Σε όλους"}
 MAX_LENGTH = 300
+CSS = Path(__file__).with_name("gantt_notes.css")
 
 
 def _week_key(day):
@@ -18,31 +23,43 @@ def _week_key(day):
 
 def load_week(client, username, start):
     rows = (
-        client.table(TABLE).select("preference_key,preference_value")
-        .eq("username", username)
+        client.table(TABLE).select("username,preference_key,preference_value")
+        .in_("username", [username, SHARED_OWNER])
         .gte("preference_key", _week_key(start))
         .lt("preference_key", _week_key(start + timedelta(days=7)))
         .execute().data
     )
     notes = []
     for row in rows or []:
+        shared = row["username"] == SHARED_OWNER
+        if not shared and row["username"] != username:
+            continue
         value = row["preference_value"]
         if not isinstance(value, dict) or value.get("kind") not in TYPES or not isinstance(value.get("text"), str):
             continue
+        if shared and value["kind"] != "reminder":
+            continue
         day = date.fromisoformat(row["preference_key"].removeprefix(KEY_PREFIX).partition(":")[0])
-        notes.append((day, value))
-    return sorted(notes, key=lambda note: (note[0], note[1]["time"] or ""))
+        notes.append((day, dict(value, shared=shared)))
+    return sorted(notes, key=lambda note: (note[0], note[1].get("time") or ""))
 
 
-def save_note(client, username, day, kind, clock, text, note_id):
+def save_note(client, username, day, kind, clock, text, note_id, *, employee=None, shared=False):
     text = text.strip()
     if not text:
         raise ValueError("Γράψε πρώτα τη σημείωση ή το θέμα του ραντεβού.")
     if len(text) > MAX_LENGTH:
         raise ValueError(f"Το κείμενο μπορεί να έχει έως {MAX_LENGTH} χαρακτήρες.")
-    if kind == "appointment" and clock is None:
-        raise ValueError("Διάλεξε ώρα για το ραντεβού.")
     value = {"kind": kind, "time": clock.isoformat(timespec="minutes") if clock is not None else None, "text": text}
+    if kind == "appointment":
+        if clock is None:
+            raise ValueError("Διάλεξε ώρα για το ραντεβού.")
+        if employee is None:
+            raise ValueError("Διάλεξε άτομο για το ραντεβού.")
+        value["employee_id"], value["employee_name"] = employee
+    elif kind == "reminder" and shared:
+        value["created_by"] = username
+        username = SHARED_OWNER
     result = client.table(TABLE).upsert(
         {"username": username, "preference_key": f"{_week_key(day)}{note_id}", "preference_value": value},
         on_conflict="username,preference_key",
@@ -51,28 +68,69 @@ def save_note(client, username, day, kind, clock, text, note_id):
         raise RuntimeError("The note write did not return a saved row.")
 
 
+def _notes_html(notes, employee_names):
+    cards = []
+    for day, note in notes:
+        kind = note["kind"]
+        clock = note.get("time")
+        time_tag = f'<time datetime="{day.isoformat()}T{escape(clock)}">{escape(clock)}</time>' if clock else ""
+        person = employee_names.get(note.get("employee_id")) or note.get("employee_name")
+        person_tag = f'<span class="gantt-note-person">Με {escape(person)}</span>' if person else ""
+        visibility = VISIBILITY["shared" if note.get("shared") else "private"]
+        cards.append(f"""
+            <li class="gantt-note-card gantt-note-{kind}">
+                <div class="gantt-note-date">
+                    <time datetime="{day.isoformat()}">{day:%d/%m}</time>{time_tag}
+                </div>
+                <div class="gantt-note-body">
+                    <div class="gantt-note-details">
+                        <strong>{TYPES[kind]}</strong>{person_tag}
+                        <span class="gantt-note-visibility">{visibility}</span>
+                    </div>
+                    <p>{escape(note["text"])}</p>
+                </div>
+            </li>
+        """)
+    return '<ul class="gantt-note-list" role="list">' + "".join(cards) + "</ul>"
+
+
 @st.fragment
-def render(client, start, selected_day, view):
+def render(client, start, selected_day, view, *, editable):
     state = st.session_state
     owner = state.get("current_user")
-    if not state.get("authenticated") or owner in (None, "", "TAN"):
+    if not state.get("authenticated") or not owner:
         return
+    editable = editable and owner != "TAN"
 
     scope = (owner, start)
     prefix = f"{view}_week_note_{owner}_{start.isoformat()}"
     pending_key = f"{prefix}_pending"
     feedback_key = f"{prefix}_feedback"
     last_day = start + timedelta(days=6)
+    employees = {
+        employee["id"]: employee for employee in state.get("employees", [])
+        if employee.get("id") is not None and employee.get("name")
+    }
+    employee_names = {employee_id: employee["name"] for employee_id, employee in employees.items()}
+    active_names = {
+        employee_id: employee_names[employee_id]
+        for employee_id, employee in employees.items() if employee.get("status", "Ενεργός") == "Ενεργός"
+    }
 
     def save():
-        if not state.get("authenticated") or owner != state.get("current_user"):
+        if not editable or not state.get("authenticated") or owner != state.get("current_user"):
             return
         fields = tuple(state[f"{prefix}_{name}"] for name in ("day", "kind", "time", "text"))
+        kind = fields[1]
+        employee_id = state.get(f"{prefix}_employee") if kind == "appointment" else None
+        employee = (employee_id, active_names[employee_id]) if employee_id in active_names else None
+        shared = kind == "reminder" and state.get(f"{prefix}_visibility") == "shared"
+        selection = (*fields, employee_id, shared)
         pending = state.get(pending_key)
-        note_id = pending[1] if pending and pending[0] == fields else uuid4().hex
-        state[pending_key] = (fields, note_id)
+        note_id = pending[1] if pending and pending[0] == selection else uuid4().hex
+        state[pending_key] = (selection, note_id)
         try:
-            save_note(client, owner, *fields, note_id)
+            save_note(client, owner, *fields, note_id, employee=employee, shared=shared)
         except ValueError as exc:
             state[feedback_key] = (False, str(exc))
         except Exception:
@@ -81,6 +139,10 @@ def render(client, start, selected_day, view):
             state.pop(CACHE_KEY, None)
             state.pop(pending_key, None)
             state[f"{prefix}_text"] = ""
+            if kind == "appointment":
+                state[f"{prefix}_employee"] = None
+            else:
+                state[f"{prefix}_visibility"] = "private"
             state[feedback_key] = (True, "Η σημείωση αποθηκεύτηκε.")
 
     notes = []
@@ -96,25 +158,37 @@ def render(client, start, selected_day, view):
         except Exception:
             unavailable = True
 
-    label = "Προσωπικές σημειώσεις και ραντεβού"
-    if notes:
-        label = f"{label} ({len(notes)})"
-    with st.expander(label, expanded=bool(notes) or feedback_key in state, icon=":material/event_note:"):
+    if not editable and not notes:
+        return
+    st.html(CSS)
+    with st.container(key="gantt_notes_panel"):
+        heading = '<header class="gantt-notes-heading"><h3>Σημειώσεις και ραντεβού</h3></header>'
+        if editable and not unavailable:
+            heading_col, add_col = st.columns([3, 2], vertical_alignment="center")
+            heading_col.html(heading)
+            with add_col, st.popover("Προσθήκη σημείωσης", icon=":material/add:"):
+                kind = st.radio("Τύπος", tuple(TYPES), format_func=TYPES.__getitem__,
+                                horizontal=True, key=f"{prefix}_kind")
+                with st.form(f"{prefix}_form", enter_to_submit=False):
+                    st.date_input("Ημερομηνία", value=selected_day, min_value=start, max_value=last_day,
+                                  format="DD/MM/YYYY", key=f"{prefix}_day")
+                    st.time_input("Ώρα", value=None, step=timedelta(minutes=1), key=f"{prefix}_time",
+                                  help="Υποχρεωτική για ραντεβού, προαιρετική για υπενθύμιση.")
+                    if kind == "appointment":
+                        st.selectbox("Άτομο", sorted(active_names, key=lambda employee_id: active_names[employee_id].casefold()),
+                                     index=None, format_func=active_names.__getitem__, placeholder="Επίλεξε εργαζόμενο",
+                                     key=f"{prefix}_employee")
+                    else:
+                        st.radio("Ορατότητα", tuple(VISIBILITY), format_func=VISIBILITY.__getitem__,
+                                 key=f"{prefix}_visibility")
+                    st.text_area("Σημείωση ή θέμα ραντεβού", max_chars=MAX_LENGTH, key=f"{prefix}_text")
+                    st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
+        else:
+            st.html(heading)
         if unavailable:
             st.warning("Οι σημειώσεις δεν είναι διαθέσιμες αυτή τη στιγμή.")
-            return
         if feedback := state.pop(feedback_key, None):
             success, message = feedback
             (st.success if success else st.error)(message)
-        for day, note in notes:
-            clock = f" · {note['time']}" if note["time"] else ""
-            st.text(f"{day:%d/%m} · {TYPES[note['kind']]}{clock} — {note['text']}")
-        with st.popover("Προσθήκη σημείωσης", icon=":material/add:"):
-            with st.form(f"{prefix}_form", enter_to_submit=False):
-                st.radio("Τύπος", tuple(TYPES), format_func=TYPES.__getitem__, horizontal=True, key=f"{prefix}_kind")
-                st.date_input("Ημερομηνία", value=selected_day, min_value=start, max_value=last_day,
-                              format="DD/MM/YYYY", key=f"{prefix}_day")
-                st.time_input("Ώρα", value=None, step=timedelta(minutes=1), key=f"{prefix}_time",
-                              help="Υποχρεωτική για ραντεβού, προαιρετική για υπενθύμιση.")
-                st.text_area("Σημείωση ή θέμα ραντεβού", max_chars=MAX_LENGTH, key=f"{prefix}_text")
-                st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
+        if notes:
+            st.html(_notes_html(notes, employee_names))
