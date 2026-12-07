@@ -5,6 +5,7 @@ import io
 import pandas as pd
 import streamlit as st
 
+from gantt_bar_delete import without_delete_menu
 from gantt_email import without_email_menu
 from gantt_history import without_history_menu
 
@@ -74,7 +75,7 @@ def render_gantt_html_export(html_chart, start_of_week):
     <div class="export-subtitle">
         Εβδομάδα: {start_of_week.strftime('%d/%m/%Y')} - {(start_of_week + timedelta(days=6)).strftime('%d/%m/%Y')}
     </div>
-    {without_history_menu(without_email_menu(html_chart))}
+    {without_delete_menu(without_history_menu(without_email_menu(html_chart)))}
 </body>
 </html>
 """

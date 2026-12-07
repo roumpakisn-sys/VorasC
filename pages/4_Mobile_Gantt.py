@@ -7,6 +7,7 @@ import re
 
 import config
 import utils
+import gantt_bar_delete
 import gantt_live_view
 import gantt_history
 import gantt_search
@@ -561,6 +562,7 @@ if not is_full_admin:
     st.info("Ο συγκεκριμένος χρήστης έχει μόνο προβολή.")
     st.stop()
 
+gantt_bar_delete.show_pending("mobile", clear_mobile_selection, enabled=is_full_admin)
 search_target = st.session_state.get("mobile_search_target")
 week = gantt_live_view.week_data(start_of_week, zoom_factor, visible_recurring_project_ids, search_target)
 _, wk_groups, _ = week

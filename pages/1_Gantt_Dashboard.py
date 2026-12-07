@@ -32,6 +32,7 @@ if not st.session_state.get("authenticated"):
 
 import config
 import utils
+import gantt_bar_delete
 import gantt_html
 import gantt_live_sync
 import gantt_live_view
@@ -153,6 +154,8 @@ def preserve_context_notes(original_notes, edited_notes):
 tools_css = (Path(__file__).resolve().parents[1] / "gantt_tools.css").read_text(encoding="utf-8")
 st.html(f"<style>{tools_css}</style>")
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
+delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
+gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
 with st.container(key="gantt_tool_search"):
     gantt_search.render_schedule_search(
         st.session_state, get_local_today(), open_search_result,
@@ -269,13 +272,17 @@ if transfer_mode or time_mode:
         staff_drag_token=staff_drag_token, email_menu=True,
         time_drag_token=time_drag_token, bar_click_events=True,
         history_menu=gantt_history.can_view(st.session_state),
+        delete_menu=delete_menu,
         time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
     detector_mode = "time_compact" if time_mode else "transfer_compact"
     clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
     gantt_export.render_gantt_html_export(export_html, start_of_week)
-    if not gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups):
+    handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(
+        clicked_safe_id, safe_mapping, chart_groups, view="gantt", enabled=delete_menu,
+    )
+    if not handled:
         handle_chart_click(clicked_safe_id, safe_mapping)
     if transfer_mode:
         gantt_staff_transfer.render_transfer(

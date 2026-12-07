@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 
 import gantt_email
+import gantt_bar_delete
 import gantt_history
 from test_assignment_policy import row
 from test_placement_details import chart
@@ -91,13 +92,19 @@ class GanttEmailTests(unittest.TestCase):
         })
         draw = env["build_html_gantt"]
         args = (groups, date(2026, 11, 16), 1, {group["Key"]: "bar-test"}, 500)
-        live_html = draw(*args, email_menu=True, history_menu=True)
+        live_html = draw(*args, email_menu=True, history_menu=True, delete_menu=True)
         self.assertIn(gantt_history.HISTORY_BUTTON, live_html)
         self.assertIn(gantt_history.HISTORY_LINK, live_html)
         exported = gantt_history.without_history_menu(live_html)
         self.assertNotIn(gantt_history.HISTORY_BUTTON, exported)
         self.assertNotIn(gantt_history.HISTORY_LINK, exported)
         self.assertNotIn(gantt_history.HISTORY_BUTTON, draw(*args, email_menu=True))
+        self.assertIn(gantt_bar_delete.DELETE_BUTTON, live_html)
+        self.assertIn(gantt_bar_delete.DELETE_LINK, live_html)
+        self.assertNotIn(gantt_bar_delete.DELETE_BUTTON, draw(*args, email_menu=True))
+        exported = gantt_bar_delete.without_delete_menu(live_html)
+        self.assertNotIn(gantt_bar_delete.DELETE_BUTTON, exported)
+        self.assertNotIn(gantt_bar_delete.DELETE_LINK, exported)
         tags = ChartTags(live_html).tags
         trigger, = [attrs for tag, attrs in tags if attrs.get("class") == "gantt-floating-actions"]
         self.assertEqual(trigger["aria-label"], "Ενέργειες μπάρας")
