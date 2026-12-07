@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import config
+from gantt_staff_transfer import plan_add_to_bar
 import placement_details
 import placement_hours
 
@@ -271,6 +272,16 @@ def attendance_time_defaults(assignment, previous):
     else:
         start, end = assignment["startTime"], assignment["endTime"]
     return tuple(datetime.strptime(str(value)[:5], "%H:%M").time() for value in (start, end))
+
+
+def plan_attendance_staff(scheduled, bar, employee_id):
+    """Add a worker to the same Gantt bar without inheriting another worker's hours."""
+    before, after = plan_add_to_bar(scheduled, bar, [employee_id])
+    for row in after:
+        if row["employeeId"] == employee_id:
+            row["notes"] = placement_hours.combine_notes(row.get("notes"), None)
+            break
+    return before, after
 
 
 def attendance_payload(assignment, employee_name, clock_in, clock_out, pause, area, notes, previous, *, did_work=True):
