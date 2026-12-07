@@ -111,7 +111,6 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             history_menu=gantt_history.can_view(state),
             delete_menu=delete_menu,
             day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None,
-            handoff_arrows=desktop,
         )
         click_map = {value: key for key, value in ids.items()}
 
