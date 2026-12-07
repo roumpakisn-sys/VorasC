@@ -48,8 +48,8 @@
 :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
     position: relative;
-    min-height: 3rem;
-    padding: 0.62rem 0.85rem 0.62rem 2.85rem;
+    min-height: var(--gantt-tool-height, 3rem);
+    padding: var(--gantt-tool-padding, 0.62rem 0.85rem 0.62rem 2.85rem);
     background: var(--gantt-tool-bg);
     border-inline-start: 3px solid transparent;
     border-radius: 11px;
@@ -59,10 +59,10 @@
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]::before {
     content: "";
     position: absolute;
-    inset-inline-start: 0.85rem;
+    inset-inline-start: var(--gantt-tool-icon-inset, 0.85rem);
     inset-block-start: 50%;
-    width: 1.2rem;
-    height: 1.2rem;
+    width: var(--gantt-tool-icon-size, 1.2rem);
+    height: var(--gantt-tool-icon-size, 1.2rem);
     transform: translateY(-50%);
     background: var(--gantt-tool-color);
     mask: var(--gantt-tool-icon) center / contain no-repeat;
@@ -90,6 +90,38 @@
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:focus-visible) {
     outline: 2px solid var(--gantt-tool-color);
     outline-offset: 2px;
+}
+
+.st-key-gantt_tool_row {
+    --gantt-tool-height: 3.5rem;
+    --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
+    --gantt-tool-icon-inset: 0.55rem;
+    --gantt-tool-icon-size: 0.95rem;
+}
+
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"] {
+    flex: 1 1 min(100%, 8.75rem) !important;
+    min-width: 0 !important;
+    width: auto !important;
+}
+
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has([data-testid="stExpander"] > details[open]) {
+    flex-basis: min(100%, 30rem) !important;
+}
+
+.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
+    min-height: calc(var(--gantt-tool-height) - 2px);
+}
+
+.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p,
+.st-key-gantt_tool_row :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
+    line-height: 1.2;
+    overflow-wrap: anywhere;
 }
 
 .st-key-gantt_overview {
