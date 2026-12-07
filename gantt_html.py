@@ -23,7 +23,9 @@ def get_local_today():
 
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
-                     time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False):
+                     time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False,
+                     delete_menu=False):
+    import gantt_bar_delete
     import gantt_email
     import gantt_history
     import gantt_preview_background
@@ -917,9 +919,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             )
             email_options = gantt_email.menu_html(g, employee_details_by_id) if email_menu else ""
             history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
+            delete_option = gantt_bar_delete.DELETE_BUTTON if delete_menu else ""
             preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
             actions = (
-                f"<template class='gantt-action-options'>{buttons}{preview_option}{history_option}{email_options}</template>"
+                f"<template class='gantt-action-options'>{buttons}{preview_option}{history_option}"
+                f"{email_options}{delete_option}</template>"
             )
             preview_status = ""
             if g["is_cancelled"]:
@@ -964,6 +968,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     if history_menu:
         html += gantt_history.HISTORY_LINK
+    if delete_menu:
+        html += gantt_bar_delete.DELETE_LINK
 
     if bar_click_events:
         html += (
@@ -1021,6 +1027,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var actionBar = null;
       var barClickEvent = document.querySelector('[data-gantt-bar-click-event]');
       var historyEvent = document.querySelector('[data-gantt-history-event]');
+      var deleteEvent = document.querySelector('[data-gantt-delete-event]');
       var actionTimer;
       var preview = null;
       var previewBar = null;
@@ -1529,6 +1536,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 var historyNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
                 historyEvent.id = historyEvent.dataset.ganttHistoryEvent + actionBar.id + ':' + historyNonce;
                 historyEvent.click();
+              }
+            } else if (option.getAttribute('data-gantt-delete') === 'true') {
+              if (deleteEvent && deleteEvent.onclick && actionBar) {
+                var deleteNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
+                deleteEvent.id = deleteEvent.dataset.ganttDeleteEvent + actionBar.id + ':' + deleteNonce;
+                deleteEvent.click();
               }
             } else {
               copyBarAction(option);

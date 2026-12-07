@@ -7,6 +7,7 @@ import streamlit as st
 from st_click_detector import click_detector
 
 import database
+import gantt_bar_delete
 import gantt_engine
 import gantt_excel_export
 import gantt_export
@@ -88,6 +89,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         opening_search = state.pop(f"{search_prefix}_search_pending", False)
 
     def build(*, first_render):
+        delete_menu = on_click is not None and not presentation_mode and gantt_bar_delete.can_delete(state)
         if first_render and initial_week is not None:
             assignments, groups, export_data = initial_week
         else:
@@ -106,6 +108,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             focused_key=focus, scroll_to_focus=first_render and opening_search, email_menu=email_menu,
             bar_click_events=desktop and on_click is not None,
             history_menu=gantt_history.can_view(state),
+            delete_menu=delete_menu,
         )
         click_map = {value: key for key, value in ids.items()}
 
@@ -118,7 +121,10 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
             clicked = click_detector(html, key=detector_key)
-            if not gantt_history.handle_click(clicked, click_map, visible_groups) and on_click is not None:
+            handled = gantt_history.handle_click(clicked, click_map, visible_groups) or gantt_bar_delete.handle_click(
+                clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
+            )
+            if not handled and on_click is not None:
                 on_click(clicked, click_map)
             if desktop:
                 gantt_export.render_gantt_html_export(html, start_of_week)
