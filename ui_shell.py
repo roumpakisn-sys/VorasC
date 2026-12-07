@@ -632,11 +632,12 @@ def setup_shared_ui(show_menu=False, menu_options=None):
                 orphan_details.append(f"🔴 **{check_d.strftime('%d/%m/%Y')}** | Ώρες: {str(a.get('startTime', ''))[:5]}-{str(a.get('endTime', ''))[:5]} | Έργο: **{proj_name}**")
     
     if orphan_count > 0:
-        st.error(f"⚠️ **Προσοχή: {orphan_count} βάρδια/ες τις επόμενες 7 ημέρες έμειναν ορφανές (χωρίς προσωπικό)!**")
-        with st.expander("🔍 Δείτε αναλυτικά τις ορφανές βάρδιες"):
-            for detail in orphan_details:
-                st.markdown(detail)
-        st.write("---")
+        with st.container(key="gantt_orphan_shifts"):
+            st.error(f"⚠️ **Προσοχή: {orphan_count} βάρδια/ες τις επόμενες 7 ημέρες έμειναν ορφανές (χωρίς προσωπικό)!**")
+            with st.expander("🔍 Δείτε αναλυτικά τις ορφανές βάρδιες"):
+                for detail in orphan_details:
+                    st.markdown(detail)
+        st.divider()
 
     return selected_menu
 
