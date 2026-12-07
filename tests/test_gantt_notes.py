@@ -19,15 +19,19 @@ class GanttNotesTests(unittest.TestCase):
         query = client.table.return_value.select.return_value
         week = query.in_.return_value.gte.return_value
         week.lt.return_value.execute.return_value.data = [
-            {"username": "Admin", "preference_key": "gantt_note:2027-01-02:2",
+            {"id": "p2", "updated_at": "2026-12-01T10:00:00+00:00",
+             "username": "Admin", "preference_key": "gantt_note:2027-01-02:2",
              "preference_value": {"kind": "appointment", "time": "10:00", "text": "Ραντεβού"}},
-            {"username": notes.SHARED_OWNER, "preference_key": "gantt_note:2026-12-28:1",
-             "preference_value": {"kind": "reminder", "time": None, "text": "Υπενθύμιση"}},
+            {"id": "p1", "updated_at": "2026-12-01T10:00:00+00:00",
+             "username": notes.SHARED_OWNER, "preference_key": "gantt_note:2026-12-28:1",
+             "preference_value": {"kind": "reminder", "time": None, "text": "Υπενθύμιση", "created_by": "EXOU"}},
             {"username": "NAK", "preference_key": "gantt_note:2026-12-29:3",
              "preference_value": {"kind": "reminder", "time": None, "text": "Ιδιωτική"}},
         ]
-        self.assertEqual([(day, note["shared"]) for day, note in notes.load_week(client, "Admin", start)],
-                         [(start, True), (date(2027, 1, 2), False)])
+        self.assertEqual(
+            [(day, note["shared"], note["owner"]) for day, note in notes.load_week(client, "Admin", start)],
+            [(start, True, "EXOU"), (date(2027, 1, 2), False, "Admin")],
+        )
         query.in_.assert_called_once_with("username", ["Admin", notes.SHARED_OWNER])
         query.in_.return_value.gte.assert_called_once_with("preference_key", "gantt_note:2026-12-28:")
         week.lt.assert_called_once_with("preference_key", "gantt_note:2027-01-04:")
@@ -43,6 +47,77 @@ class GanttNotesTests(unittest.TestCase):
         self.assertEqual([row["username"] for row in payloads], [notes.SHARED_OWNER, "Admin", "Admin"])
         self.assertEqual(payloads[0]["preference_value"]["created_by"], "Admin")
         self.assertEqual(payloads[2]["preference_value"]["employee_id"], "emp1")
+
+    def test_edit_moves_one_owned_row_and_checks_its_revision(self):
+        client = Mock()
+        table = client.table.return_value
+        entered = {
+            "kind": "reminder", "shared": True, "owner": "Admin",
+            "record_id": "p1", "record_key": "gantt_note:2026-12-07:1",
+            "revision": "2026-12-01T10:00:00+00:00",
+        }
+        with self.assertRaisesRegex(ValueError, "Μόνο ο δημιουργός"):
+            notes.update_note(client, "EXOU", entered, date(2026, 12, 14), None, "Περιεχόμενο")
+        table.update.assert_not_called()
+
+        query = table.update.return_value
+        query.eq.return_value = query
+        query.execute.return_value.data = [{"id": "p1"}]
+        notes.update_note(client, "Admin", entered, date(2026, 12, 14), time(9, 15), "Νέο κείμενο")
+        payload = table.update.call_args.args[0]
+        self.assertEqual(
+            {name: payload[name] for name in ("username", "preference_key", "preference_value")},
+            {"username": "Admin", "preference_key": "gantt_note:2026-12-14:1",
+             "preference_value": {"kind": "reminder", "time": "09:15", "text": "Νέο κείμενο"}},
+        )
+        self.assertEqual([call.args for call in query.eq.call_args_list], [
+            ("id", "p1"), ("username", notes.SHARED_OWNER), ("preference_key", entered["record_key"]),
+            ("updated_at", entered["revision"]), ("preference_value->>created_by", "Admin"),
+        ])
+        table.upsert.assert_not_called()
+        query.execute.return_value.data = []
+        with self.assertRaises(notes.NoteChanged):
+            notes.update_note(client, "Admin", entered, date(2026, 12, 14), None, "Περιεχόμενο")
+
+    def test_saved_note_opens_prefilled_and_can_be_moved_to_another_week(self):
+        def app():
+            from datetime import date
+            from unittest.mock import Mock
+
+            import streamlit as st
+            import gantt_notes
+
+            st.session_state["current_user"] = "Admin"
+            st.session_state["authenticated"] = True
+            day = date(2026, 12, 7)
+            gantt_notes.render(Mock(), day, day, "gantt", editable=True)
+
+        monday = date(2026, 12, 7)
+        original = {
+            "kind": "reminder", "time": "10:15", "text": "Παλιά σημείωση", "shared": True, "owner": "Admin",
+            "record_id": "p1", "record_key": "gantt_note:2026-12-07:1", "revision": "2026-12-01T10:00:00+00:00",
+        }
+        other = dict(original, owner="EXOU", record_id="p2", text="Υπενθύμιση άλλου χρήστη")
+        with patch.object(notes, "load_week", side_effect=[[(monday, original), (monday, other)], [(monday, other)]]), \
+                patch.object(notes, "update_note") as update:
+            page = AppTest.from_function(app).run()
+            self.assertEqual(page.selectbox[0].options, ["07/12 · Υπενθύμιση · 10:15 — Παλιά σημείωση"])
+            page.selectbox[0].set_value("p1").run()
+            self.assertEqual(page.date_input[-1].value, monday)
+            self.assertEqual(page.radio[-1].value, "shared")
+            self.assertEqual(page.time_input[-1].value, time(10, 15))
+            self.assertEqual(page.text_area[-1].value, "Παλιά σημείωση")
+
+            new_day = date(2026, 12, 14)
+            page.date_input[-1].set_value(new_day)
+            page.text_area[-1].set_value("Νέα σημείωση")
+            page.radio[-1].set_value("private")
+            page.button[-1].click().run()
+            self.assertFalse(page.exception)
+            self.assertEqual(update.call_args.args[1:], ("Admin", original, new_day, time(10, 15), "Νέα σημείωση"))
+            self.assertFalse(update.call_args.kwargs["shared"])
+            self.assertIn("Οι αλλαγές αποθηκεύτηκαν για τις 14/12/2026.", [item.value for item in page.success])
+            self.assertFalse(page.selectbox)
 
     def test_form_validates_appointment_and_renders_html(self):
         def app():
