@@ -152,6 +152,16 @@ def render_attendance(work_day, day_records, *, initial_bar=None):
     by_id = {row["id"]: row for row in scheduled if row.get("employeeId") and not row.get("is_cancelled")}
     widget_scope = f"{work_day}_{initial_bar}" if initial_bar is not None else "day"
     if bars:
+        picker_key = f"stadium_attendance_bar_{widget_scope}"
+        selection_key = f"{picker_key}_selection"
+        remembered = state.get(selection_key, state.get(picker_key, initial_bar))
+        state[selection_key] = remembered if remembered in bars else None
+        # Streamlit rebuilds the widget when the names in its labels change.
+        state[picker_key] = state[selection_key]
+
+        def remember_bar():
+            state[selection_key] = state[picker_key]
+
         def bar_label(key):
             bar = bars[key]
             employee_ids = [eid for eid in bar["EmployeeIds"] if eid] or bar["ScheduledEmployeeIds"]
@@ -160,10 +170,11 @@ def render_attendance(work_day, day_records, *, initial_bar=None):
 
         selected = st.selectbox(
             "Μπάρα από το Gantt", bars,
-            index=list(bars).index(initial_bar) if initial_bar in bars else None,
+            index=None,
             placeholder="Επίλεξε έργο και ωράριο",
-            key=f"stadium_attendance_bar_{widget_scope}",
+            key=picker_key,
             format_func=bar_label,
+            on_change=remember_bar,
         )
         if selected is not None:
             bar = bars[selected]
