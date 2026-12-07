@@ -5,10 +5,53 @@ import json
 from base64 import b64encode
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 
 _ARIS_BADGE = b64encode((Path(__file__).parent / "assets" / "aris_badge.png").read_bytes()).decode("ascii")
 _TRUEWORK_LOGO = b64encode((Path(__file__).parent / "assets" / "truework_logo.webp").read_bytes()).decode("ascii")
+
+_SIDEBAR_NAV = '[data-testid="stSidebarNav"]'
+_MANAGEMENT_RADIO = '.st-key-management_menu [role="radiogroup"]'
+_ARIS_LINK = ':is([href*="ΑΡΗΣ_ΓΗΠΕΔΟ"], [href*="' + quote("ΑΡΗΣ_ΓΗΠΕΔΟ") + '" i])'
+_TRUEWORK_LINK = ':is([href$="/TRUEWORK" i], [href="TRUEWORK" i])'
+
+_NAV_ICONS = {
+    "gantt": '<path d="M4 4v16h16M8 8h7m-4 4h8m-5 4h4"/>',
+    "people": '<circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m2-14a3 3 0 0 1 0 6m4 8v-1a4 4 0 0 0-3-3.9"/>',
+    "leave": '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 5 2 2 4-4"/>',
+    "hours": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+}
+_MANAGEMENT_ICONS = {"Προσωπικό": "people", "Άδειες": "leave", "Ώρες Εργασιών": "hours"}
+
+
+def _sidebar_icon_styles(menu_options):
+    links = {
+        f'{_SIDEBAR_NAV} a:is([href$="/Gantt_Dashboard"], [href="Gantt_Dashboard"])': "gantt",
+        f'{_SIDEBAR_NAV} a:is([href$="/Employee_Hours"], [href="Employee_Hours"])': "hours",
+    }
+    management = {
+        f'{_MANAGEMENT_RADIO} label:has(input[value="{index}"])': _MANAGEMENT_ICONS[option]
+        for index, option in enumerate(menu_options or ())
+        if option in _MANAGEMENT_ICONS
+    }
+    rules = []
+    for selector, icon in (links | management).items():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+            'fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" '
+            f'stroke-linejoin="round">{_NAV_ICONS[icon]}</svg>'
+        )
+        rules.append(f'{selector} {{ --staff-nav-icon: url("data:image/svg+xml,{quote(svg, safe="")}"); --staff-nav-icon-content: ""; }}')
+    for selector in management:
+        # Streamlit has used both Base Web and React Aria to render radio controls.
+        rules.append(
+            f'{selector}:not([data-testid="stRadioOption"]) > div:first-child, '
+            f'{selector}[data-testid="stRadioOption"] > div:first-of-type > div:first-child '
+            '{ display: none; }'
+        )
+    return "\n".join(rules)
+
 
 def render_page_title_with_background(title, asset, *, key, position, badge=None):
     path = Path(__file__).parent / "assets" / asset
@@ -149,6 +192,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         --staff-text-strong: #f8fafc;
         --staff-heading: #e2e8f0;
         --staff-nav-accent: #93c5fd;
+        --staff-nav-current: #263d5e;
     }
 
     [data-testid="stSidebar"] {
@@ -163,8 +207,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         padding-right: 1rem !important;
     }
 
-    /* Streamlit multipage menu:
-       streamlit app / Gantt Dashboard / Management / Viber Export */
+    /* Streamlit multipage menu */
     [data-testid="stSidebarNav"] {
         padding-top: 0.3rem !important;
         padding-bottom: 0.8rem !important;
@@ -182,6 +225,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     }
 
     [data-testid="stSidebarNav"] a {
+        position: relative;
         border-radius: 9px !important;
         padding: 0.50rem 0.60rem !important;
         color: var(--staff-text, #334155) !important;
@@ -198,68 +242,136 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     }
 
     [data-testid="stSidebarNav"] a[aria-current="page"] {
-        background: var(--staff-hover, #e2e8f0) !important;
+        background: var(--staff-nav-current, #e2edff) !important;
         color: var(--staff-text-strong, #0f172a) !important;
         font-weight: 800 !important;
-        box-shadow: inset 3px 0 0 var(--staff-nav-accent, #334155), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
     }
 
-    [data-testid="stSidebarNav"] a:is([href*="ΑΡΗΣ_ΓΗΠΕΔΟ"], [href*="%CE%91%CE%A1%CE%97%CE%A3_%CE%93%CE%97%CE%A0%CE%95%CE%94%CE%9F" i]) {
-        --staff-text: #fde047;
-        --staff-text-strong: #fde047;
-        --staff-nav-accent: #fde047;
-        --staff-hover: #3d3116;
-        background: #292419 !important;
-    }
-
-    [data-testid="stSidebarNav"] a:is([href*="ΑΡΗΣ_ΓΗΠΕΔΟ"], [href*="%CE%91%CE%A1%CE%97%CE%A3_%CE%93%CE%97%CE%A0%CE%95%CE%94%CE%9F" i]):is(:hover, [aria-current="page"]) {
-        background: var(--staff-hover) !important;
-    }
-
-    [data-testid="stSidebarNav"] a:is([href*="ΑΡΗΣ_ΓΗΠΕΔΟ"], [href*="%CE%91%CE%A1%CE%97%CE%A3_%CE%93%CE%97%CE%A0%CE%95%CE%94%CE%9F" i])::after {
-        content: "";
-        width: 1.1rem;
-        height: 1.1rem;
+    [data-testid="stSidebarNav"] a::before,
+    .st-key-management_menu [role="radiogroup"] label::before {
+        content: var(--staff-nav-icon-content, none);
+        width: 1.15rem;
+        height: 1.15rem;
         flex: none;
-        margin-inline-start: auto;
-        background: url("data:image/png;base64,__ARIS_BADGE_PNG__") center / contain no-repeat;
+        margin-inline-end: 0.55rem;
+        background: currentColor;
+        mask: var(--staff-nav-icon) center / contain no-repeat;
     }
 
-    [data-testid="stSidebarNav"] a:is([href$="/TRUEWORK" i], [href="TRUEWORK" i]) {
-        --staff-text: #ffffff;
-        --staff-text-strong: #ffffff;
-        --staff-nav-accent: #2643fd;
-        --staff-hover: #020333;
-        background: #020333 !important;
+    [data-testid="stSidebarNav"] a[aria-current="page"]::after,
+    .st-key-management_menu [role="radiogroup"] label:has(input:checked)::after,
+    [data-testid="stSidebar"]:has([data-testid="stSidebarNav"] a[aria-current="page"]__ARIS_LINK__)
+        .st-key-sidebar_signatures a__ARIS_LINK__::after,
+    [data-testid="stSidebar"]:has([data-testid="stSidebarNav"] a[aria-current="page"]__TRUEWORK_LINK__)
+        .st-key-sidebar_signatures a__TRUEWORK_LINK__::after {
+        content: "";
+        position: absolute;
+        inset-block: 0.4rem;
+        inset-inline-start: 0;
+        width: 3px;
+        border-radius: 3px;
+        background: var(--staff-nav-accent, #2765c2);
+        box-shadow: 0 0 7px var(--staff-nav-accent, #2765c2);
+        pointer-events: none;
     }
 
-    [data-testid="stSidebarNav"] a:is([href$="/TRUEWORK" i], [href="TRUEWORK" i]) span {
-        font-weight: 800;
+    [data-testid="stSidebar"]:has(.st-key-management_menu)
+        [data-testid="stSidebarNav"] a:is([href$="/Management"], [href="Management"])::after {
+        content: none;
+    }
+
+    /* Keep the native links as a fallback until the two branded links render. */
+    [data-testid="stSidebar"]:has(.st-key-sidebar_signatures)
+        [data-testid="stSidebarNav"] li:has(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
+        display: none;
+    }
+
+    .st-key-sidebar_signatures {
+        border-block-start: 1px solid var(--staff-line, #e2e8f0);
+        padding-block-start: 0.7rem;
+    }
+
+    .st-key-sidebar_signatures a {
+        position: relative;
+        gap: 0.6rem;
+        min-height: 2.65rem;
+        padding: 0.4rem 0.7rem;
+        border: 1px solid var(--signature-border);
+        border-radius: 9px;
+        background: var(--signature-bg);
+        color: var(--staff-text);
+    }
+
+    .st-key-sidebar_signatures a:is(:hover, :focus-visible) {
+        background: var(--signature-bg);
+        border-color: var(--staff-nav-accent);
+    }
+
+    .st-key-sidebar_signatures a:focus-visible,
+    .st-key-management_menu [role="radiogroup"] label:has(input:focus-visible) {
+        outline: 2px solid var(--staff-nav-accent, #2765c2);
+        outline-offset: 1px;
+    }
+
+    .st-key-sidebar_signatures a p {
+        color: var(--staff-text);
+        font-weight: 750;
         letter-spacing: 0.025em;
     }
 
-    [data-testid="stSidebarNav"] a:is([href$="/TRUEWORK" i], [href="TRUEWORK" i]):focus-visible {
-        outline: 2px solid #7280ff;
-        outline-offset: 2px;
+    .st-key-sidebar_signatures a__ARIS_LINK__ {
+        --staff-text: #ffe083;
+        --staff-nav-accent: #ffda59;
+        --signature-bg: #292419;
+        --signature-border: #6a5428;
     }
 
-    /* Crop the supplied wordmark to its symbol at sidebar size. */
-    [data-testid="stSidebarNav"] a:is([href$="/TRUEWORK" i], [href="TRUEWORK" i])::before {
+    .st-key-sidebar_signatures a__TRUEWORK_LINK__ {
+        --staff-text: #ffffff;
+        --staff-nav-accent: #a4b1ff;
+        --signature-bg: #020333;
+        --signature-border: #4a5097;
+    }
+
+    .st-key-sidebar_signatures a::before {
         content: "";
         width: 1.45rem;
-        height: 1.15rem;
+        height: 1.45rem;
         flex: none;
-        background: url("data:image/webp;base64,__TRUEWORK_LOGO_WEBP__") 9% center / 500% auto no-repeat;
     }
 
-    /* Management εσωτερικό menu: st.sidebar.radio σαν HTML menu buttons */
-    [data-testid="stSidebar"] div[role="radiogroup"] {
+    .st-key-sidebar_signatures a__ARIS_LINK__::before {
+        background: url("data:image/png;base64,__ARIS_BADGE_PNG__") center / contain no-repeat;
+    }
+
+    .st-key-sidebar_signatures a__TRUEWORK_LINK__::before {
+        width: min(9.6rem, 100%);
+        height: 1.65rem;
+        background: url("data:image/webp;base64,__TRUEWORK_LOGO_WEBP__") center / 116% auto no-repeat;
+    }
+
+    .st-key-sidebar_signatures a__TRUEWORK_LINK__ p {
+        /* The wordmark already renders the name. Keep the link label for screen readers. */
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .st-key-management_menu [role="radiogroup"] {
         gap: 0.35rem !important;
         display: flex !important;
         flex-direction: column !important;
+        align-items: stretch !important;
     }
 
-    [data-testid="stSidebar"] div[role="radiogroup"] label {
+    .st-key-management_menu [role="radiogroup"] label {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
         background: var(--staff-surface, #ffffff) !important;
         border: 1px solid var(--staff-border, #cbd5e1) !important;
         border-radius: 9px !important;
@@ -270,27 +382,24 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         cursor: pointer !important;
     }
 
-    [data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+    .st-key-management_menu [role="radiogroup"] label:hover {
         background: var(--staff-hover, #f1f5f9) !important;
         border-color: var(--staff-border-strong, #94a3b8) !important;
         transform: translateX(2px) !important;
         box-shadow: 0 4px 10px rgba(15, 23, 42, 0.10) !important;
     }
 
-    [data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) {
-        background: var(--staff-hover, #e2e8f0) !important;
+    .st-key-management_menu [role="radiogroup"] label:has(input:checked) {
+        background: var(--staff-nav-current, #e2edff) !important;
         border-color: var(--staff-border-strong, #94a3b8) !important;
-        box-shadow: inset 3px 0 0 var(--staff-nav-accent, #334155), 0 2px 6px rgba(15, 23, 42, 0.08) !important;
     }
 
-    [data-testid="stSidebar"] div[role="radiogroup"] label:has(input:checked) p {
+    .st-key-management_menu [role="radiogroup"] label:has(input:checked) p {
         color: var(--staff-text-strong, #0f172a) !important;
         font-weight: 800 !important;
     }
 
-    [data-testid="stSidebar"] div[role="radiogroup"] input {
-        display: none !important;
-    }
+    __SIDEBAR_ICONS__
 
     /* Sidebar titles / text */
     [data-testid="stSidebar"] h1,
@@ -364,7 +473,10 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     }
     </style>
     """.replace("__ARIS_BADGE_PNG__", _ARIS_BADGE)
-        .replace("__TRUEWORK_LOGO_WEBP__", _TRUEWORK_LOGO),
+        .replace("__TRUEWORK_LOGO_WEBP__", _TRUEWORK_LOGO)
+        .replace("__ARIS_LINK__", _ARIS_LINK)
+        .replace("__TRUEWORK_LINK__", _TRUEWORK_LINK)
+        .replace("__SIDEBAR_ICONS__", _sidebar_icon_styles(menu_options if show_menu else None)),
         unsafe_allow_html=True,
     )
     
@@ -409,8 +521,11 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         if st.session_state.get('management_menu') not in menu_options:
             st.session_state.management_menu = menu_options[0]
         selected_menu = st.sidebar.radio("Μενού Επιλογών", menu_options, key="management_menu")
-        st.sidebar.write("---")
     
+    with st.sidebar.container(key="sidebar_signatures"):
+        st.page_link("pages/11_ΑΡΗΣ_ΓΗΠΕΔΟ.py", label="ΑΡΗΣ ΓΗΠΕΔΟ")
+        st.page_link("pages/12_TRUEWORK.py", label="TRUEWORK")
+
     col_u, col_r = st.sidebar.columns(2)
     with col_u:
         if st.button("⏪ Undo", disabled=len(st.session_state.get('undo_stack', [])) == 0, use_container_width=True):
