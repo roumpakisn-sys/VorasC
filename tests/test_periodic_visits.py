@@ -222,7 +222,7 @@ class PeriodicVisitTests(unittest.TestCase):
         linked = visits.combine_notes(notes, self.link)
         self.assertEqual(visits.split_notes(linked), (notes, self.link))
         self.assertEqual(visits.combine_notes(linked, None), notes)
-        bulk = get_source_functions(ROOT / 'pages/8_Bulk_Gantt.py', ('build_delta',), {
+        bulk = get_source_functions(ROOT / 'retired_pages/8_Bulk_Gantt.py', ('build_delta',), {
             'placement_roles': placement_roles, 'placement_details': placement_details, 're': __import__('re')})
         updated = bulk['build_delta']({'notes': linked}, 'Αντικατάσταση παρατήρησης', {'notes': 'Νέα'})['notes']
         self.assertEqual(visits.split_notes(updated)[1], self.link)

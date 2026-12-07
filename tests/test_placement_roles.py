@@ -58,7 +58,7 @@ class ContactStorageTests(unittest.TestCase):
         self.assertFalse(any(name == "assignment_validation_context" for name, _ in client.calls))
 
     def test_bulk_note_replacement_preserves_contacts_and_leave_annotation(self):
-        tree = ast.parse((ROOT / "pages/8_Bulk_Gantt.py").read_text())
+        tree = ast.parse((ROOT / "retired_pages/8_Bulk_Gantt.py").read_text())
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build_delta")
         env = {"re": re, "placement_roles": roles, "placement_details": placement_details}
         exec(compile(ast.Module(body=[function], type_ignores=[]), "bulk", "exec"), env)
@@ -240,7 +240,7 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(roles.split_notes(group["Notes"])[0], "Πρώτη | Δεύτερη")
         self.assertEqual(set(group["EmployeeIds"]), {"e", "e2"})
         self.assertEqual(roles.group_suffix({}), "")
-        bulk = get_source_functions(ROOT / "pages/8_Bulk_Gantt.py", ("bar_groups", "fmt", "as_date"),
+        bulk = get_source_functions(ROOT / "retired_pages/8_Bulk_Gantt.py", ("bar_groups", "fmt", "as_date"),
                                     {"datetime": datetime, "date": date, "placement_roles": roles,
                                      "placement_details": placement_details,
                                      "utils": SimpleNamespace(safe_date_parse=lambda value: value)})

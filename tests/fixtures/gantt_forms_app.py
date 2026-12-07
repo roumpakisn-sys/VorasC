@@ -105,7 +105,7 @@ utils = SimpleNamespace(
     db_delete_in=lambda *args, **kwargs: st.error("Η διαγραφή δεν υποστηρίζεται στη δοκιμή."),
 )
 
-path = ROOT / "pages" / ("1_Gantt_Dashboard.py" if view == "desktop" else "4_Mobile_Gantt.py")
+path = ROOT / ("pages/1_Gantt_Dashboard.py" if view == "desktop" else "retired_pages/4_Mobile_Gantt.py")
 tree = ast.parse(path.read_text())
 is_full_admin = True
 names = {"clear_bar_selection", "open_search_result", "preserve_context_notes", "_form_time", "_form_prefill_date",

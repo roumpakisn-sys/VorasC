@@ -23,14 +23,9 @@ _NAV_ICONS = {
     "gantt": '<path d="M4 4v16h16M8 8h7m-4 4h8m-5 4h4"/>',
     "management": '<path d="M5 7h14M5 12h14M5 17h14M9 5v4m6 1v4m-5 1v4"/>',
     "message": '<path d="M5 5h14v11H9l-4 4zM8 9h8m-8 4h5"/>',
-    "mobile": '<rect x="7" y="3.5" width="10" height="17" rx="2"/><path d="M11 17h2"/>',
     "people": '<circle cx="9" cy="8" r="3"/><path d="M3 19v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1m2-14a3 3 0 0 1 0 6m4 8v-1a4 4 0 0 0-3-3.9"/>',
     "leave": '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 5 2 2 4-4"/>',
     "hours": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
-    "replacement": '<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
-    "bulk": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M4 14.5h16M9 5v14"/>',
-    "availability": '<circle cx="9" cy="7.5" r="3"/><path d="M3.5 19v-1.5a4 4 0 0 1 4-4h3a4 4 0 0 1 2.5.9m1.5 2.6 2 2 4-5"/>',
-    "absence": '<path d="M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm3-2v4m8-4v4M4 10h16m-8 3v2.5m0 2.2h.01"/>',
     "projects": '<path d="M4 7h6l2 2h8v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 11h16"/>',
     "leave_total": '<path d="M7 3.5h11.5v13M5.5 6.5h10v14h-10zM8.5 11h4m-4 3h4m-4 3h4"/>',
     "repeat": '<path d="M5 10V8a2 2 0 0 1 2-2h12m-3-3 3 3-3 3m3 5v2a2 2 0 0 1-2 2H5m3-3-3 3 3 3"/>',
@@ -43,12 +38,7 @@ _PAGE_ICONS = {
     "Gantt_Dashboard": "gantt",
     "Management": "management",
     "Viber_Export": "message",
-    "Mobile_Gantt": "mobile",
     "Employee_Hours": "hours",
-    "Smart_Replacement": "replacement",
-    "Bulk_Gantt": "bulk",
-    "Employee_Availability": "availability",
-    "Sudden_Absence": "absence",
 }
 _MANAGEMENT_ICONS = {
     "Διαχείριση Έργων": "projects",
@@ -315,7 +305,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         content: none;
     }
 
-    /* These native links follow Sudden Absence in Streamlit's page order. */
+    /* These native links follow Employee Hours in Streamlit's page order. */
     [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
         --staff-text-strong: var(--staff-text);
         gap: 0.6rem;

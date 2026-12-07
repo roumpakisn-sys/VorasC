@@ -51,7 +51,7 @@ class DetailStorageTests(unittest.TestCase):
                 self.assertEqual(details.split_notes(details.combine_notes("", value))[1], details.normalize(value))
 
     def test_bulk_note_replacement_keeps_address_phone_and_supervisor(self):
-        env = get_source_functions(ROOT / "pages/8_Bulk_Gantt.py", ("build_delta",),
+        env = get_source_functions(ROOT / "retired_pages/8_Bulk_Gantt.py", ("build_delta",),
                                    {"re": re, "placement_roles": placement_roles, "placement_details": details})
         note = details.combine_notes(placement_roles.combine_notes("Παλιά [Άδεια: Μαρία]", {"supervisor": "Σοφία"}), SITE)
         result = env["build_delta"]({"notes": note}, "Αντικατάσταση παρατήρησης", {"notes": "Νέα"})["notes"]
@@ -73,7 +73,7 @@ class DetailStorageTests(unittest.TestCase):
         self.assertEqual(group["ProjectDisplay"], details.project_label("Έργο", SITE))
         self.assertEqual(group["Notes"], "Κλειδιά")
         self.assertIn(group["ProjectDisplay"], [r["Έργο"] for r in exported])
-        bulk = get_source_functions(ROOT / "pages/8_Bulk_Gantt.py", ("bar_groups", "as_date", "fmt"),
+        bulk = get_source_functions(ROOT / "retired_pages/8_Bulk_Gantt.py", ("bar_groups", "as_date", "fmt"),
             {"utils": SimpleNamespace(safe_date_parse=lambda value: value),
              "placement_roles": placement_roles, "placement_details": details})
         day = date(2026, 11, 16)
