@@ -10,6 +10,7 @@ import utils
 import gantt_bar_delete
 import gantt_live_view
 import gantt_history
+import gantt_notes
 import gantt_search
 import placement_roles
 import placement_receipt
@@ -563,6 +564,7 @@ if not is_full_admin:
     st.stop()
 
 gantt_bar_delete.show_pending("mobile", clear_mobile_selection, enabled=is_full_admin)
+gantt_notes.render(utils.supabase, start_of_week, st.session_state.mobile_view_date, "mobile")
 search_target = st.session_state.get("mobile_search_target")
 week = gantt_live_view.week_data(start_of_week, zoom_factor, visible_recurring_project_ids, search_target)
 _, wk_groups, _ = week
