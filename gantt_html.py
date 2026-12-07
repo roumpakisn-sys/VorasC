@@ -312,6 +312,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           background:#94a3b8; border-radius:8px; border:3px solid var(--gantt-header, #f1f5f9);
       }
       #gantt-master-container::-webkit-scrollbar-thumb:hover { background:#64748b; }
+      .mygantt-bar {
+          background-image:linear-gradient(to bottom,
+              rgb(255 255 255 / 26%) 0%, rgb(255 255 255 / 10%) 15%,
+              transparent 36%, transparent 68%, rgb(15 23 42 / 14%) 100%);
+      }
       .mygantt-bar:hover {
           z-index:30 !important;
           box-shadow:0 6px 12px rgba(0,0,0,0.3) !important; outline:2px solid #1e293b !important;
@@ -880,7 +885,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             bar_shadow = (
                 "inset 0 0 0 3px #dc2626, 0 0 0 2px rgba(220,38,38,0.55), 0 3px 8px rgba(0,0,0,0.25)"
                 if is_general_bar
-                else "0 3px 6px rgba(0,0,0,0.15)"
+                else "inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 -2px 0 rgb(15 23 42 / 15%), "
+                     "0 2px 4px rgb(15 23 42 / 22%)"
             )
 
             if pending is not None and not g["is_cancelled"]:
