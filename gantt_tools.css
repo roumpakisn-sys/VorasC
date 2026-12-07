@@ -1,0 +1,87 @@
+.st-key-gantt_tool_search {
+    --gantt-tool-accent: #1d5eb5;
+    --gantt-tool-accent-dark: #91baff;
+    --gantt-tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='10.8' cy='10.8' r='5.8'/%3E%3Cpath d='m15.1 15.1 4 4'/%3E%3C/svg%3E");
+}
+
+.st-key-gantt_tool_directory {
+    --gantt-tool-accent: #116b62;
+    --gantt-tool-accent-dark: #83d9cd;
+    --gantt-tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Ccircle cx='12' cy='10' r='2.3'/%3E%3Cpath d='M8 16a4 4 0 0 1 8 0'/%3E%3C/svg%3E");
+}
+
+.st-key-gantt_tool_transfer {
+    --gantt-tool-accent: #6548af;
+    --gantt-tool-accent-dark: #c1a8ff;
+    --gantt-tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4'/%3E%3C/svg%3E");
+}
+
+.st-key-gantt_tool_time {
+    --gantt-tool-accent: #875218;
+    --gantt-tool-accent-dark: #f3c475;
+    --gantt-tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) {
+    --gantt-tool-color: var(--gantt-tool-accent);
+    --gantt-tool-border: var(--staff-line, #dce5f0);
+    --gantt-tool-bg: var(--staff-surface, #f8fafd);
+    --gantt-tool-highlight: var(--staff-nav-current, #eaf1fd);
+}
+
+:root[data-staff-theme="dark"] :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) {
+    --gantt-tool-color: var(--gantt-tool-accent-dark);
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
+    border: 1px solid var(--gantt-tool-border);
+    border-radius: 12px;
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details > summary,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
+    position: relative;
+    min-height: 3rem;
+    padding: 0.62rem 0.85rem 0.62rem 2.85rem;
+    background: var(--gantt-tool-bg);
+    border-inline-start: 3px solid transparent;
+    border-radius: 11px;
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details > summary::before,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0.85rem;
+    inset-block-start: 50%;
+    width: 1.2rem;
+    height: 1.2rem;
+    transform: translateY(-50%);
+    background: var(--gantt-tool-color);
+    mask: var(--gantt-tool-icon) center / contain no-repeat;
+    pointer-events: none;
+}
+
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
+    display: flex;
+    align-items: center;
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details > summary p,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
+    color: var(--staff-text-strong, #192e48);
+    font-weight: 650;
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details[open] > summary,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:checked) {
+    border-inline-start-color: var(--gantt-tool-color);
+    background: var(--gantt-tool-highlight);
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory) [data-testid="stExpander"] > details > summary:focus-visible,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:focus-visible) {
+    outline: 2px solid var(--gantt-tool-color);
+    outline-offset: 2px;
+}

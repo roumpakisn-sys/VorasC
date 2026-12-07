@@ -66,7 +66,7 @@ def find_search_bar(groups, target):
                  any(str(row_id) == assignment_id for row_id in group['AssignmentIds'])), None)
 
 
-def render_schedule_search(state, today, on_open, *, key):
+def render_schedule_search(state, today, on_open, *, key, label='🔎 Αναζήτηση σε όλο το πρόγραμμα'):
     import streamlit as st
 
     page_key = f'{key}_page'
@@ -74,7 +74,7 @@ def render_schedule_search(state, today, on_open, *, key):
     def reset_page():
         state[page_key] = 1
 
-    with st.expander('🔎 Αναζήτηση σε όλο το πρόγραμμα'):
+    with st.expander(label):
         query = st.text_input('Εργαζόμενος ή έργο', placeholder='π.χ. Μαρία ή ISOMAT',
                               key=f'{key}_query', on_change=reset_page)
         if not query.strip():
