@@ -107,7 +107,6 @@ def render(client, start, selected_day, view, *, editable):
     prefix = f"{view}_week_note_{owner}_{start.isoformat()}"
     pending_key = f"{prefix}_pending"
     feedback_key = f"{prefix}_feedback"
-    last_day = start + timedelta(days=6)
     employees = {
         employee["id"]: employee for employee in state.get("employees", [])
         if employee.get("id") is not None and employee.get("name")
@@ -121,17 +120,16 @@ def render(client, start, selected_day, view, *, editable):
     def save():
         if not editable or not state.get("authenticated") or owner != state.get("current_user"):
             return
-        fields = tuple(state[f"{prefix}_{name}"] for name in ("day", "kind", "time", "text"))
-        kind = fields[1]
+        day, kind, clock, text = (state[f"{prefix}_{name}"] for name in ("day", "kind", "time", "text"))
         employee_id = state.get(f"{prefix}_employee") if kind == "appointment" else None
         employee = (employee_id, active_names[employee_id]) if employee_id in active_names else None
         shared = kind == "reminder" and state.get(f"{prefix}_visibility") == "shared"
-        selection = (*fields, employee_id, shared)
+        selection = (day, kind, clock, text, employee_id, shared)
         pending = state.get(pending_key)
         note_id = pending[1] if pending and pending[0] == selection else uuid4().hex
         state[pending_key] = (selection, note_id)
         try:
-            save_note(client, owner, *fields, note_id, employee=employee, shared=shared)
+            save_note(client, owner, day, kind, clock, text, note_id, employee=employee, shared=shared)
         except ValueError as exc:
             state[feedback_key] = (False, str(exc))
         except Exception:
@@ -144,7 +142,7 @@ def render(client, start, selected_day, view, *, editable):
                 state[f"{prefix}_employee"] = None
             else:
                 state[f"{prefix}_visibility"] = "private"
-            state[feedback_key] = (True, "Η σημείωση αποθηκεύτηκε.")
+            state[feedback_key] = (True, f"Η σημείωση αποθηκεύτηκε για τις {day:%d/%m/%Y}.")
 
     notes = []
     unavailable = client is None
@@ -170,7 +168,7 @@ def render(client, start, selected_day, view, *, editable):
                 kind = st.radio("Τύπος", tuple(TYPES), format_func=TYPES.__getitem__,
                                 horizontal=True, key=f"{prefix}_kind")
                 with st.form(f"{prefix}_form", enter_to_submit=False):
-                    st.date_input("Ημερομηνία", value=selected_day, min_value=start, max_value=last_day,
+                    st.date_input("Ημερομηνία", value=selected_day,
                                   format="DD/MM/YYYY", key=f"{prefix}_day")
                     st.time_input("Ώρα", value=None, step=timedelta(minutes=1), key=f"{prefix}_time",
                                   help="Υποχρεωτική για ραντεβού, προαιρετική για υπενθύμιση.")

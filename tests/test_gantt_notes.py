@@ -59,10 +59,10 @@ class GanttNotesTests(unittest.TestCase):
             day = date(2026, 12, 7)
             gantt_notes.render(Mock(), day, day, "gantt", editable=True)
 
-        with patch.object(notes, "load_week", side_effect=[
-            [], [(date(2026, 12, 7), {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη <Α>",
-                                    "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"})],
-        ]) as load, patch.object(notes, "save_note", wraps=notes.save_note) as save:
+        scheduled = [(date(2026, 12, 7), {"kind": "appointment", "time": "10:15", "text": "Επίσκεψη <Α>",
+                                       "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"})]
+        with patch.object(notes, "load_week", side_effect=[[], scheduled, scheduled]) as load, \
+                patch.object(notes, "save_note", wraps=notes.save_note) as save:
             page = AppTest.from_function(app).run()
             self.assertEqual(page.radio[1].value, "private")
             page.radio[0].set_value("appointment").run()
@@ -95,3 +95,13 @@ class GanttNotesTests(unittest.TestCase):
                                       "employee_id": "emp1", "employee_name": "Εργαζόμενος Α"}},
                 on_conflict="username,preference_key",
             )
+
+            other_week = date(2027, 2, 11)
+            page.date_input[0].set_value(other_week)
+            page.selectbox[0].set_value("emp1")
+            page.text_area[0].set_value("Επόμενο ραντεβού")
+            page.button[0].click().run()
+            self.assertFalse(page.exception)
+            self.assertEqual(save.call_args.args[2], other_week)
+            self.assertIn("Η σημείωση αποθηκεύτηκε για τις 11/02/2027.", [item.value for item in page.success])
+            self.assertEqual(load.call_args.args[2], date(2026, 12, 7))
