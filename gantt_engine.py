@@ -124,7 +124,6 @@ def generate_gantt_chart(
                     "End": _to_time_dt(bar["EndTime"]),
                     "Employees": [],
                     "EmployeeHandoffs": {},
-                    "EmployeeHandoffSourceIds": {},
                     "EmployeeIds": [],
                     "ScheduledEmployeeIds": [],
                     "AssignmentIds": [],
@@ -166,7 +165,6 @@ def generate_gantt_chart(
                     project = previous_project.get("name", "Άγνωστο")
                     groups[key]["EmployeeHandoffs"][employee_id] = (project, previous_end.strftime("%H:%M"))
                     if previous_id := previous_row.get("id"):
-                        groups[key]["EmployeeHandoffSourceIds"][employee_id] = previous_id
                         handoff_source_ids.add(previous_id)
                     formatted_name = f"[ΜΕΤΑ ΑΠΟ '{project}' ▶ {formatted_name}]"
 
