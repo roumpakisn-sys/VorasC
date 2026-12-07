@@ -15,6 +15,7 @@ TYPES = {"reminder": "Υπενθύμιση", "appointment": "Ραντεβού"}
 VISIBILITY = {"private": "Μόνο στον λογαριασμό μου", "shared": "Σε όλους"}
 MAX_LENGTH = 300
 CSS = Path(__file__).with_name("gantt_notes.css")
+TOOLS_CSS = CSS.with_name("gantt_tools.css")
 
 
 def _week_key(day):
@@ -160,13 +161,12 @@ def render(client, start, selected_day, view, *, editable):
 
     if not editable and not notes:
         return
+    if view == "mobile":
+        st.html(TOOLS_CSS)
     st.html(CSS)
-    with st.container(key="gantt_notes_panel"):
-        heading = '<header class="gantt-notes-heading"><h3>Σημειώσεις και ραντεβού</h3></header>'
+    with st.container(key="gantt_tool_notes"), st.expander("Σημειώσεις και ραντεβού"):
         if editable and not unavailable:
-            heading_col, add_col = st.columns([3, 2], vertical_alignment="center")
-            heading_col.html(heading)
-            with add_col, st.popover("Προσθήκη σημείωσης", icon=":material/add:"):
+            with st.popover("Προσθήκη σημείωσης", icon=":material/add:"):
                 kind = st.radio("Τύπος", tuple(TYPES), format_func=TYPES.__getitem__,
                                 horizontal=True, key=f"{prefix}_kind")
                 with st.form(f"{prefix}_form", enter_to_submit=False):
@@ -183,8 +183,6 @@ def render(client, start, selected_day, view, *, editable):
                                  key=f"{prefix}_visibility")
                     st.text_area("Σημείωση ή θέμα ραντεβού", max_chars=MAX_LENGTH, key=f"{prefix}_text")
                     st.form_submit_button("Αποθήκευση", on_click=save, type="primary")
-        else:
-            st.html(heading)
         if unavailable:
             st.warning("Οι σημειώσεις δεν είναι διαθέσιμες αυτή τη στιγμή.")
         if feedback := state.pop(feedback_key, None):

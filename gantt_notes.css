@@ -1,20 +1,8 @@
-.st-key-gantt_notes_panel {
+.st-key-gantt_tool_notes {
     --gantt-note-border: var(--staff-line, #dce5f0);
     --gantt-note-text: var(--staff-text-strong, #192e48);
     --gantt-note-accent: var(--staff-nav-accent, #1d5eb5);
     color: var(--gantt-note-text);
-    background: var(--staff-surface, #f8fafd);
-    border: 1px solid var(--gantt-note-border);
-    border-radius: 12px;
-    padding: 0.65rem 0.8rem;
-}
-
-.gantt-notes-heading h3 {
-    margin: 0;
-    padding: 0;
-    color: var(--gantt-note-text);
-    font-size: 1rem;
-    font-weight: 720;
 }
 
 .gantt-note-list {
