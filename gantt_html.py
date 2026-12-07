@@ -313,13 +313,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       #gantt-master-container::-webkit-scrollbar-thumb:hover { background:#64748b; }
       .mygantt-bar {
-          background-image:linear-gradient(to bottom,
-              rgb(255 255 255 / 26%) 0%, rgb(255 255 255 / 10%) 15%,
-              transparent 36%, transparent 68%, rgb(15 23 42 / 14%) 100%);
+          background-image:
+              linear-gradient(rgb(15 23 42 / 34%), rgb(15 23 42 / 34%)),
+              repeating-linear-gradient(135deg, rgb(15 23 42 / 25%) 0 1px, transparent 1px 5px);
+          background-position:left center, right 4px bottom 4px;
+          background-size:4px 100%, 20px 12px;
+          background-repeat:no-repeat;
+          background-clip:padding-box;
       }
+      .mygantt-bar[data-gantt-stacked] { background-size:3px 100%, 0 0; }
       .mygantt-bar:hover {
-          z-index:30 !important;
-          box-shadow:0 6px 12px rgba(0,0,0,0.3) !important; outline:2px solid #1e293b !important;
+          z-index:30 !important; outline:2px solid #1e293b !important;
       }
       .gantt-bar-content {
           flex:1 1 auto; min-width:0; max-height:100%; overflow:hidden;
@@ -883,10 +887,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             bar_outline = "3px solid #dc2626" if is_general_bar else "none"
             bar_outline_offset = "-3px" if is_general_bar else "0"
             bar_shadow = (
-                "inset 0 0 0 3px #dc2626, 0 0 0 2px rgba(220,38,38,0.55), 0 3px 8px rgba(0,0,0,0.25)"
+                "inset 0 0 0 3px #dc2626, 0 0 0 2px rgba(220,38,38,0.55)"
                 if is_general_bar
-                else "inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 -2px 0 rgb(15 23 42 / 15%), "
-                     "0 2px 4px rgb(15 23 42 / 22%)"
+                else "none"
             )
 
             if pending is not None and not g["is_cancelled"]:
