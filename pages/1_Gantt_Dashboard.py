@@ -7,6 +7,7 @@ import time
 import re
 import hashlib
 import base64
+from pathlib import Path
 from st_click_detector import click_detector
 
 # --- INITIALIZATION & ΑΣΠΙΔΑ ΑΣΦΑΛΕΙΑΣ ---
@@ -150,9 +151,16 @@ def preserve_context_notes(original_notes, edited_notes):
 # Το πάνω control panel του Gantt μεταφέρθηκε στο gantt_controls.py.
 # Επιστρέφει τις ίδιες τιμές που υπολογίζονταν πριν μέσα στη σελίδα.
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
-gantt_search.render_schedule_search(st.session_state, get_local_today(), open_search_result, key="desktop_search")
+tools_css = (Path(__file__).resolve().parents[1] / "gantt_tools.css").read_text(encoding="utf-8")
+st.html(f"<style>{tools_css}</style>")
+with st.container(key="gantt_tool_search"):
+    gantt_search.render_schedule_search(
+        st.session_state, get_local_today(), open_search_result,
+        key="desktop_search", label="Αναζήτηση σε όλο το πρόγραμμα",
+    )
 if not presentation_mode:
-    employee_directory.render(st.session_state.employees)
+    with st.container(key="gantt_tool_directory"):
+        employee_directory.render(st.session_state.employees)
 
 # --- ΦΙΛΤΡΟ ΟΡΑΤΟΤΗΤΑΣ ΕΠΑΝΑΛΑΜΒΑΝΟΜΕΝΩΝ ΕΡΓΩΝ ---
 # Κρύβει/εμφανίζει μόνο τις μπάρες που προέρχονται από επαναλαμβανόμενες εργασίες.
@@ -185,8 +193,10 @@ opening_search_result = st.session_state.pop("gantt_search_pending", False)
 if opening_search_result and search_bar_key:
     select_bar_for_edit(search_bar_key)
 
-transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
-time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+with st.container(key="gantt_tool_transfer"):
+    transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
+with st.container(key="gantt_tool_time"):
+    time_mode = gantt_time_drag.render_mode(clear_bar_selection)
 time_drag_token = st.session_state.setdefault("gantt_time_drag_token", uuid.uuid4().hex) if time_mode else None
 detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}"
 
