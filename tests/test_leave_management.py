@@ -1,0 +1,82 @@
+from datetime import date
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from leave_management import LEAVE_TYPE_NORMAL, leave_batch, shift_conflicts
+
+try:
+    from streamlit.testing.v1 import AppTest
+except ImportError:
+    AppTest = None
+
+
+class LeaveBatchTests(unittest.TestCase):
+    def test_batch_keeps_distinct_ranges_and_finds_only_affected_shifts(self):
+        ranges = [(date(2026, 12, 14), date(2026, 12, 16)), (date(2026, 12, 7), date(2026, 12, 7))]
+        records = leave_batch(["e1", "e2"], ranges, "e3", LEAVE_TYPE_NORMAL)
+        self.assertEqual(len(records), 4)
+        self.assertEqual({row["substituteId"] for row in records}, {"e3"})
+        self.assertEqual(len({row["id"] for row in records}), 4)
+        assignments = [
+            {"id": "inside", "employeeId": "e2", "date": date(2026, 12, 16), "startTime": "08:00"},
+            {"id": "gap", "employeeId": "e1", "date": date(2026, 12, 10), "startTime": "08:00"},
+            {"id": "other", "employeeId": "e3", "date": date(2026, 12, 14), "startTime": "08:00"},
+        ]
+        self.assertEqual(shift_conflicts(records, assignments), assignments[:1])
+
+    def test_duplicate_days_and_the_same_substitute_are_rejected(self):
+        ranges = [(date(2026, 12, 7), date(2026, 12, 8)), (date(2026, 12, 8), date(2026, 12, 10))]
+        with self.assertRaisesRegex(ValueError, "διαφορετικές ημέρες"):
+            leave_batch(["e1"], ranges, "", LEAVE_TYPE_NORMAL)
+        with self.assertRaisesRegex(ValueError, "αντικαταστάτης"):
+            leave_batch(["e1", "e2"], ranges[:1], "e2", LEAVE_TYPE_NORMAL)
+
+    @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
+    def test_multiple_periods_save_together_after_shift_approval(self):
+        def app():
+            from datetime import date
+
+            import streamlit as st
+            from leave_management import render
+
+            state = st.session_state
+            state.authenticated = True
+            state.current_user = "Admin"
+            state.setdefault("leaves", [])
+            state.setdefault("assignments", [{
+                "id": "s1", "employeeId": "e2", "date": date(2026, 12, 14),
+                "projectId": "p1", "startTime": "08:00", "endTime": "12:00",
+            }])
+            state.setdefault("insert_batches", [])
+
+            def insert(table, records):
+                state.insert_batches.append(records)
+                state[table].extend(records)
+                return True
+
+            def update(table, record, changes):
+                record.update(changes)
+                return True
+
+            render(["e1", "e2"], insert, update, lambda _: st.rerun())
+
+        helpers = SimpleNamespace(get_employee_name=lambda eid: f"Όνομα <{eid}>", get_project_name=lambda _: "Έργο")
+        with patch.dict("sys.modules", {"utils": helpers}):
+            page = AppTest.from_function(app).run()
+            page.multiselect[0].set_value(["e1", "e2"])
+            page.date_input[0].set_value(date(2026, 12, 7))
+            page.date_input[1].set_value(date(2026, 12, 8))
+            next(button for button in page.button if button.label == "Προσθήκη εύρους").click().run()
+            self.assertEqual(page.date_input[0].value, date(2026, 12, 7))
+            page.date_input[2].set_value(date(2026, 12, 14))
+            page.date_input[3].set_value(date(2026, 12, 16))
+            next(button for button in page.button if button.label == "Καταχώρηση Άδειας").click().run()
+            self.assertFalse(page.exception)
+            self.assertEqual(page.session_state.insert_batches, [])
+            next(button for button in page.button if button.label == "Έγκριση (Αφαίρεση)").click().run()
+            self.assertFalse(page.exception)
+            batch, = page.session_state.insert_batches
+            self.assertEqual(len(batch), 4)
+            self.assertEqual(page.session_state.assignments[0]["employeeId"], "")
+            self.assertIn("Όνομα &lt;e1&gt;", "".join(element.proto.body for element in page.get("html")))
