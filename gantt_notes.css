@@ -1,0 +1,80 @@
+.st-key-gantt_notes_panel {
+    --gantt-note-border: var(--staff-line, #dce5f0);
+    --gantt-note-text: var(--staff-text-strong, #192e48);
+    --gantt-note-accent: var(--staff-nav-accent, #1d5eb5);
+    color: var(--gantt-note-text);
+    background: var(--staff-surface, #f8fafd);
+    border: 1px solid var(--gantt-note-border);
+    border-radius: 12px;
+    padding: 0.65rem 0.8rem;
+}
+
+.gantt-notes-heading h3 {
+    margin: 0;
+    padding: 0;
+    color: var(--gantt-note-text);
+    font-size: 1rem;
+    font-weight: 720;
+}
+
+.gantt-note-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.gantt-note-card {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.65rem;
+    margin: 0;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--gantt-note-border);
+    border-inline-start: 3px solid var(--gantt-note-accent);
+    border-radius: 9px;
+    background: var(--staff-bg, var(--background-color, #fff));
+}
+
+.gantt-note-appointment {
+    border-inline-start-color: var(--staff-text-strong, #192e48);
+}
+
+.gantt-note-date {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 0.1rem;
+    min-width: 3rem;
+    padding: 0.25rem 0.4rem;
+    border-radius: 6px;
+    background: var(--staff-nav-current, #eaf1fd);
+    color: var(--gantt-note-accent);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+}
+
+.gantt-note-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem 0.55rem;
+    font-size: 0.8rem;
+}
+
+.gantt-note-visibility {
+    border: 1px solid var(--gantt-note-border);
+    border-radius: 99px;
+    padding: 0 0.38rem;
+    font-size: 0.72rem;
+}
+
+.gantt-note-body p {
+    margin: 0.15rem 0 0;
+    color: var(--gantt-note-text);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}

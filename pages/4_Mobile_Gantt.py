@@ -554,6 +554,7 @@ detector_key = (
     f"mobile_gantt_detector_{st.session_state.mobile_detector_version}"
     f"_{gantt_height_px}_{zoom_factor}_{app_scale}"
 )
+gantt_notes.render(utils.supabase, start_of_week, st.session_state.mobile_view_date, "mobile", editable=is_full_admin)
 if not is_full_admin:
     gantt_live_view.render(
         start_of_week, zoom_factor, gantt_height_px,
@@ -564,7 +565,6 @@ if not is_full_admin:
     st.stop()
 
 gantt_bar_delete.show_pending("mobile", clear_mobile_selection, enabled=is_full_admin)
-gantt_notes.render(utils.supabase, start_of_week, st.session_state.mobile_view_date, "mobile")
 search_target = st.session_state.get("mobile_search_target")
 week = gantt_live_view.week_data(start_of_week, zoom_factor, visible_recurring_project_ids, search_target)
 _, wk_groups, _ = week

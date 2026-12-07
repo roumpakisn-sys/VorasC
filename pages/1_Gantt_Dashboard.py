@@ -175,8 +175,8 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
     on_change=clear_bar_selection,
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
-if is_full_admin and not presentation_mode:
-    gantt_notes.render(utils.supabase, start_of_week, st.session_state.view_week_date, "gantt")
+if not presentation_mode:
+    gantt_notes.render(utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin)
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(
         start_of_week, zoom_factor, gantt_height_px,
