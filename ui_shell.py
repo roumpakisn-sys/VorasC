@@ -298,11 +298,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     }
 
     [data-testid="stSidebarNav"] a[aria-current="page"]::after,
-    .st-key-management_menu [role="radiogroup"] label:has(input:checked)::after,
-    [data-testid="stSidebar"]:has([data-testid="stSidebarNav"] a[aria-current="page"]__ARIS_LINK__)
-        .st-key-sidebar_signatures a__ARIS_LINK__::after,
-    [data-testid="stSidebar"]:has([data-testid="stSidebarNav"] a[aria-current="page"]__TRUEWORK_LINK__)
-        .st-key-sidebar_signatures a__TRUEWORK_LINK__::after {
+    .st-key-management_menu [role="radiogroup"] label:has(input:checked)::after {
         content: "";
         position: absolute;
         inset-block: 0.4rem;
@@ -319,77 +315,62 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         content: none;
     }
 
-    /* Keep the native links as a fallback until the two branded links render. */
-    [data-testid="stSidebar"]:has(.st-key-sidebar_signatures)
-        [data-testid="stSidebarNav"] li:has(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
-        display: none;
-    }
-
-    .st-key-sidebar_signatures {
-        border-block-start: 1px solid var(--staff-line, #e2e8f0);
-        padding-block-start: 0.7rem;
-    }
-
-    .st-key-sidebar_signatures a {
-        position: relative;
+    /* These native links follow Sudden Absence in Streamlit's page order. */
+    [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
+        --staff-text-strong: var(--staff-text);
         gap: 0.6rem;
         min-height: 2.65rem;
-        padding: 0.4rem 0.7rem;
         border: 1px solid var(--signature-border);
-        border-radius: 9px;
-        background: var(--signature-bg);
-        color: var(--staff-text);
+        background: var(--signature-bg) !important;
     }
 
-    .st-key-sidebar_signatures a:is(:hover, :focus-visible) {
-        background: var(--signature-bg);
+    [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__):is(:hover, :focus-visible) {
         border-color: var(--staff-nav-accent);
     }
 
-    .st-key-sidebar_signatures a:focus-visible,
+    [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__):focus-visible,
     .st-key-management_menu [role="radiogroup"] label:has(input:focus-visible) {
         outline: 2px solid var(--staff-nav-accent, #2765c2);
         outline-offset: 1px;
     }
 
-    .st-key-sidebar_signatures a p {
-        color: var(--staff-text);
+    [data-testid="stSidebarNav"] a__ARIS_LINK__ > span {
         font-weight: 750;
         letter-spacing: 0.025em;
     }
 
-    .st-key-sidebar_signatures a__ARIS_LINK__ {
+    [data-testid="stSidebarNav"] a__ARIS_LINK__ {
         --staff-text: #ffe083;
         --staff-nav-accent: #ffda59;
         --signature-bg: #292419;
         --signature-border: #6a5428;
     }
 
-    .st-key-sidebar_signatures a__TRUEWORK_LINK__ {
+    [data-testid="stSidebarNav"] a__TRUEWORK_LINK__ {
         --staff-text: #ffffff;
         --staff-nav-accent: #a4b1ff;
         --signature-bg: #020333;
         --signature-border: #4a5097;
     }
 
-    .st-key-sidebar_signatures a::before {
-        content: "";
+    [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__)::before {
         width: 1.45rem;
         height: 1.45rem;
-        flex: none;
+        margin-inline-end: 0;
+        mask: none;
     }
 
-    .st-key-sidebar_signatures a__ARIS_LINK__::before {
+    [data-testid="stSidebarNav"] a__ARIS_LINK__::before {
         background: url("data:image/png;base64,__ARIS_BADGE_PNG__") center / contain no-repeat;
     }
 
-    .st-key-sidebar_signatures a__TRUEWORK_LINK__::before {
+    [data-testid="stSidebarNav"] a__TRUEWORK_LINK__::before {
         width: min(9.6rem, 100%);
         height: 1.65rem;
         background: url("data:image/webp;base64,__TRUEWORK_LOGO_WEBP__") center / 116% auto no-repeat;
     }
 
-    .st-key-sidebar_signatures a__TRUEWORK_LINK__ p {
+    [data-testid="stSidebarNav"] a__TRUEWORK_LINK__ > span {
         /* The wordmark already renders the name. Keep the link label for screen readers. */
         position: absolute;
         width: 1px;
@@ -567,10 +548,6 @@ def setup_shared_ui(show_menu=False, menu_options=None):
             st.session_state.management_menu = menu_options[0]
         selected_menu = st.sidebar.radio("Μενού Επιλογών", menu_options, key="management_menu")
     
-    with st.sidebar.container(key="sidebar_signatures"):
-        st.page_link("pages/11_ΑΡΗΣ_ΓΗΠΕΔΟ.py", label="ΑΡΗΣ ΓΗΠΕΔΟ")
-        st.page_link("pages/12_TRUEWORK.py", label="TRUEWORK")
-
     col_u, col_r = st.sidebar.columns(2)
     with col_u:
         if st.button("⏪ Undo", disabled=len(st.session_state.get('undo_stack', [])) == 0, use_container_width=True):
