@@ -141,6 +141,31 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(record(payload(True)), 1)
         self.assertEqual(placement_hours.counted_hours(self.expected()[0]), 3)
 
+    def test_stadium_can_add_worker_to_existing_bar_then_record_their_attendance(self):
+        from datetime import date, time
+        from assignment_policy import EDIT_FIELDS, validate_changes
+        import stadium_tracking as tracking
+
+        self.db.execute("insert into employees(id, name) values ('e3', 'Third')")
+        existing = self.expected()
+        bar = {"AssignmentIds": [row["id"] for row in existing]}
+        before, after = tracking.plan_attendance_staff(existing, bar, "e3")
+        context = self.context(("e3",))
+        self.assertEqual(validate_changes(before, after, context), [])
+        proposed = [{k: v for k, v in row.items() if k in (*EDIT_FIELDS, "id")} for row in after]
+        result = self.save(before, proposed, context=context)
+        self.assertEqual(result["deleted_ids"], [])
+        self.assertEqual({row["employeeId"] for row in result["rows"]}, {"e", "e2", "e3"})
+        saved = next(row for row in result["rows"] if row["employeeId"] == "e3")
+        self.assertEqual((saved["projectId"], saved["startTime"], saved["endTime"]), ("p", "09:00", "12:00"))
+        self.assertEqual(self.db.execute("select count(*) from stadium_attendance").fetchone()[0], 0)
+        payload = tracking.attendance_payload(dict(saved, date=date.fromisoformat(saved["date"])),
+                                              "Third", time(9), time(12), 15, "", "", {})
+        self.assertEqual(self.db.execute("select public.record_stadium_attendance(%s::jsonb)",
+                                         (json.dumps([payload]),)).fetchone()[0], 1)
+        self.assertEqual(self.db.execute("select assignment_id, employee_id, worked_minutes from stadium_attendance").fetchall(),
+                         [(saved["id"], "e3", 165)])
+
     def test_group_update_preserves_ids_and_unedited_columns(self):
         before, after = self.expected(), self.proposed()
         for r in after: r['notes'] = 'changed'

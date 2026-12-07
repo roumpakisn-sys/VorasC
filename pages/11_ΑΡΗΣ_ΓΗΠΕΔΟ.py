@@ -148,25 +148,30 @@ def bars_for_day(work_day, scheduled, *, include_unstaffed=False):
 
 def render_attendance(work_day, day_records, *, initial_bar=None):
     scheduled = state.assignments_by_date.get(work_day, [])
-    bars = {bar["Key"]: bar for bar in bars_for_day(work_day, scheduled)}
+    bars = {bar["Key"]: bar for bar in bars_for_day(work_day, scheduled, include_unstaffed=True)}
     by_id = {row["id"]: row for row in scheduled if row.get("employeeId") and not row.get("is_cancelled")}
     widget_scope = f"{work_day}_{initial_bar}" if initial_bar is not None else "day"
     if bars:
+        def bar_label(key):
+            bar = bars[key]
+            employee_ids = [eid for eid in bar["EmployeeIds"] if eid] or bar["ScheduledEmployeeIds"]
+            names = ", ".join(state.emp_map.get(eid, {}).get("name", "Άγνωστος") for eid in employee_ids if eid)
+            return f"{bar['StartTime']}–{bar['EndTime']} · {bar['ProjectDisplay']} · {names or 'Χωρίς προσωπικό'}"
+
         selected = st.selectbox(
             "Μπάρα από το Gantt", bars,
             index=list(bars).index(initial_bar) if initial_bar in bars else None,
             placeholder="Επίλεξε έργο και ωράριο",
             key=f"stadium_attendance_bar_{widget_scope}",
-            format_func=lambda key: (
-                f"{bars[key]['StartTime']}–{bars[key]['EndTime']} · {bars[key]['ProjectDisplay']} · "
-                f"{', '.join(state.emp_map.get(e, {}).get('name', 'Άγνωστος') for e in bars[key]['EmployeeIds'] if e)}"
-            ),
+            format_func=bar_label,
         )
         if selected is not None:
-            roster = [by_id[key] for key in bars[selected]["AssignmentIds"] if key in by_id]
+            bar = bars[selected]
+            render_attendance_staff(bar, scheduled, widget_scope, in_dialog=initial_bar is not None)
+            roster = [by_id[key] for key in bar["AssignmentIds"] if key in by_id]
             render_attendance_form(roster, work_day, day_records, widget_scope)
     else:
-        st.info("Δεν βρέθηκαν για αυτή την ημέρα κίτρινες μπάρες με προσωπικό και τίτλο που περιέχει ΓΗΠΕΔΟ, ΑΡΗΣ ή ΑΓΩΝΑΣ.")
+        st.info("Δεν βρέθηκαν για αυτή την ημέρα κίτρινες μπάρες με τίτλο που περιέχει ΓΗΠΕΔΟ, ΑΡΗΣ ή ΑΓΩΝΑΣ.")
 
     saved = [row for row in day_records if row.get("did_work", True)]
     if saved:
@@ -179,6 +184,46 @@ def render_attendance(work_day, day_records, *, initial_bar=None):
     absent = [row["employee_name"] for row in day_records if not row.get("did_work", True)]
     if absent:
         st.caption("Απουσίες βαρδιών · " + ", ".join(dict.fromkeys(absent)))
+
+
+def render_attendance_staff(bar, scheduled, widget_scope, *, in_dialog):
+    scope = sha256(repr((widget_scope, bar["Key"])).encode()).hexdigest()[:20]
+    notice_key = f"stadium_staff_added_{scope}"
+    if name := state.pop(notice_key, None):
+        st.success(f"Το όνομα «{name}» προστέθηκε στη μπάρα. Συμπλήρωσε και αποθήκευσε την παρουσία.")
+
+    assigned = set(bar["ScheduledEmployeeIds"])
+    available = {
+        eid: employee.get("name") or eid for eid, employee in state.emp_map.items()
+        if eid not in assigned and employee.get("status", "Ενεργός") == "Ενεργός"
+    }
+    if not available:
+        return
+
+    with st.expander("Προσθήκη εργαζομένου στη μπάρα"):
+        with st.form(f"stadium_add_staff_{scope}"):
+            employee_id = st.selectbox(
+                "Εργαζόμενος", sorted(available, key=lambda eid: available[eid].casefold()),
+                index=None, format_func=available.__getitem__,
+            )
+            submitted = st.form_submit_button("Προσθήκη στη μπάρα")
+        if not submitted:
+            return
+        if employee_id is None:
+            st.warning("Επίλεξε εργαζόμενο.")
+            return
+        try:
+            before, after = tracking.plan_attendance_staff(scheduled, bar, employee_id)
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+        if utils.save_assignment_batch(before, after) is None:
+            return
+        state[notice_key] = available[employee_id]
+        if in_dialog:
+            utils.rebuild_schedule_indexes()
+            st.rerun(scope="fragment")
+        st.rerun()
 
 
 def render_attendance_form(roster, work_day, day_records, widget_scope):

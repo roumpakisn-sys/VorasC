@@ -35,8 +35,7 @@ def apply_drop(value, state, safe_mapping, groups, assignments, save):
         raise ValueError("Η επιλογή μεταφοράς έχει αλλάξει. Δοκίμασε ξανά από το Gantt.") from exc
     employee_ids = [payload["employee"]]
     if source is None:
-        before = _rows(target, assignments)
-        after = _add_to_bar(before, employee_ids)
+        before, after = plan_add_to_bar(assignments, target, employee_ids)
         result = "assigned"
     elif target is None:
         before = _rows(source, assignments)
@@ -82,6 +81,12 @@ def _remove_from_bar(rows, employee_ids):
         raise ValueError("Επίλεξε εργαζομένους από την αρχική μπάρα.")
     remaining = [dict(row) for row in rows if row.get("employeeId") not in employee_ids]
     return remaining or [{**rows[0], "employeeId": ""}]
+
+
+def plan_add_to_bar(assignments, target, employee_ids):
+    """Use existing vacancies before adding slots to the selected bar."""
+    before = _rows(target, assignments)
+    return before, _add_to_bar(before, employee_ids)
 
 
 def plan_transfer(assignments, source, target, employee_ids):

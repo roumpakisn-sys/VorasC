@@ -2,10 +2,45 @@ from datetime import date, time
 import unittest
 
 import placement_details
+import placement_hours
 import stadium_tracking as tracking
 
 
 class StadiumTrackingTests(unittest.TestCase):
+    def test_staff_added_in_attendance_stays_in_the_same_gantt_bar(self):
+        from gantt_bar_identity import bar_fields
+
+        day = date(2026, 11, 29)
+        project = {"id": "p", "name": "ΑΡΗΣ ΓΗΠΕΔΟ", "color": "#f1c232"}
+        notes = placement_details.with_match_link("Κερκίδες", "ΑΣΤΕΡΑΣ")
+        current = dict(id="original", employeeId="e1", projectId="p", date=day, startTime="20:00",
+                       endTime="00:00", arrivalTime="19:45", notes=placement_hours.combine_notes(notes, 2))
+        bar = {**bar_fields(current, day, project), "AssignmentIds": [current["id"]]}
+
+        before, after = tracking.plan_attendance_staff([current], bar, "e2")
+
+        self.assertEqual(before, [current])
+        self.assertEqual(after[0], current)
+        new_row = after[1]
+        self.assertNotEqual(new_row["id"], current["id"])
+        self.assertEqual(new_row["employeeId"], "e2")
+        self.assertEqual(placement_hours.split_notes(new_row["notes"]), (notes, None))
+        self.assertEqual(bar_fields(new_row, day, project)["Key"], bar["Key"])
+        self.assertEqual(tracking.attendance_time_defaults(new_row, {}), (time(20), time(0)))
+
+    def test_staff_added_in_attendance_fills_a_vacancy_and_rejects_duplicate_or_stale_bar(self):
+        vacancy = dict(id="match-shift", employeeId="", notes="Κερκίδες")
+        bar = {"AssignmentIds": [vacancy["id"]]}
+
+        before, after = tracking.plan_attendance_staff([vacancy], bar, "e1")
+
+        self.assertEqual(before, [vacancy])
+        self.assertEqual(after, [{**vacancy, "employeeId": "e1"}])
+        with self.assertRaisesRegex(ValueError, "βρίσκεται ήδη"):
+            tracking.plan_attendance_staff(after, bar, "e1")
+        with self.assertRaisesRegex(ValueError, "μπάρα έχει αλλάξει"):
+            tracking.plan_attendance_staff([], bar, "e1")
+
     def test_only_yellow_bars_with_stadium_words_match_on_selected_day(self):
         day = date(2026, 11, 29)
         base = dict(Date=day, Project="ΑΡΗΣ ΓΗΠΕΔΟ", StartTime="08:00", EndTime="12:00",
