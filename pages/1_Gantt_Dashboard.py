@@ -157,14 +157,6 @@ st.html(f"<style>{tools_css}</style>")
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
 delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
 gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
-with st.container(key="gantt_tool_search"):
-    gantt_search.render_schedule_search(
-        st.session_state, get_local_today(), open_search_result,
-        key="desktop_search", label="Αναζήτηση σε όλο το πρόγραμμα",
-    )
-if not presentation_mode:
-    with st.container(key="gantt_tool_directory"):
-        employee_directory.render(st.session_state.employees)
 
 # --- ΦΙΛΤΡΟ ΟΡΑΤΟΤΗΤΑΣ ΕΠΑΝΑΛΑΜΒΑΝΟΜΕΝΩΝ ΕΡΓΩΝ ---
 # Κρύβει/εμφανίζει μόνο τις μπάρες που προέρχονται από επαναλαμβανόμενες εργασίες.
@@ -175,8 +167,27 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
     on_change=clear_bar_selection,
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
-if not presentation_mode:
-    gantt_notes.render(utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin)
+with st.container(key="gantt_tool_row"):
+    tool_count = 1 if presentation_mode else (5 if is_full_admin else 3)
+    tools = st.columns(tool_count, gap="small")
+    with tools[0], st.container(key="gantt_tool_search"):
+        gantt_search.render_schedule_search(
+            st.session_state, get_local_today(), open_search_result,
+            key="desktop_search", label="Αναζήτηση σε όλο το πρόγραμμα",
+        )
+    if not presentation_mode:
+        with tools[1], st.container(key="gantt_tool_directory"):
+            employee_directory.render(st.session_state.employees)
+        with tools[2]:
+            gantt_notes.render(
+                utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin,
+            )
+        if is_full_admin:
+            with tools[3], st.container(key="gantt_tool_transfer"):
+                transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
+            with tools[4], st.container(key="gantt_tool_time"):
+                time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(
         start_of_week, zoom_factor, gantt_height_px,
@@ -199,10 +210,6 @@ opening_search_result = st.session_state.pop("gantt_search_pending", False)
 if opening_search_result and search_bar_key:
     select_bar_for_edit(search_bar_key)
 
-with st.container(key="gantt_tool_transfer"):
-    transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
-with st.container(key="gantt_tool_time"):
-    time_mode = gantt_time_drag.render_mode(clear_bar_selection)
 time_drag_token = st.session_state.setdefault("gantt_time_drag_token", uuid.uuid4().hex) if time_mode else None
 detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}"
 
