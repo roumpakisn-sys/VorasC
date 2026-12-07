@@ -458,8 +458,10 @@ def db_update(table, id_val, new_data, old_data=None, track=True, *, confirm=Fal
     if table == 'assignments' and old_data and not new_data.get('employeeId'):
         pending_leave = st.session_state.get('pending_leave') or {}
         employee_id = old_data.get('employeeId')
-        if (employee_id and employee_id == pending_leave.get('employeeId')
-                and any(row.get('id') == id_val for row in st.session_state.get('leave_conflicts') or ())):
+        if employee_id and pending_leave.get('owner') == st.session_state.get('current_user') and any(
+            row.get('id') == id_val and row.get('employeeId') == employee_id
+            for row in st.session_state.get('leave_conflicts') or ()
+        ):
             from gantt_helpers import record_assignment_absence
             new_data['notes'] = record_assignment_absence(new_data.get('notes'), get_employee_name(employee_id))
     if track and old_data:
