@@ -113,6 +113,8 @@
     --gantt-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 65%), 0 2px 6px rgb(29 63 101 / 14%);
     --gantt-toolbar-focus: #296196;
     --gantt-toolbar-switch-on: #3879ad;
+    --gantt-toolbar-hover-tint: rgb(93 167 224 / 30%);
+    --gantt-toolbar-hover-edge: rgb(124 188 232 / 68%);
     --gantt-toolbar-radius: 1rem;
     --gantt-tool-height: 3.5rem;
     --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
@@ -143,19 +145,42 @@
     --gantt-toolbar-shadow: inset 0 1px 0 rgb(219 234 255 / 16%), 0 2px 6px rgb(8 19 34 / 28%);
     --gantt-toolbar-focus: #a6d9fd;
     --gantt-toolbar-switch-on: #4a88be;
+    --gantt-toolbar-hover-tint: rgb(111 180 239 / 24%);
+    --gantt-toolbar-hover-edge: rgb(149 207 255 / 55%);
 }
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details:not([open]) {
     border-color: transparent;
 }
 
-.st-key-gantt_tool_row :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
-.st-key-gantt_tool_row :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
+.st-key-gantt_tool_row :is(
+    :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+    :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"],
+    .st-key-gantt_current_week button
+) {
     border: 1px solid var(--gantt-toolbar-edge);
-    border-radius: var(--gantt-toolbar-radius);
+    border-radius: var(--gantt-glass-radius, var(--gantt-toolbar-radius));
+    background-color: transparent;
     box-shadow: var(--gantt-toolbar-shadow);
     -webkit-backdrop-filter: blur(12px) saturate(135%);
     backdrop-filter: blur(12px) saturate(135%);
+    transition: background-color var(--gantt-toolbar-hover-duration, 180ms) ease-out,
+        border-color var(--gantt-toolbar-hover-duration, 180ms) ease-out;
+}
+
+@media (hover: hover) {
+    .st-key-gantt_tool_row :is(
+        :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+        :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"],
+        .st-key-gantt_current_week button
+    ):hover {
+        background-color: var(--gantt-toolbar-hover-tint);
+        border-color: var(--gantt-toolbar-hover-edge);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .st-key-gantt_tool_row { --gantt-toolbar-hover-duration: 0ms; }
 }
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary [data-testid="stIconMaterial"] {
@@ -250,10 +275,6 @@
 @media (prefers-reduced-motion: no-preference) {
     .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"] {
         transition: flex-grow 100ms ease-out, flex-basis 100ms ease-out;
-    }
-
-    .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
-        transition: background-color 160ms ease, border-inline-start-color 160ms ease;
     }
 
     .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"] {
@@ -391,26 +412,17 @@
 }
 
 .st-key-gantt_current_week button {
+    --gantt-glass-radius: 50%;
     position: relative;
     box-sizing: border-box;
     width: var(--gantt-home-width);
     height: var(--gantt-home-width);
     padding: 0;
-    border: 0.25rem solid transparent;
-    border-radius: 50%;
-    background:
-        linear-gradient(150deg, #c1c2c9 0%, #e0e3e5 63%, #f5f2ef 100%) padding-box,
-        linear-gradient(145deg, #397e94, #4cb5c9 30%, #1685a7 54%, #163f6a 92%) border-box;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 65%),
-        0 0 0 1px #8f9fa9, 1px 2px 4px rgb(16 45 63 / 38%);
+    background-image: var(--gantt-toolbar-control);
 }
 
-.st-key-gantt_current_week button:is(:hover, :active) {
-    border-color: transparent;
-}
-
-.st-key-gantt_current_week button:hover {
-    filter: brightness(1.055);
+.st-key-gantt_current_week button:active {
+    background-image: var(--gantt-toolbar-active);
 }
 
 .st-key-gantt_current_week button::before,
@@ -421,7 +433,7 @@
     width: 1.45rem;
     height: 1.45rem;
     transform: translate(-50%, -50%);
-    background: #3d484e;
+    background: var(--gantt-toolbar-ink);
     pointer-events: none;
 }
 
