@@ -123,7 +123,7 @@ def render_mode(clear_selection):
         st.session_state.pop(_HANDLED_KEY, None)
         clear_selection()
 
-    enabled = st.toggle("Αλλαγή ωραρίου με σύρσιμο", key=_MODE_KEY, on_change=reset)
+    enabled = st.toggle("Ενεργοποίηση αλλαγής ωραρίου", key=_MODE_KEY, on_change=reset)
     if enabled:
         st.caption("Σύρε τη μπάρα για μετακίνηση ή τη δεξιά άκρη της για αλλαγή λήξης. Βήμα 5 λεπτών.")
     return enabled
