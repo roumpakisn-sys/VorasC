@@ -161,11 +161,19 @@
     border: 1px solid var(--gantt-toolbar-edge);
     border-radius: var(--gantt-glass-radius, var(--gantt-toolbar-radius));
     background-color: transparent;
-    box-shadow: var(--gantt-toolbar-shadow);
+    box-shadow: var(--staff-control-raised, var(--gantt-toolbar-shadow));
     -webkit-backdrop-filter: blur(12px) saturate(135%);
     backdrop-filter: blur(12px) saturate(135%);
     transition: background-color var(--gantt-toolbar-hover-duration, 180ms) ease-out,
         border-color var(--gantt-toolbar-hover-duration, 180ms) ease-out;
+}
+
+.st-key-gantt_tool_row :is(
+    :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details[open] > summary,
+    :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:checked),
+    .st-key-gantt_current_week button:active
+) {
+    box-shadow: var(--staff-control-pressed, var(--gantt-toolbar-shadow));
 }
 
 @media (hover: hover) {
@@ -265,7 +273,7 @@
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p,
 .st-key-gantt_tool_row :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
-    font-family: system-ui, "Segoe UI", sans-serif;
+    font-family: var(--staff-ui-font, system-ui, sans-serif);
     font-size: 0.875rem;
     font-weight: 650;
     line-height: 1.2;

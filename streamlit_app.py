@@ -27,7 +27,9 @@ if "current_user" not in st.session_state:
 
 if not st.session_state.authenticated:
     from app_progress import install_progress
+    from ui_shell import install_control_style
 
+    install_control_style()
     install_progress()
     st.markdown(
         "<h1 style='text-align: center; margin-top: 10vh;'>🛡️ Staff Manager Pro</h1>",
