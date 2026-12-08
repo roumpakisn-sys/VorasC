@@ -11,6 +11,18 @@ def go_to_today(clear_bar_selection):
     clear_bar_selection()
 
 
+def render_current_week_button(clear_bar_selection):
+    st.button(
+        "Τρέχουσα εβδομάδα",
+        key="gantt_current_week",
+        icon=":material/home:",
+        help="Επιστροφή στην τρέχουσα εβδομάδα",
+        on_click=go_to_today,
+        args=(clear_bar_selection,),
+        width="stretch",
+    )
+
+
 def render_gantt_controls(clear_bar_selection):
     """
     Render του πάνω control panel του Gantt.

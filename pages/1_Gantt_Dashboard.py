@@ -104,10 +104,6 @@ def clear_bar_selection():
     st.session_state.detector_version = st.session_state.get("detector_version", 0) + 1
 
 
-def go_to_today():
-    gantt_controls.go_to_today(clear_bar_selection)
-
-
 def select_bar_for_edit(bar_key):
     st.session_state.reset_edit_bar_select_next_run = False
     st.session_state.clicked_key = bar_key
@@ -172,8 +168,9 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
 with st.container(key="gantt_tool_row"):
-    tool_count = 1 if presentation_mode else (5 if is_full_admin else 3)
+    tool_count = 2 if presentation_mode else (5 if is_full_admin else 4)
     tools = st.columns(tool_count, gap="small")
+    home_column = tools[-1]
     with tools[0], st.container(key="gantt_tool_search"):
         gantt_search.render_schedule_search(
             st.session_state, get_local_today(), open_search_result,
@@ -189,8 +186,12 @@ with st.container(key="gantt_tool_row"):
         if is_full_admin:
             with tools[3], st.container(key="gantt_tool_transfer"):
                 transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
-            with tools[4], st.container(key="gantt_tool_time"):
+            with tools[4], st.container(key="gantt_tool_time_group"):
+                time_column, home_column = st.columns(2, gap="small", vertical_alignment="center")
+            with time_column, st.container(key="gantt_tool_time"):
                 time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+    with home_column:
+        gantt_controls.render_current_week_button(clear_bar_selection)
 
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(
@@ -198,7 +199,7 @@ if presentation_mode or not is_full_admin:
         visible_recurring_project_ids, search_prefix="gantt",
         detector_key=f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}_viewer",
         desktop=True, presentation_mode=presentation_mode, only_pending=only_pending,
-        email_menu=is_full_admin, on_home=go_to_today,
+        email_menu=is_full_admin,
     )
     if not presentation_mode:
         st.divider()
@@ -300,7 +301,7 @@ if transfer_mode or time_mode:
     detector_mode = "time_compact" if time_mode else "transfer_compact"
     clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
-    gantt_export.render_gantt_exports(export_html, export_data, start_of_week, on_home=go_to_today)
+    gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
     handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(
         clicked_safe_id, safe_mapping, chart_groups, view="gantt", enabled=delete_menu,
     )
@@ -318,7 +319,7 @@ else:
         desktop=True, initial_week=(filtered_assignments_by_date, wk_groups, export_data),
         opening_search=opening_search_result, on_click=handle_chart_click,
         can_refresh=lambda: not st.session_state.get("clicked_key"), only_pending=only_pending,
-        email_menu=True, on_home=go_to_today,
+        email_menu=True,
     )
 
 if st.session_state.get("clicked_key"):

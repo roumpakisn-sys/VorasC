@@ -108,6 +108,7 @@
     --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
     --gantt-tool-icon-inset: 0.55rem;
     --gantt-tool-icon-size: 0.95rem;
+    --gantt-home-width: 2.75rem;
     container: gantt-tools / inline-size;
     box-sizing: border-box;
     padding: 0.25rem 0.35rem;
@@ -137,6 +138,25 @@
     width: auto !important;
 }
 
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_tool_time_group) {
+    flex-basis: min(100%, 12rem) !important;
+}
+
+.st-key-gantt_tool_time_group [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+}
+
+.st-key-gantt_tool_time_group [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+}
+
+.st-key-gantt_tool_time_group [data-testid="stColumn"]:last-child,
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_current_week):not(:has(.st-key-gantt_tool_time_group)) {
+    flex: 0 0 var(--gantt-home-width) !important;
+}
+
 .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has([data-testid="stExpander"] > details[open]) {
     flex-grow: 3 !important;
 }
@@ -157,7 +177,15 @@
     }
 
     .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory) {
-        flex-basis: calc(100% - 31rem) !important;
+        flex-basis: calc(100% - var(--gantt-directory-reserved, 31rem)) !important;
+    }
+
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(.st-key-gantt_tool_time_group) {
+        --gantt-directory-reserved: 34.25rem;
+    }
+
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"]:has(.st-key-gantt_tool_time_group) {
+        flex-basis: 10.5rem !important;
     }
 }
 
@@ -261,10 +289,6 @@
     min-width: 0 !important;
 }
 
-.st-key-gantt_export_row [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.st-key-gantt_current_week) {
-    flex: 0 0 2.75rem !important;
-}
-
 :is(.st-key-gantt_html_export, .st-key-gantt_excel_export, .st-key-gantt_current_week) button {
     min-height: 2.75rem;
     border: 1px solid var(--staff-line, #cdddf0);
@@ -285,8 +309,8 @@
 }
 
 .st-key-gantt_current_week button {
-    width: 2.75rem;
-    height: 2.75rem;
+    width: var(--gantt-home-width);
+    height: var(--gantt-home-width);
     justify-content: center;
     gap: 0;
     padding: 0;
