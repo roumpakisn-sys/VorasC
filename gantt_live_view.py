@@ -124,8 +124,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             if not handled and on_click is not None:
                 on_click(clicked, click_map)
             if desktop:
-                gantt_export.render_gantt_html_export(html, start_of_week)
-                gantt_export.render_gantt_export(export_data, start_of_week)
+                gantt_export.render_gantt_exports(html, export_data, start_of_week)
 
         return draw_snapshot
 

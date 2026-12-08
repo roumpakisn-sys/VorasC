@@ -296,7 +296,7 @@ if transfer_mode or time_mode:
     detector_mode = "time_compact" if time_mode else "transfer_compact"
     clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
-    gantt_export.render_gantt_html_export(export_html, start_of_week)
+    gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
     handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(
         clicked_safe_id, safe_mapping, chart_groups, view="gantt", enabled=delete_menu,
     )
@@ -307,7 +307,6 @@ if transfer_mode or time_mode:
             wk_groups, st.session_state.assignments, st.session_state.employees,
             utils.save_assignment_batch, clear_bar_selection,
         )
-    gantt_export.render_gantt_export(export_data, start_of_week)
 else:
     gantt_live_view.render(
         start_of_week, zoom_factor, gantt_height_px,
