@@ -101,7 +101,7 @@
 }
 
 .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has([data-testid="stExpander"] > details[open]) {
-    flex-basis: min(100%, 30rem) !important;
+    flex-grow: 3 !important;
 }
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
@@ -111,6 +111,25 @@
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p {
     line-height: 1.2;
     overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"] {
+        transition: flex-grow 100ms ease-out;
+    }
+
+    .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
+        transition: background-color 160ms ease, border-inline-start-color 160ms ease;
+    }
+
+    .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"] {
+        animation: gantt-tool-reveal 220ms ease-out 80ms backwards;
+    }
+}
+
+@keyframes gantt-tool-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 .st-key-gantt_overview {
