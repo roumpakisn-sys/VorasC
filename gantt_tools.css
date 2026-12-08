@@ -344,13 +344,13 @@
 }
 
 :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] .gantt-placement-section {
-    background: var(--gantt-placement-section-band, #efdbe3);
-    border-inline-start-color: var(--gantt-placement-section-edge, #a56177);
+    background: var(--gantt-placement-section-band, #E1EBE5);
+    border-inline-start-color: var(--gantt-placement-section-edge, #789889);
 }
 
 :root[data-staff-theme="dark"] :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) {
-    --gantt-placement-section-band: #512e40;
-    --gantt-placement-section-edge: #ce8ba3;
+    --gantt-placement-section-band: #2b4138;
+    --gantt-placement-section-edge: #91b6a3;
 }
 
 .st-key-gantt_export_row [data-testid="stHorizontalBlock"] {
