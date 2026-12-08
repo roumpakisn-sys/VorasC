@@ -19,25 +19,26 @@ def create_gantt_excel(export_data):
     return buffer.getvalue()
 
 
-def render_gantt_export(export_data, start_of_week):
-    """Render της ενότητας συμβουλών και εξαγωγής Excel για το Gantt."""
-    hint_text = "💡 *Συμβουλές:* **1)** Κάντε κλικ σε μια μπάρα για επεξεργασία. **2)** Κρατήστε αριστερό κλικ και κάντε drag μέσα στο gantt για κίνηση δεξιά/αριστερά. **3)** Σύρετε με τη ροδέλα πάνω-κάτω για τις ημέρες. **4)** Ρυθμίστε το κάθετο μέγεθος από το slider 'Ύψος Gantt'."
+def render_gantt_exports(html_chart, export_data, start_of_week):
+    if not export_data:
+        render_gantt_html_export(html_chart, start_of_week)
+        return
 
-    if export_data:
-        col_hint, col_btn = st.columns([3, 1])
-        with col_hint:
-            st.caption(hint_text)
-        with col_btn:
-            st.download_button(
-                label="📥 Εξαγωγή (Excel)",
-                data=partial(create_gantt_excel, export_data),
-                on_click="ignore",
-                file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-            )
-    else:
-        st.caption(hint_text)
+    with st.container(key="gantt_export_row"):
+        col_html, col_excel = st.columns(2, gap="small")
+
+    with col_html:
+        render_gantt_html_export(html_chart, start_of_week)
+
+    col_excel.download_button(
+        label="📥 Εξαγωγή (Excel)",
+        data=partial(create_gantt_excel, export_data),
+        on_click="ignore",
+        file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        key="gantt_excel_export",
+    )
 
 
 def render_gantt_html_export(html_chart, start_of_week):

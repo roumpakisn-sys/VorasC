@@ -252,7 +252,16 @@
     font-weight: 700;
 }
 
-.st-key-gantt_html_export button {
+.st-key-gantt_export_row [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap;
+}
+
+.st-key-gantt_export_row [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+}
+
+:is(.st-key-gantt_html_export, .st-key-gantt_excel_export) button {
     min-height: 2.75rem;
     border: 1px solid var(--staff-line, #cdddf0);
     border-radius: 10px;
@@ -261,12 +270,12 @@
     font-weight: 650;
 }
 
-.st-key-gantt_html_export button:is(:hover, :active) {
+:is(.st-key-gantt_html_export, .st-key-gantt_excel_export) button:is(:hover, :active) {
     border-color: var(--staff-nav-accent, #1d5eb5);
     color: var(--staff-text-strong, #192e48);
 }
 
-.st-key-gantt_html_export button:focus-visible {
+:is(.st-key-gantt_html_export, .st-key-gantt_excel_export) button:focus-visible {
     outline: 2px solid var(--staff-nav-accent, #1d5eb5);
     outline-offset: 2px;
 }
