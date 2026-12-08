@@ -27,6 +27,7 @@ import placement_confirmation
 import placement_hours
 import placement_text
 import periodic_visits
+import gantt_grid_shift
 import gantt_staff_transfer
 from gantt_helpers import normalize_id_list, clean_conflict_leave_notes, get_local_today
 
@@ -110,7 +111,8 @@ tree = ast.parse(path.read_text())
 is_full_admin = True
 names = {"clear_bar_selection", "open_search_result", "preserve_context_notes", "_form_time", "_form_prefill_date",
          "_save_placement_clipboard", "_form_clipboard_payload", "clear_mobile_selection",
-         "_time_to_str", "_make_or_get_project", "_replace_local_assignments", "_gantt_target_dates"}
+         "_time_to_str", "_make_or_get_project", "_replace_local_assignments", "_gantt_target_dates",
+         "handle_chart_click"}
 for node in tree.body:
     if isinstance(node, ast.FunctionDef) and node.name in names:
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), globals())
@@ -122,6 +124,10 @@ links = ''.join(f'<a class="mygantt-bar" id="{ident}" href="#" style="display:bl
 clicked = "" if st.session_state.get("fixture_headless") else click_detector('<div>'+links+'</div>', key="fixture_bars")
 state_key = "clicked_key" if view == "desktop" else "mobile_clicked_key"
 select_key = "edit_bar_select_widget" if view == "desktop" else "mobile_edit_select_widget"
+if view == "desktop" and (grid_event := st.session_state.pop("fixture_grid_event", None)):
+    start_of_week = date(2026, 11, 16)
+    transfer_mode = time_mode = presentation_mode = False
+    handle_chart_click(grid_event, mapping)
 if clicked and clicked != st.session_state.get("fixture_last"):
     st.session_state.fixture_last = clicked
     st.session_state[state_key] = mapping[clicked]
