@@ -362,6 +362,27 @@ def _form_prefill_date(raw, fallback):
     return utils.safe_date_parse(raw) or fallback
 
 
+def _scroll_to_placement_form(heading_id):
+    components.html(
+        f"""<script>
+        // {uuid.uuid4()}
+        setTimeout(function () {{
+            const parent = window.parent;
+            const heading = parent.document.getElementById({heading_id!r});
+            if (!heading) return;
+            const toolbar = parent.document.querySelector('.st-key-gantt_tool_row');
+            if (toolbar) {{
+                const top = parseFloat(parent.getComputedStyle(toolbar.parentElement).top) || 0;
+                heading.style.scrollMarginBlockStart = (top + toolbar.offsetHeight + 8) + 'px';
+            }}
+            heading.scrollIntoView({{behavior: 'smooth', block: 'start'}});
+        }}, 200);
+        </script>""",
+        height=0,
+        width=0,
+    )
+
+
 def _form_clipboard_payload(*, first_date, mode, duration, extra_dates,
                             project_id, custom_project, employee_ids, color_name,
                             notes, is_general, use_arrival, arrival_time,
@@ -407,16 +428,7 @@ if not presentation_mode:
             grid_prefill = st.session_state.pop(gantt_grid_shift.PREFILL_KEY, None)
             if grid_prefill:
                 st.session_state[f"qa_date_{qa_rc}"], st.session_state[f"qa_start_{qa_rc}"] = grid_prefill
-                components.html(
-                    """<script>
-                    setTimeout(function () {
-                        const heading = window.parent.document.getElementById('gantt-new-placement');
-                        if (heading) heading.scrollIntoView({behavior: 'smooth', block: 'start'});
-                    }, 200);
-                    </script>""",
-                    height=0,
-                    width=0,
-                )
+                _scroll_to_placement_form("gantt-new-placement")
             qa_prefill = st.session_state.get("qa_form_prefill") or {}
             text_draft = qa_prefill.get("from_text", False)
             with st.expander("Συμπλήρωση από κείμενο"):
@@ -737,27 +749,10 @@ if not presentation_mode:
             placement_receipt.render("desktop", open_search_result)
 
         with col_edit:
-            st.subheader("✏️ Επεξεργασία Μπάρας της Εβδομάδας")
+            st.subheader("✏️ Επεξεργασία Μπάρας της Εβδομάδας", anchor="gantt-edit-placement")
 
             if st.session_state.get("trigger_scroll"):
-                components.html(
-                    f"""
-                    <script>
-                        // Μοναδικό ID Εκτέλεσης: {uuid.uuid4()}
-                        setTimeout(function() {{
-                            const headers = window.parent.document.querySelectorAll('h3');
-                            for (let i = 0; i < headers.length; i++) {{
-                                if(headers[i].innerText && headers[i].innerText.includes('Επεξεργασία Μπάρας')) {{
-                                    headers[i].scrollIntoView({{behavior: 'smooth', block: 'start'}});
-                                    break;
-                                }}
-                            }}
-                        }}, 200);
-                    </script>
-                    """,
-                    height=0,
-                    width=0,
-                )
+                _scroll_to_placement_form("gantt-edit-placement")
                 st.session_state.trigger_scroll = False
 
             if not wk_groups:
