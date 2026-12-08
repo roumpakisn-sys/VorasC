@@ -30,9 +30,9 @@
 
 :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) {
     --gantt-tool-color: var(--gantt-tool-accent);
-    --gantt-tool-border: var(--staff-line, #dce5f0);
-    --gantt-tool-bg: var(--staff-surface, #f8fafd);
-    --gantt-tool-highlight: var(--staff-nav-current, #eaf1fd);
+    --gantt-tool-border: var(--gantt-toolbar-line, var(--staff-line, #dce5f0));
+    --gantt-tool-bg: var(--gantt-toolbar-control, var(--staff-surface, #f8fafd));
+    --gantt-tool-highlight: var(--gantt-toolbar-active, var(--staff-nav-current, #eaf1fd));
 }
 
 :root[data-staff-theme="dark"] :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) {
@@ -92,11 +92,37 @@
     outline-offset: 2px;
 }
 
+[data-testid="stMain"] [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_tool_row) {
+    position: sticky;
+    inset-block-start: 3.75rem;
+    z-index: 20;
+    margin-block-end: -0.625rem;
+}
+
 .st-key-gantt_tool_row {
+    --gantt-toolbar-surface: #edf4fc;
+    --gantt-toolbar-line: #cdddf0;
+    --gantt-toolbar-control: #f7fbff;
+    --gantt-toolbar-active: #deebfc;
     --gantt-tool-height: 3.5rem;
     --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
     --gantt-tool-icon-inset: 0.55rem;
     --gantt-tool-icon-size: 0.95rem;
+    box-sizing: border-box;
+    padding: 0.25rem 0.35rem;
+    border: 1px solid var(--gantt-toolbar-line);
+    border-radius: 12px;
+    background: var(--gantt-toolbar-surface);
+    box-shadow: 0 3px 12px rgb(25 54 89 / 12%);
+    max-block-size: calc(100dvh - 9rem);
+    overflow-y: auto;
+}
+
+:root[data-staff-theme="dark"] .st-key-gantt_tool_row {
+    --gantt-toolbar-surface: #192941;
+    --gantt-toolbar-line: #3a5270;
+    --gantt-toolbar-control: #22354f;
+    --gantt-toolbar-active: #2e4767;
 }
 
 .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) {
@@ -116,6 +142,12 @@
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
     min-height: calc(var(--gantt-tool-height) - 2px);
+}
+
+.st-key-gantt_tool_row [data-testid="stExpander"] > details > [data-testid="stExpanderDetails"] {
+    max-block-size: min(45dvh, 24rem);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
 }
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p,

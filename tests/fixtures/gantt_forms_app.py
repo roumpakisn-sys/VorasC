@@ -112,7 +112,7 @@ is_full_admin = True
 names = {"clear_bar_selection", "open_search_result", "preserve_context_notes", "_form_time", "_form_prefill_date",
          "_save_placement_clipboard", "_form_clipboard_payload", "clear_mobile_selection",
          "_time_to_str", "_make_or_get_project", "_replace_local_assignments", "_gantt_target_dates",
-         "handle_chart_click"}
+         "handle_chart_click", "_scroll_to_placement_form"}
 for node in tree.body:
     if isinstance(node, ast.FunctionDef) and node.name in names:
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), globals())
