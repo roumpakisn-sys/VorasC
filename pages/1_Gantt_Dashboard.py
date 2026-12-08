@@ -32,7 +32,6 @@ if not st.session_state.get("authenticated"):
 import config
 import utils
 import gantt_bar_delete
-import gantt_grid_shift
 import gantt_html
 import gantt_live_sync
 import gantt_live_view
@@ -221,13 +220,6 @@ detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_heigh
 
 def handle_chart_click(event, safe_mapping):
     if not event:
-        return
-    if event.startswith(gantt_grid_shift.EVENT_PREFIX):
-        if (is_full_admin and not presentation_mode and not transfer_mode and not time_mode
-                and gantt_grid_shift.prefill(st.session_state, event, start_of_week)):
-            clear_bar_selection()
-            st.session_state.skip_remote_sync_once = True
-            st.rerun()
         return
     if transfer_mode and event.startswith(gantt_staff_transfer.DROP_PREFIX):
         try:
@@ -431,10 +423,6 @@ if not presentation_mode:
             if "qa_rc" not in st.session_state:
                 st.session_state.qa_rc = 0
             qa_rc = st.session_state.qa_rc
-            grid_prefill = st.session_state.pop(gantt_grid_shift.PREFILL_KEY, None)
-            if grid_prefill:
-                st.session_state[f"qa_date_{qa_rc}"], st.session_state[f"qa_start_{qa_rc}"] = grid_prefill
-                _scroll_to_placement_form("gantt-new-placement")
             qa_prefill = st.session_state.get("qa_form_prefill") or {}
             text_draft = qa_prefill.get("from_text", False)
             with st.expander("Συμπλήρωση από κείμενο"):
@@ -499,7 +487,7 @@ if not presentation_mode:
                 st.html('<h4 class="gantt-placement-section">Ημερομηνίες</h4>')
                 add_date = st.date_input(
                     "Πρώτη ημερομηνία",
-                    value=None if grid_prefill else _form_prefill_date(qa_prefill.get("first_date"), None),
+                    value=_form_prefill_date(qa_prefill.get("first_date"), None),
                     key=f"qa_date_{qa_rc}",
                 )
                 duration_days = 1
@@ -602,7 +590,7 @@ if not presentation_mode:
                     )
                 with c_start:
                     t_start = st.time_input(
-                        "Έναρξη", value=(None if grid_prefill or (text_draft and not qa_prefill.get("start_time"))
+                        "Έναρξη", value=(None if text_draft and not qa_prefill.get("start_time")
                                          else _form_time(qa_prefill.get("start_time"), "09:00")),
                         key=f"qa_start_{qa_rc}",
                     )

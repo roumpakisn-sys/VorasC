@@ -1,12 +1,8 @@
 import ast
-from datetime import date, time
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
-
-import gantt_grid_shift
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "pages" / "1_Gantt_Dashboard.py"
@@ -38,14 +34,10 @@ class DesktopGanttClicks(unittest.TestCase):
         self.env = {
             "st": SimpleNamespace(session_state=self.state, rerun=self.rerun),
             "gantt_html": SimpleNamespace(BAR_CLICK_PREFIX=prefix),
-            "gantt_grid_shift": gantt_grid_shift,
             "gantt_staff_transfer": SimpleNamespace(DROP_PREFIX="gantt_staff_drop:", pick_bar=self.pick),
             "gantt_time_drag": SimpleNamespace(DROP_PREFIX="gantt_time_drop:"),
             "transfer_mode": False,
             "time_mode": False,
-            "is_full_admin": True,
-            "presentation_mode": False,
-            "start_of_week": date(2026, 11, 16),
             "wk_groups": self.groups,
         }
         exec(compile(ast.Module(body=functions, type_ignores=[]), str(PAGE), "exec"), self.env)
@@ -88,24 +80,9 @@ class DesktopGanttClicks(unittest.TestCase):
         self.rerun.assert_not_called()
         self.assertNotIn("clicked_key", self.state)
 
-    def test_grid_click_prefills_the_visible_day_and_ignores_replay(self):
-        event = gantt_grid_shift.EVENT_PREFIX + "2026-11-19:720:a"
-        self.env["handle_chart_click"](event, self.mapping)
-        self.assertEqual(self.state[gantt_grid_shift.PREFILL_KEY], (date(2026, 11, 19), time(12)))
-        self.assertTrue(self.state.skip_remote_sync_once)
-        self.assertIsNone(self.state.clicked_key)
-        self.env["handle_chart_click"](event, self.mapping)
-        self.rerun.assert_called_once()
-
-    def test_grid_click_rejects_out_of_week_dates_and_other_modes(self):
-        handle = self.env["handle_chart_click"]
-        for value in ("2026-11-24:720:a", "2026-11-19:722:b", "2026-11-19:1440:c", "invalid"):
-            handle(gantt_grid_shift.EVENT_PREFIX + value, self.mapping)
-        for flag, value in (("transfer_mode", True), ("time_mode", True), ("presentation_mode", True),
-                            ("is_full_admin", False)):
-            before = self.env[flag]
-            self.env[flag] = value
-            handle(gantt_grid_shift.EVENT_PREFIX + "2026-11-19:720:a", self.mapping)
-            self.env[flag] = before
-        self.assertNotIn(gantt_grid_shift.PREFILL_KEY, self.state)
+    def test_legacy_grid_click_keeps_the_existing_selection_and_draft(self):
+        self.state.clicked_key = "group-1"
+        previous = dict(self.state)
+        self.env["handle_chart_click"]("gantt_grid_shift:2026-11-19:720:a", self.mapping)
+        self.assertEqual(self.state, previous)
         self.rerun.assert_not_called()
