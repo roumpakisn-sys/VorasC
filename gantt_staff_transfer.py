@@ -126,7 +126,7 @@ def render_mode(clear_selection):
         clear_selection()
 
     enabled = st.toggle(
-        "Ενεργοποίηση μεταφοράς προσωπικού", key="gantt_staff_transfer_mode", on_change=reset,
+        "Μεταφορά προσωπικού μεταξύ μπαρών", key="gantt_staff_transfer_mode", on_change=reset,
     )
     if enabled:
         st.caption("**Σύρε ένα όνομα πάνω σε μπάρα** για ανάθεση ή μεταφορά. "
