@@ -758,8 +758,13 @@ if not presentation_mode:
 
             placement_receipt.render("desktop", open_search_result)
 
-        with col_edit:
-            st.subheader("✏️ Επεξεργασία Μπάρας της Εβδομάδας", anchor="gantt-edit-placement")
+        with col_edit, st.container(key="gantt_edit_placement"):
+            st.html("""
+                <header class="gantt-placement-heading" id="gantt-edit-placement">
+                    <span class="gantt-placement-icon" aria-hidden="true">✎</span>
+                    <h3>Επεξεργασία Μπάρας της Εβδομάδας</h3>
+                </header>
+            """)
 
             if st.session_state.get("trigger_scroll"):
                 _scroll_to_placement_form("gantt-edit-placement")
@@ -818,7 +823,7 @@ if not presentation_mode:
                         target_group, utils.save_assignment_batch, clear_bar_selection,
                         key=f"confirm_customer_{edit_key}",
                     )
-                    st.markdown("⚡ **Γρήγορη Μετακίνηση**")
+                    st.html('<h4 class="gantt-placement-section">⚡ Γρήγορη Μετακίνηση</h4>')
                     move_spacing_key = f"desktop_move_{edit_key}"
                     move_spacing_override = periodic_visits.spacing_review_control(move_spacing_key, in_form=False)
                     qm_c1, qm_c2, qm_c3, qm_c4 = st.columns(4)
@@ -875,6 +880,7 @@ if not presentation_mode:
                             st.rerun()
 
                     with st.form(f"quick_edit_{edit_key}"):
+                        st.html('<h4 class="gantt-placement-section">Ημερομηνία και έργο</h4>')
                         edit_date = st.date_input(
                             "Αλλαγή Ημερομηνίας",
                             value=_form_prefill_date(edit_prefill.get("first_date"), target_group["Date"]),
@@ -935,6 +941,7 @@ if not presentation_mode:
                         pasted_emp_ids = [
                             eid for eid in edit_prefill.get("employee_ids", []) if eid in edit_options
                         ]
+                        st.html('<h4 class="gantt-placement-section">Προσωπικό και ρόλοι</h4>')
                         edit_emps = st.multiselect(
                             "Αλλαγή Προσωπικού (Προαιρετικό)",
                             options=edit_options,
@@ -960,6 +967,7 @@ if not presentation_mode:
                             defaults=(edit_prefill.get("support_roles") if edit_prefill else target_support_roles),
                         )
 
+                        st.html('<h4 class="gantt-placement-section">Χρώμα, παρατηρήσεις και εταιρεία</h4>')
                         e_color_col, e_notes_col = st.columns(2)
                         with e_color_col:
                             default_color_idx = list(config.BASIC_COLORS.keys()).index(target_group["ColorName"]) if target_group["ColorName"] in config.BASIC_COLORS else 0
@@ -986,6 +994,7 @@ if not presentation_mode:
                             edit_company_choice, config.BASIC_COLORS[edit_color], edit_periodic_task,
                             st.session_state.get("recurring_patterns", []),
                         )
+                        st.html('<h4 class="gantt-placement-section">Ωράριο</h4>')
                         e_arr, e_start, e_end = st.columns(3)
                         existing_arr = target_group.get("ArrivalTime", "")
                         with e_arr:
@@ -1016,8 +1025,7 @@ if not presentation_mode:
                             key=f"edit_is_general_{edit_key}",
                         )
 
-                        st.markdown("---")
-                        st.write("🛑 **Ακύρωση / Διαγραφή Βάρδιας (Διαγράμμιση)**")
+                        st.html('<h4 class="gantt-placement-section">🛑 Ακύρωση / Διαγραφή Βάρδιας (Διαγράμμιση)</h4>')
                         c_canc1, c_canc2 = st.columns([1, 2])
                         with c_canc1:
                             e_is_cancelled = st.checkbox(
@@ -1032,7 +1040,7 @@ if not presentation_mode:
                                 key=f"edit_cancel_reason_{edit_key}",
                             )
 
-                        st.markdown("---")
+                        st.html('<h4 class="gantt-placement-section">Επιβεβαίωση πελάτη</h4>')
                         target_confirmation = target_group.get("CustomerConfirmation")
                         edit_confirmation = placement_confirmation.inputs(
                             key=f"edit_customer_{edit_key}", default=target_confirmation,
