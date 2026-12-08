@@ -89,4 +89,5 @@ def render_gantt_html_export(html_chart, start_of_week):
         file_name=f"gantt_programma_{start_of_week.strftime('%Y_%m_%d')}.html",
         mime="text/html",
         use_container_width=True,
+        key="gantt_html_export",
     )

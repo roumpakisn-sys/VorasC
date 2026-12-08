@@ -9,7 +9,6 @@ from st_click_detector import click_detector
 import database
 import gantt_bar_delete
 import gantt_engine
-import gantt_excel_export
 import gantt_export
 import gantt_filters
 import gantt_html
@@ -20,7 +19,7 @@ import gantt_search
 import placement_confirmation
 import stadium_tracking
 import utils
-from gantt_helpers import assignment_color, get_local_today
+from gantt_helpers import assignment_color
 
 
 def _refresh():
@@ -92,9 +91,9 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
     def build(*, first_render):
         delete_menu = on_click is not None and not presentation_mode and gantt_bar_delete.can_delete(state)
         if first_render and initial_week is not None:
-            assignments, groups, export_data = initial_week
+            _, groups, export_data = initial_week
         else:
-            assignments, groups, export_data = week_data(
+            _, groups, export_data = week_data(
                 start_of_week, zoom_factor, visible_project_ids, search_target,
                 presentation_mode=presentation_mode,
             )
@@ -115,11 +114,6 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         )
         click_map = {value: key for key, value in ids.items()}
 
-        visual_download = (
-            gantt_excel_export.prepare_visual_gantt_download(groups, start_of_week)
-            if desktop and groups else None
-        )
-
         def draw_snapshot():
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
@@ -131,11 +125,6 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 on_click(clicked, click_map)
             if desktop:
                 gantt_export.render_gantt_html_export(html, start_of_week)
-                gantt_excel_export.render_employee_day_excel_export(get_local_today())
-                gantt_excel_export.render_visual_gantt_month_export(assignments, start_of_week)
-                gantt_excel_export.render_visual_gantt_excel_export(
-                    groups, start_of_week, get_download=visual_download,
-                )
                 gantt_export.render_gantt_export(export_data, start_of_week)
 
         return draw_snapshot

@@ -40,7 +40,6 @@ import gantt_live_view
 import gantt_history
 import gantt_controls
 import gantt_export
-import gantt_excel_export
 import gantt_filters
 import gantt_notes
 import gantt_search
@@ -308,9 +307,6 @@ if transfer_mode or time_mode:
             wk_groups, st.session_state.assignments, st.session_state.employees,
             utils.save_assignment_batch, clear_bar_selection,
         )
-    gantt_excel_export.render_employee_day_excel_export(get_local_today())
-    gantt_excel_export.render_visual_gantt_month_export(filtered_assignments_by_date, start_of_week)
-    gantt_excel_export.render_visual_gantt_excel_export(wk_groups, start_of_week)
     gantt_export.render_gantt_export(export_data, start_of_week)
 else:
     gantt_live_view.render(
