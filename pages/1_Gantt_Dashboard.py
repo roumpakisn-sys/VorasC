@@ -185,9 +185,11 @@ with st.container(key="gantt_tool_row"):
             )
         if is_full_admin:
             with tools[3], st.container(key="gantt_tool_transfer"):
-                transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
+                with st.expander("Μεταφορά προσωπικού μεταξύ μπαρών"):
+                    transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
             with tools[4], st.container(key="gantt_tool_time"):
-                time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+                with st.expander("Αλλαγή ωραρίου με σύρσιμο"):
+                    time_mode = gantt_time_drag.render_mode(clear_bar_selection)
 
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(
