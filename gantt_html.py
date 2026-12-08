@@ -319,6 +319,13 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           box-shadow:0 10px 24px rgb(15 23 42 / 16%);
           font-family:"Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
       }
+      @media (prefers-reduced-motion: no-preference) {
+          .gantt-chart[data-gantt-animate] { animation:gantt-chart-appear 180ms ease-out; }
+          @keyframes gantt-chart-appear {
+              from { opacity:.58; }
+              to { opacity:1; }
+          }
+      }
       .gantt-calendar-heading, .gantt-calendar-row { display:flex; min-width:max-content; }
       .gantt-calendar-heading {
           position:sticky; top:0; z-index:100;
@@ -1109,7 +1116,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       } else if (savedScrollLeft !== null) {
           s.scrollLeft = parseFloat(savedScrollLeft);
       } else {
-          setTimeout(function(){ s.scrollLeft = s.scrollWidth * 0.10; }, 50);
+          s.scrollLeft = s.scrollWidth * 0.10;
       }
 
       if (!target && savedScrollTop !== null) {
@@ -1726,6 +1733,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       try {
         if (window.parent !== window) {
           const appRoot = window.parent.document.documentElement;
+          if (window.frameElement?.closest('.st-key-gantt_chart_frame')) {
+            s.setAttribute('data-gantt-animate', '');
+          }
           const applyTheme = () => {
             document.documentElement.dataset.staffTheme = appRoot.dataset.staffTheme || "";
           };

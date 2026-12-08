@@ -8,7 +8,6 @@ import re
 import hashlib
 import base64
 from pathlib import Path
-from st_click_detector import click_detector
 
 # --- INITIALIZATION & ΑΣΠΙΔΑ ΑΣΦΑΛΕΙΑΣ ---
 if "authenticated" not in st.session_state:
@@ -155,6 +154,7 @@ def preserve_context_notes(original_notes, edited_notes):
 tools_css = (Path(__file__).resolve().parents[1] / "gantt_tools.css").read_text(encoding="utf-8")
 st.html(f"<style>{tools_css}</style>")
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
+st.html(f"<style>.st-key-gantt_chart_frame {{ --gantt-chart-height: {gantt_height_px}px; }}</style>")
 delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
 gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
 
@@ -299,7 +299,7 @@ if transfer_mode or time_mode:
         time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
     )
     detector_mode = "time_compact" if time_mode else "transfer_compact"
-    clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
+    clicked_safe_id = gantt_live_view.render_desktop_chart(html_chart, f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
     gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
     handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(

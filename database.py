@@ -17,7 +17,7 @@ def inject_silent_refresh_css():
     οπτικά εφέ φόρτωσης του Streamlit (το γκριζάρισμα και το Running...).
     Έτσι, το Auto-Polling λειτουργεί 100% αόρατα στο παρασκήνιο!
     """
-    st.markdown(
+    st.html(
         """
         <style>
         /* Εξαφανίζει το εικονίδιο 'Running...' πάνω δεξιά */
@@ -39,7 +39,6 @@ def inject_silent_refresh_css():
         }
         </style>
         """,
-        unsafe_allow_html=True
     )
 
 def to_timestamp(iso_str):

@@ -78,6 +78,11 @@ def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
     return assignments, groups, export_data
 
 
+def render_desktop_chart(html, detector_key):
+    with st.container(key="gantt_chart_frame"):
+        return click_detector(html, key=detector_key)
+
+
 def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
            initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False, email_menu=False):
@@ -117,7 +122,10 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         def draw_snapshot():
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
-            clicked = click_detector(html, key=detector_key)
+            if desktop:
+                clicked = render_desktop_chart(html, detector_key)
+            else:
+                clicked = click_detector(html, key=detector_key)
             handled = gantt_history.handle_click(clicked, click_map, visible_groups) or gantt_bar_delete.handle_click(
                 clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
             )
