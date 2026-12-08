@@ -224,7 +224,7 @@
     to { opacity: 1; }
 }
 
-.st-key-gantt_new_placement {
+:is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) {
     --gantt-placement-ink: var(--staff-text-strong, #192e48);
     --gantt-placement-line: var(--staff-line, #dce5f0);
     --gantt-placement-accent: var(--staff-nav-accent, #1d5eb5);
@@ -264,7 +264,7 @@
     font-weight: 700;
 }
 
-.st-key-gantt_new_placement [data-testid="stForm"] {
+:is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] {
     border-color: var(--gantt-placement-line);
     border-radius: 10px;
 }
