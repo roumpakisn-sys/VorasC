@@ -101,25 +101,6 @@ class InlineFormTests(unittest.TestCase):
         self.assertEqual(saved["arrivalTime"], "06:50")
         self.assertEqual(saved["endTime"], "12:00")
 
-    def test_grid_click_prefills_the_regular_form_and_waits_for_save(self):
-        app = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"))
-        app.session_state["fixture_headless"] = True
-        app.session_state["fixture_show_add"] = True
-        app.run()
-        app.session_state["fixture_grid_event"] = "gantt_grid_shift:2026-11-19:725:first"
-        app.run()
-        self.assertFalse(app.exception)
-        date_input = app.date_input(key="qa_date_0")
-        time_input = app.time_input(key="qa_start_0")
-        self.assertEqual(date_input.value, date(2026, 11, 19))
-        self.assertEqual(time_input.value, time(12, 5))
-        self.assertTrue(date_input.proto.set_value and time_input.proto.set_value)
-        self.assertEqual(app.session_state.save_calls, [])
-        self.button(app, "✅ Καταχώρηση").click().run()
-        self.assertFalse(app.exception)
-        saved, = app.session_state.save_calls[0]["new"]
-        self.assertEqual((saved["date"], saved["startTime"]), (date(2026, 11, 19), "12:05"))
-
     def test_inline_save_keeps_both_workers_and_optional_contacts(self):
         for view in ("desktop", "mobile"):
             with self.subTest(view=view):

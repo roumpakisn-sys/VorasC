@@ -24,10 +24,9 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False,
-                     delete_menu=False, day_notes_html=None, grid_click_events=False):
+                     delete_menu=False, day_notes_html=None):
     import gantt_bar_delete
     import gantt_email
-    import gantt_grid_shift
     import gantt_history
     import gantt_preview_background
     import placement_company
@@ -786,11 +785,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             bg_color_row = "var(--gantt-surface, #ffffff)"
 
         today_attr = " data-today" if is_today else ""
-        grid_date = f" data-gantt-grid-day='{curr_date.isoformat()}'" if grid_click_events else ""
         html += (
             f"<div class='gantt-calendar-row'{today_attr} style='--gantt-row-bg: {bg_color_row}; min-height: {row_height}px;'>"
             f"<div class='gantt-calendar-side'{unassign_attr}>{label_html}</div>"
-            f"<div class='gantt-timeline-row'{grid_date}>"
+            "<div class='gantt-timeline-row'>"
         )
 
         for g, lane_idx in group_lanes:
@@ -1079,15 +1077,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"data-gantt-bar-click-event='{BAR_CLICK_PREFIX}' hidden></a>"
         )
 
-    if grid_click_events:
-        html += (
-            "<a href='javascript:void(0);' id='gantt-grid-event' "
-            f"data-gantt-grid-event='{gantt_grid_shift.EVENT_PREFIX}' "
-            f"data-first-minute='{gantt_grid_shift.FIRST_MINUTE}' "
-            f"data-last-minute='{gantt_grid_shift.LAST_MINUTE}' "
-            f"data-step-minutes='{gantt_grid_shift.STEP_MINUTES}' hidden></a>"
-        )
-
     if staff_drag_token:
         html += "<a href='javascript:void(0);' id='gantt-staff-drop-event' data-staff-drop-event style='display:none'></a>"
 
@@ -1137,7 +1126,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var actionButton = document.getElementById('gantt-floating-actions');
       var actionBar = null;
       var barClickEvent = document.querySelector('[data-gantt-bar-click-event]');
-      var gridClickEvent = document.querySelector('[data-gantt-grid-event]');
       var historyEvent = document.querySelector('[data-gantt-history-event]');
       var deleteEvent = document.querySelector('[data-gantt-delete-event]');
       var actionTimer;
@@ -1627,24 +1615,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         }
       }
 
-      function onEmptyGridClick(e) {
-        var cell = e.target;
-        if (!gridClickEvent || !gridClickEvent.onclick || !cell.matches('[data-gantt-grid-day]') ||
-            !s.contains(cell) || e.detail !== 1 || e.button !== 0 || e.altKey || e.ctrlKey ||
-            e.metaKey || e.shiftKey || window.gIsDragging || moved || Date.now() < blockBarClickUntil) return;
-
-        var rect = cell.getBoundingClientRect();
-        var fraction = (e.clientX - rect.left) / rect.width;
-        if (rect.width <= 0 || fraction < 0 || fraction >= 1) return;
-        var first = Number(gridClickEvent.dataset.firstMinute);
-        var last = Number(gridClickEvent.dataset.lastMinute);
-        var step = Number(gridClickEvent.dataset.stepMinutes);
-        var minute = Math.min(last - step, first + Math.round(fraction * (last - first) / step) * step);
-        var nonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
-        gridClickEvent.id = gridClickEvent.dataset.ganttGridEvent + cell.dataset.ganttGridDay + ':' + minute + ':' + nonce;
-        gridClickEvent.click();
-      }
-
       function onClickCapture(e) {
         if (e.target === actionButton) {
           e.preventDefault();
@@ -1682,10 +1652,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         closeBarMenu();
 
         var link = findActionBar(e.target);
-        if (!link) {
-          onEmptyGridClick(e);
-          return;
-        }
+        if (!link) return;
         if (e.detail && (window.gIsDragging || moved || Date.now() < blockBarClickUntil)) {
           e.preventDefault();
           e.stopPropagation();
