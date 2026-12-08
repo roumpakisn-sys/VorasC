@@ -1,5 +1,5 @@
 (() => {
-  const host = window.parent;
+  const host = window;
   const doc = host.document;
   if (host.staffAppProgress?.start) return;
   // A tab open during deployment can still have the older panel mounted.
@@ -15,6 +15,11 @@
       box-shadow:0 8px 26px rgb(15 23 42 / 14%); font-size:.86rem; font-weight:700;
     }
     #staff-app-progress[hidden] { display:none; }
+    @media (prefers-reduced-motion: no-preference) {
+      #staff-app-progress:not([hidden]) { animation:staff-app-progress-appear 160ms ease-out; }
+      .st-key-background_save_panel { transition:top 160ms ease-out; }
+    }
+    @keyframes staff-app-progress-appear { from { opacity:0; } to { opacity:1; } }
     #staff-app-progress .staff-app-progress-track {
       display:block; width:100%; height:.45rem; margin-top:.4rem;
       border-radius:1rem; overflow:hidden;
@@ -49,6 +54,7 @@
 
   const labels = {
     page: "Φόρτωση σελίδας…",
+    refresh: "Ανανέωση προγράμματος…",
     save: "Αποθήκευση…",
   };
   const displayTime = 240;
@@ -116,6 +122,9 @@
   function buttonKind(button) {
     if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return null;
     const caption = button.textContent.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    if (/αμεση ανανεωση|ενημερωση προγραμματος/.test(caption)) return "refresh";
+    if (button.closest?.(".st-key-gantt_overview, .st-key-gantt_current_week") &&
+        /πριν|μετα|σημερα|τρεχουσα εβδομαδα/.test(caption)) return "refresh";
     if (/εισοδος|αποσυνδεση|προγραμματισε|ανοιγμα εργασιας/.test(caption)) return "page";
     if (/αποθηκευ|καταχωρ|δημιουργ|προσθηκη|εφαρμογη|επιβεβαιωση|εγκριση|εισαγωγ|διαγραφ|αφαιρεση|αναθεση|μετακινηση|μεταφορα|διακοπη επαναληψεων|undo|redo/.test(caption)) return "save";
     return null;
@@ -144,7 +153,7 @@
   host.addEventListener("staff-app-save", () => start("save"));
   host.addEventListener("popstate", () => { if (path !== host.location.pathname) start("page"); });
 
-  // Keep the click handlers on the parent page when Streamlit replaces the iframe.
+  // Keep the handlers in the app document across reruns.
   host.staffAppProgress = {start};
   if (busy()) start("page");
 })();

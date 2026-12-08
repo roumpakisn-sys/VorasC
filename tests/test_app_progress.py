@@ -52,7 +52,7 @@ const host = {
     disconnect() { if (activeObserver === this) activeObserver = undefined; }
   },
 };
-const context = {window: {parent: host}};
+const context = {window: host};
 const setState = value => { state = value; activeObserver?.callback(); };
 function advance(ms) {
   const end = clock + ms;
@@ -91,6 +91,13 @@ advance(1200);
 assert.equal(panel.hidden, false);
 setState("notRunning");
 advance(0);
+assert.equal(panel.hidden, true);
+
+click({textContent: "🔄 Άμεση Ανανέωση", getAttribute: () => null});
+assert.equal(text(), "Ανανέωση προγράμματος…");
+setState("running");
+setState("notRunning");
+advance(240);
 assert.equal(panel.hidden, true);
 
 click(null, {origin: host.location.origin, target: "", pathname: "/Management", search: ""});

@@ -4,11 +4,12 @@ from pathlib import Path
 _PROGRESS_SCRIPT = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
 
 
-def progress_markup():
-    return f"<script>{_PROGRESS_SCRIPT}</script>"
-
-
 def install_progress():
-    import streamlit.components.v1 as components
+    import streamlit as st
 
-    components.html(progress_markup(), height=0, width=0)
+    st.html(
+        '<style>[data-testid="stElementContainer"]:has(#staff-progress-mount) { display: none; }</style>'
+        '<span id="staff-progress-mount" hidden></span>'
+        f"<script>{_PROGRESS_SCRIPT}</script>",
+        unsafe_allow_javascript=True,
+    )

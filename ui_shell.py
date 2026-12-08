@@ -195,7 +195,7 @@ def render_aris_stadium_header():
 def setup_shared_ui(show_menu=False, menu_options=None):
     import utils
     import background_saves
-    from app_progress import progress_markup
+    from app_progress import install_progress
 
     st.markdown("""
     <style>
@@ -525,8 +525,9 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     setInterval(updateClock, 1000);
 
     </script>
-    """ + progress_markup(), height=0, width=0)
+    """, height=0, width=0)
 
+    install_progress()
     background_saves.render_progress(st)
 
     st.sidebar.title("STAFF.PRO")
