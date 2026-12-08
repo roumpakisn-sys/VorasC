@@ -1,7 +1,6 @@
 import io
 import math
 from datetime import date, datetime, timedelta
-from functools import partial
 
 import streamlit as st
 
@@ -724,96 +723,6 @@ def create_visual_gantt_month_excel(assignments_by_date, selected_month, slot_mi
     return buffer.getvalue()
 
 
-def prepare_visual_gantt_download(wk_groups, start_of_week):
-    # The download thread cannot read Streamlit's session state. Keep the labels
-    # from the same chart snapshot as the groups.
-    week = [start_of_week + timedelta(days=offset) for offset in range(7)]
-    day_labels = {day: _day_left_label(day) for day in week}
-    return partial(create_visual_gantt_excel, wk_groups, start_of_week, day_labels=day_labels)
-
-
-def render_visual_gantt_excel_export(wk_groups, start_of_week, *, get_download=None):
-    """Κουμπί εξαγωγής οπτικού Gantt σε Excel με συγχωνευμένα κελιά για την τρέχουσα εβδομάδα."""
-    if not wk_groups:
-        return
-
-    if get_download is None:
-        get_download = prepare_visual_gantt_download(wk_groups, start_of_week)
-    st.download_button(
-        label="📊 Εξαγωγή Gantt σε Excel με μπάρες",
-        data=get_download,
-        on_click="ignore",
-        file_name=f"Gantt_Bars_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    )
-
-
-def render_visual_gantt_month_export(assignments_by_date, default_date):
-    """Επιλογή μήνα και εξαγωγή όλων των εβδομάδων του μήνα σε ξεχωριστά sheets."""
-    assignments_by_date = assignments_by_date or {}
-    default_month = _month_start(default_date)
-    month_options = _month_options(assignments_by_date, default_month)
-
-    try:
-        default_index = month_options.index(default_month)
-    except ValueError:
-        default_index = 0
-
-    card = st.container(key="gantt_excel_month")
-    card.html("""
-        <header class="gantt-export-heading">
-            <span aria-hidden="true">📅</span>
-            <h4>Μηνιαία εξαγωγή Gantt σε Excel</h4>
-        </header>
-    """)
-
-    col_month, col_button = card.columns([2, 1], vertical_alignment="bottom")
-    with col_month:
-        selected_month = st.selectbox(
-            "Μήνας εξαγωγής",
-            options=month_options,
-            index=default_index,
-            format_func=_month_label,
-            key="visual_gantt_month_export_month",
-        )
-
-    with col_button:
-        create_clicked = st.button(
-            "Δημιουργία μηνιαίου Excel",
-            key="visual_gantt_month_export_create_btn",
-            use_container_width=True,
-        )
-
-    if create_clicked:
-        try:
-            data = create_visual_gantt_month_excel(assignments_by_date, selected_month)
-            st.session_state["visual_gantt_month_excel_bytes"] = data
-            st.session_state["visual_gantt_month_excel_filename"] = (
-                f"Gantt_Month_{selected_month.strftime('%Y_%m')}.xlsx"
-            )
-            st.session_state["visual_gantt_month_excel_label"] = _month_label(selected_month)
-        except Exception as exc:
-            card.warning(f"Δεν ήταν δυνατή η δημιουργία του μηνιαίου Excel Gantt: {exc}")
-            st.session_state.pop("visual_gantt_month_excel_bytes", None)
-            st.session_state.pop("visual_gantt_month_excel_filename", None)
-            st.session_state.pop("visual_gantt_month_excel_label", None)
-
-    if st.session_state.get("visual_gantt_month_excel_bytes"):
-        month_label = st.session_state.get("visual_gantt_month_excel_label", "")
-        card.download_button(
-            label=f"⬇️ Κατέβασμα μηνιαίου Excel {month_label}",
-            data=st.session_state["visual_gantt_month_excel_bytes"],
-            file_name=st.session_state.get(
-                "visual_gantt_month_excel_filename",
-                f"Gantt_Month_{selected_month.strftime('%Y_%m')}.xlsx",
-            ),
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            key="visual_gantt_month_export_download_btn",
-            use_container_width=True,
-        )
-
-
 # --- ΗΜΕΡΗΣΙΑ ΕΞΑΓΩΓΗ ΕΡΓΑΖΟΜΕΝΩΝ / ΕΡΓΩΝ / ΩΡΑΡΙΩΝ ---
 # Τα υπόλοιπα εργαλεία εξαγωγής Gantt παραμένουν ανεπηρέαστα.
 def _employee_day_minutes(value):
@@ -1037,69 +946,4 @@ def create_employee_day_excel(assignments, employees, projects, selected_day):
     output = io.BytesIO()
     wb.save(output)
     return output.getvalue(), len(summary), len(details)
-
-
-def render_employee_day_excel_export(default_date):
-    """Επιλογή ημέρας και λήψη ημερήσιου Excel ανά εργαζόμενο στο κύριο Gantt."""
-    card = st.container(key="gantt_excel_daily")
-    card.html("""
-        <header class="gantt-export-heading">
-            <span aria-hidden="true">📋</span>
-            <h4>Εξαγωγή ημερήσιου προγράμματος εργαζομένων</h4>
-        </header>
-    """)
-    col_date, col_create = card.columns([2, 1], vertical_alignment="bottom")
-    with col_date:
-        selected_day = st.date_input(
-            "Ημερομηνία προγράμματος",
-            value=default_date,
-            key="employee_day_excel_date",
-        )
-    with col_create:
-        clicked = st.button(
-            "Δημιουργία Excel ημέρας",
-            use_container_width=True,
-            key="employee_day_excel_create",
-        )
-
-    if clicked:
-        try:
-            data, emp_count, shift_count = create_employee_day_excel(
-                st.session_state.get("assignments", []),
-                st.session_state.get("employees", []),
-                st.session_state.get("projects", []),
-                selected_day,
-            )
-        except Exception as exc:
-            st.session_state.pop("employee_day_excel_result", None)
-            card.error(f"Αποτυχία δημιουργίας Excel ημέρας: {exc}")
-        else:
-            if data is None:
-                st.session_state.pop("employee_day_excel_result", None)
-                card.info("Δεν υπάρχουν μη ακυρωμένες βάρδιες με ορισμένο προσωπικό για αυτή την ημέρα.")
-            else:
-                st.session_state["employee_day_excel_result"] = {
-                    "date": selected_day,
-                    "data_version": st.session_state.get("local_gantt_version", 0),
-                    "bytes": data,
-                    "employees": emp_count,
-                    "shifts": shift_count,
-                }
-
-    report = st.session_state.get("employee_day_excel_result")
-    if (report
-            and report.get("date") == selected_day
-            and report.get("data_version") == st.session_state.get("local_gantt_version", 0)):
-        card.caption(
-            f"{report['employees']} εργαζόμενοι · {report['shifts']} βάρδιες · "
-            "2 φύλλα: Σύνοψη και Αναλυτικές Βάρδιες"
-        )
-        card.download_button(
-            "⬇️ Κατέβασμα ημερήσιου Excel",
-            data=report["bytes"],
-            file_name=f"Ergazomenoi_Erga_{selected_day.strftime('%Y_%m_%d')}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
-            key="employee_day_excel_download",
-        )
 
