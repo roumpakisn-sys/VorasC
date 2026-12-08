@@ -4,6 +4,13 @@ from datetime import timedelta
 from gantt_helpers import get_local_today
 
 
+def go_to_today(clear_bar_selection):
+    new_date = get_local_today()
+    st.session_state.view_week_date = new_date
+    st.session_state.date_picker = new_date
+    clear_bar_selection()
+
+
 def render_gantt_controls(clear_bar_selection):
     """
     Render του πάνω control panel του Gantt.
@@ -24,12 +31,6 @@ def render_gantt_controls(clear_bar_selection):
 
     def go_next_week():
         new_date = st.session_state.view_week_date + timedelta(days=7)
-        st.session_state.view_week_date = new_date
-        st.session_state.date_picker = new_date
-        clear_bar_selection()
-
-    def go_to_today():
-        new_date = get_local_today()
         st.session_state.view_week_date = new_date
         st.session_state.date_picker = new_date
         clear_bar_selection()
@@ -83,7 +84,7 @@ def render_gantt_controls(clear_bar_selection):
         with col_nav2:
             st.button("Μετά ➡️", on_click=go_next_week, use_container_width=True)
         with col_today:
-            st.button("📅 Σήμερα", on_click=go_to_today, use_container_width=True)
+            st.button("📅 Σήμερα", on_click=go_to_today, args=(clear_bar_selection,), use_container_width=True)
         with col_zoom:
             if "gantt_zoom_level" not in st.session_state:
                 st.session_state.gantt_zoom_level = 100
