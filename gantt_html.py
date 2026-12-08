@@ -127,11 +127,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     html = ""
 
     html += (
-        "<div id='gantt-master-container' "
+        "<div id='gantt-master-container' class='gantt-chart' "
         f"data-staff-drag-token='{html_utils.escape(staff_drag_token or '', quote=True)}' "
-        f"style='overflow: auto; height: {gantt_height_px}px; min-height: 360px; width: 100%; max-width: 100%; position: relative; border: 4px solid var(--gantt-edge, #1e293b); border-radius: 12px; "
-        "background: var(--gantt-surface, #ffffff); user-select: none; cursor: grab; "
-        "box-shadow: 0px 12px 35px rgba(0,0,0,0.4); font-family: \"Segoe UI\", Tahoma, Geneva, Verdana, sans-serif;'>"
+        f"style='height: {gantt_height_px}px; --gantt-timeline-width: {timeline_width_px}px; "
+        f"--gantt-row-pad-top: {ROW_PAD_TOP_PX}px; --gantt-row-pad-bottom: {ROW_PAD_BOTTOM_PX}px;'>"
     )
 
     if staff_drag_token:
@@ -294,6 +293,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           --gantt-line: #334155;
           --gantt-grid: #314158;
           --gantt-tick: #64748b;
+          --gantt-major-grid: #415470;
+          --gantt-frame: #475569;
+          --gantt-day-chip: #293d59;
+          --gantt-day-accent: #bfdbfe;
           --gantt-text: #e2e8f0;
           --gantt-heading: #f8fafc;
           --gantt-leave: #fca5a5;
@@ -308,6 +311,68 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           --gantt-preview-overlay-end: rgb(15 23 42 / 77%);
           --gantt-preview-text-shadow: 0 1px 2px rgb(3 7 18 / 85%);
       }
+      .gantt-chart {
+          overflow:auto; min-height:360px; width:100%; max-width:100%; position:relative;
+          border:4px solid var(--gantt-frame, #ccd9e9); border-radius:12px;
+          background:var(--gantt-surface, #fff); user-select:none; cursor:grab;
+          box-shadow:0 10px 24px rgb(15 23 42 / 16%);
+          font-family:"Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      }
+      .gantt-calendar-heading, .gantt-calendar-row { display:flex; min-width:max-content; }
+      .gantt-calendar-heading {
+          position:sticky; top:0; z-index:100;
+          border-bottom:3px solid var(--gantt-frame, #ccd9e9);
+          background:var(--gantt-header, #edf3fa);
+      }
+      .gantt-calendar-row {
+          border-bottom:2px solid var(--gantt-line, #dfe7f1);
+          background:var(--gantt-row-bg);
+      }
+      .gantt-calendar-side {
+          flex:0 0 230px; width:230px; min-width:230px; box-sizing:border-box;
+          position:sticky; left:0; padding:10px;
+          border-right:3px solid var(--gantt-frame, #ccd9e9);
+      }
+      .gantt-calendar-heading .gantt-calendar-side {
+          z-index:101; display:flex; align-items:center; justify-content:center;
+          background:var(--gantt-header, #edf3fa);
+          color:var(--gantt-heading, #1e293b); font-size:14px; font-weight:750;
+      }
+      .gantt-calendar-row .gantt-calendar-side { z-index:50; background:var(--gantt-row-bg); }
+      .gantt-timeline-header, .gantt-timeline-row {
+          position:relative; width:var(--gantt-timeline-width); min-width:var(--gantt-timeline-width);
+      }
+      .gantt-timeline-header { height:45px; background:var(--gantt-header, #edf3fa); }
+      .gantt-hour {
+          position:absolute; height:100%; display:flex; align-items:center; padding-inline-start:5px;
+          border-inline-start:1px solid var(--gantt-tick, #a4b8d0); white-space:nowrap;
+          color:var(--gantt-text, #475569); font-size:12px; font-weight:650; font-variant-numeric:tabular-nums;
+      }
+      .gantt-hour[data-major-hour] { color:var(--gantt-heading, #1e293b); font-weight:750; }
+      .gantt-timeline-row {
+          padding-top:var(--gantt-row-pad-top); padding-bottom:var(--gantt-row-pad-bottom);
+          background-image:linear-gradient(to right, var(--gantt-major-grid, #cddbea) 1px, transparent 1px),
+                           linear-gradient(to right, var(--gantt-grid, #e1e9f2) 1px, transparent 1px);
+          background-size:20% 100%, 5% 100%;
+      }
+      .gantt-day-heading {
+          display:flex; align-items:baseline; gap:0.45rem; margin-bottom:8px;
+          color:var(--gantt-heading, #1e293b); font-size:14px; font-weight:750;
+      }
+      .gantt-day-heading time {
+          border-radius:5px; padding:0 0.35rem; background:var(--gantt-day-chip, #e9f0fa);
+          color:var(--gantt-day-accent, #24466f); font-size:12px; font-variant-numeric:tabular-nums;
+      }
+      .gantt-calendar-row[data-today] .gantt-day-heading {
+          border-inline-start:3px solid var(--gantt-day-accent, #3b6ea8); padding-inline-start:6px;
+      }
+      .gantt-staff-list { color:var(--gantt-staff-ink); margin-bottom:6px; font-size:11px; }
+      .gantt-staff-list:last-child { margin-bottom:0; }
+      .gantt-staff-leaves { --gantt-staff-ink:var(--gantt-leave, #b91c1c); }
+      .gantt-staff-available { --gantt-staff-ink:var(--gantt-available, #166534); }
+      .gantt-staff-later { --gantt-staff-ink:var(--gantt-later, #075985); }
+      .gantt-staff-restricted { --gantt-staff-ink:var(--gantt-restricted, #6d28d9); }
+      .gantt-staff-unavailable { --gantt-staff-ink:var(--gantt-unavailable, #92400e); }
       #gantt-master-container::-webkit-scrollbar { width:12px; height:12px; }
       #gantt-master-container::-webkit-scrollbar-track { background:var(--gantt-header, #f1f5f9); border-radius:8px; }
       #gantt-master-container::-webkit-scrollbar-thumb {
@@ -495,20 +560,22 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     </style>
     """
 
-    html += "<div style='display: flex; position: sticky; top: 0; z-index: 100; background: var(--gantt-header, #f8fafc); border-bottom: 3px solid var(--gantt-edge, #1e293b); min-width: max-content;'>"
-    html += "<div style='width: 230px; min-width: 230px; position: sticky; left: 0; z-index: 101; background: var(--gantt-header, #f8fafc); border-right: 3px solid var(--gantt-edge, #1e293b); padding: 10px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: var(--gantt-heading, #1e293b); font-size: 14px;'>Ημέρα / Προσωπικό</div>"
-    html += f"<div class='gantt-timeline-header' style='position: relative; width: {timeline_width_px}px; min-width: {timeline_width_px}px; height: 45px; background: var(--gantt-header, #f8fafc);'>"
+    html += (
+        "<div class='gantt-calendar-heading'>"
+        "<div class='gantt-calendar-side'>Ημέρα / Προσωπικό</div>"
+        "<div class='gantt-timeline-header'>"
+    )
 
     for h in range(4, 25):
         pct = ((h - 4) / 20) * 100
         lbl = f"{h:02d}:00" if h < 24 else "00:00"
-        html += f"<div style='position: absolute; left: {pct}%; height: 100%; border-left: 2px solid var(--gantt-tick, #94a3b8); padding-left: 4px; padding-top: 14px; font-weight: bold; font-size: 13px; color: var(--gantt-text, #334155);'>{lbl}</div>"
+        major = " data-major-hour" if h % 4 == 0 else ""
+        html += f"<time class='gantt-hour'{major} datetime='{lbl}' style='left: {pct}%;'>{lbl}</time>"
     html += "</div></div>"
 
     unassign_attr = " data-staff-unassign-target" if staff_drag_token else ""
     for i in range(7):
         curr_date = start_of_week + timedelta(days=i)
-        day_str = f"{day_names_gr[i]} {curr_date.strftime('%d/%m')}"
 
         leaves_today = []
         for l in st.session_state.leaves:
@@ -650,22 +717,24 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                         f"({hours_label}{declared_label})</small>"
                     )
 
-        label_html = f"<div style='font-size: 14px; font-weight: bold; margin-bottom: 8px; color: var(--gantt-heading, inherit);'>🗓️ {day_str}</div>"
+        label_html = (
+            f"<div class='gantt-day-heading'>{day_names_gr[i]} "
+            f"<time datetime='{curr_date.isoformat()}'>{curr_date:%d/%m}</time></div>"
+        )
         if day_notes_html:
             label_html += day_notes_html.get(curr_date, "")
-        if leaves_today:
-            label_html += f"<div style='color: var(--gantt-leave, #d32f2f); margin-bottom: 8px; font-size: 11px;'><b>Άδειες:</b><br>{'<br>'.join(leaves_today)}</div>"
-        if available_after_6:
-            label_html += f"<div style='color: var(--gantt-available, #15803d); margin-bottom: 8px; font-size: 11px;'><b>ΔΙΑΘΕΣΙΜΟΙ:</b><br>{'<br>'.join(available_after_6)}</div>"
-        if available_after_10:
-            label_html += f"<div style='color: var(--gantt-later, #0369a1); font-size: 11px;'><b>ΜΕΤΑ ΤΑ ΠΡΩΙΝΑ:</b><br>{'<br>'.join(available_after_10)}</div>"
-        if restricted_staff:
-            label_html += (
-                "<div style='color: var(--gantt-restricted, #7c3aed); margin-top: 8px; font-size: 11px;'>"
-                f"<b>ΠΕΡΙΟΡΙΣΜΕΝΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑ:</b><br>{'<br>'.join(restricted_staff)}</div>"
-            )
-        if unavailable_staff:
-            label_html += f"<div style='color: var(--gantt-unavailable, #b45309); margin-top: 8px; font-size: 11px;'><b>ΜΗ ΔΙΑΘΕΣΙΜΟΙ:</b><br>{'<br>'.join(unavailable_staff)}</div>"
+        for kind, title, employees in (
+            ("leaves", "Άδειες", leaves_today),
+            ("available", "ΔΙΑΘΕΣΙΜΟΙ", available_after_6),
+            ("later", "ΜΕΤΑ ΤΑ ΠΡΩΙΝΑ", available_after_10),
+            ("restricted", "ΠΕΡΙΟΡΙΣΜΕΝΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑ", restricted_staff),
+            ("unavailable", "ΜΗ ΔΙΑΘΕΣΙΜΟΙ", unavailable_staff),
+        ):
+            if employees:
+                label_html += (
+                    f"<div class='gantt-staff-list gantt-staff-{kind}'><b>{title}:</b>"
+                    f"<br>{'<br>'.join(employees)}</div>"
+                )
 
         day_groups = [g for g in wk_groups.values() if g["Date"] == curr_date]
 
@@ -700,16 +769,20 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         non_blue_lane_count = pack_lanes(non_blue_groups)
         total_lanes = non_blue_lane_count + pack_lanes(blue_groups, non_blue_lane_count)
         row_height = max(1, total_lanes) * LANE_STEP_PX + ROW_PAD_TOP_PX + ROW_PAD_BOTTOM_PX
-        if curr_date == get_local_today():
+        is_today = curr_date == get_local_today()
+        if is_today:
             bg_color_row = "var(--gantt-today, #eef2ff)"
         elif i % 2 == 1:
             bg_color_row = "var(--gantt-alternate, #f8fafc)"
         else:
             bg_color_row = "var(--gantt-surface, #ffffff)"
 
-        html += f"<div style='display: flex; min-width: max-content; border-bottom: 2px solid var(--gantt-line, #e2e8f0); background-color: {bg_color_row}; min-height: {row_height}px;'>"
-        html += f"<div{unassign_attr} style='width: 230px; min-width: 230px; position: sticky; left: 0; z-index: 50; background-color: {bg_color_row}; border-right: 3px solid var(--gantt-edge, #1e293b); padding: 10px; box-sizing: border-box;'>{label_html}</div>"
-        html += f"<div style='position: relative; width: {timeline_width_px}px; min-width: {timeline_width_px}px; background-image: linear-gradient(to right, var(--gantt-grid, rgba(148, 163, 184, 0.3)) 1px, transparent 1px); background-size: calc(100% / 20) 100%; padding-top: {ROW_PAD_TOP_PX}px; padding-bottom: {ROW_PAD_BOTTOM_PX}px;'>"
+        today_attr = " data-today" if is_today else ""
+        html += (
+            f"<div class='gantt-calendar-row'{today_attr} style='--gantt-row-bg: {bg_color_row}; min-height: {row_height}px;'>"
+            f"<div class='gantt-calendar-side'{unassign_attr}>{label_html}</div>"
+            "<div class='gantt-timeline-row'>"
+        )
 
         for g, lane_idx in group_lanes:
             left_pct = t2p(g["StartTime"])
