@@ -420,8 +420,13 @@ if not presentation_mode:
     if is_full_admin:
         col_add, col_edit = st.columns(2)
 
-        with col_add:
-            st.subheader("➕ Νέα Τοποθέτηση", anchor="gantt-new-placement")
+        with col_add, st.container(key="gantt_new_placement"):
+            st.html("""
+                <header class="gantt-placement-heading" id="gantt-new-placement">
+                    <span class="gantt-placement-icon" aria-hidden="true">+</span>
+                    <h3>Νέα Τοποθέτηση</h3>
+                </header>
+            """)
             if "qa_rc" not in st.session_state:
                 st.session_state.qa_rc = 0
             qa_rc = st.session_state.qa_rc
@@ -490,6 +495,7 @@ if not presentation_mode:
                 st.caption("Συμπλήρωσε την πρώτη ημερομηνία και τις επιπλέον, ακόμη κι αν δεν είναι συνεχόμενες.")
 
             with st.form("quick_add", clear_on_submit=False):
+                st.html('<h4 class="gantt-placement-section">Ημερομηνίες</h4>')
                 add_date = st.date_input(
                     "Πρώτη ημερομηνία",
                     value=None if grid_prefill else _form_prefill_date(qa_prefill.get("first_date"), None),
@@ -515,6 +521,7 @@ if not presentation_mode:
                             )
                         )
 
+                st.html('<h4 class="gantt-placement-section">Έργο</h4>')
                 project_ids = [p["id"] for p in st.session_state.projects]
                 preferred_project_id = qa_prefill.get("project_id")
                 proj_choice = st.selectbox(
@@ -537,6 +544,7 @@ if not presentation_mode:
                     key=f"qa_periodic_{qa_rc}", project_id=proj_choice,
                     default=qa_prefill.get("periodic_task_id"),
                 )
+                st.html('<h4 class="gantt-placement-section">Προσωπικό και ρόλοι</h4>')
                 emp_choices = st.multiselect(
                     "Προσωπικό (Προαιρετικό - Μόνο Ενεργοί)",
                     options=active_employee_ids,
@@ -580,6 +588,7 @@ if not presentation_mode:
                     key=f"qa_general_{qa_rc}",
                 )
 
+                st.html('<h4 class="gantt-placement-section">Ωράριο</h4>')
                 c_arr, c_start, c_end = st.columns(3)
                 with c_arr:
                     use_arr = st.checkbox(

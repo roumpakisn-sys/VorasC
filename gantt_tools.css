@@ -108,6 +108,7 @@
     --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
     --gantt-tool-icon-inset: 0.55rem;
     --gantt-tool-icon-size: 0.95rem;
+    container: gantt-tools / inline-size;
     box-sizing: border-box;
     padding: 0.25rem 0.35rem;
     border: 1px solid var(--gantt-toolbar-line);
@@ -140,6 +141,26 @@
     flex-grow: 3 !important;
 }
 
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory [data-testid="stExpander"] > details[open]) {
+    flex-grow: 8 !important;
+}
+
+@container gantt-tools (width < 46rem) {
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory [data-testid="stExpander"] > details[open]) {
+        flex-basis: 100% !important;
+    }
+}
+
+@container gantt-tools (min-width: 46rem) {
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"] {
+        flex-basis: 7.25rem !important;
+    }
+
+    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory) {
+        flex-basis: calc(100% - 31rem) !important;
+    }
+}
+
 .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
     min-height: calc(var(--gantt-tool-height) - 2px);
 }
@@ -158,7 +179,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
     .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"] {
-        transition: flex-grow 100ms ease-out;
+        transition: flex-grow 100ms ease-out, flex-basis 100ms ease-out;
     }
 
     .st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
@@ -173,6 +194,62 @@
 @keyframes gantt-tool-reveal {
     from { opacity: 0; }
     to { opacity: 1; }
+}
+
+.st-key-gantt_new_placement {
+    --gantt-placement-ink: var(--staff-text-strong, #192e48);
+    --gantt-placement-line: var(--staff-line, #dce5f0);
+    --gantt-placement-accent: var(--staff-nav-accent, #1d5eb5);
+    border: 1px solid var(--gantt-placement-line);
+    border-radius: 14px;
+    padding: clamp(0.55rem, 1.2vw, 0.9rem);
+    background: var(--staff-surface, #f8fafd);
+    box-sizing: border-box;
+}
+
+.gantt-placement-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    color: var(--gantt-placement-ink);
+    border-bottom: 1px solid var(--gantt-placement-line);
+    padding-bottom: 0.65rem;
+}
+
+.gantt-placement-heading h3 {
+    color: inherit;
+    margin: 0;
+    padding: 0;
+    font-size: clamp(1.05rem, 1rem + 0.35vw, 1.4rem);
+}
+
+.gantt-placement-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.2rem;
+    height: 2.2rem;
+    border-radius: 8px;
+    color: var(--gantt-placement-accent);
+    background: var(--staff-nav-current, #eaf1fd);
+    font-size: 1.4rem;
+    line-height: 1;
+    font-weight: 700;
+}
+
+.st-key-gantt_new_placement [data-testid="stForm"] {
+    border-color: var(--gantt-placement-line);
+    border-radius: 10px;
+}
+
+.gantt-placement-section {
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border-inline-start: 2px solid var(--gantt-placement-accent);
+    border-radius: 4px;
+    background: var(--staff-nav-current, #eaf1fd);
+    color: var(--gantt-placement-ink);
+    font-size: 0.93rem;
+    font-weight: 700;
 }
 
 .st-key-gantt_overview {
