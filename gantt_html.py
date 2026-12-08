@@ -316,7 +316,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           border:4px solid var(--gantt-frame, #ccd9e9); border-radius:12px;
           background:var(--gantt-surface, #fff); user-select:none; cursor:grab;
           box-shadow:0 10px 24px rgb(15 23 42 / 16%);
-          font-family:"Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+          font-family:var(--staff-ui-font, "Segoe UI", Tahoma, Geneva, Verdana, sans-serif);
       }
       @media (prefers-reduced-motion: no-preference) {
           .gantt-chart[data-gantt-animate] { animation:gantt-chart-appear 120ms ease-out; }
@@ -470,8 +470,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           box-sizing:border-box; width:24px; height:24px; padding:0;
           border:1px solid var(--gantt-edge, #94a3b8); border-radius:8px;
           background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #334155);
-          font:700 13px/1 system-ui,sans-serif; cursor:pointer;
-          box-shadow:0 2px 5px rgba(15,23,42,0.18);
+          font:700 13px/1 var(--staff-ui-font, system-ui, sans-serif); cursor:pointer;
+          box-shadow:var(--staff-control-raised, 0 2px 5px rgba(15,23,42,0.18));
       }
       .gantt-floating-actions[hidden] { display:none; }
       .gantt-floating-actions::before {
@@ -493,11 +493,13 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           position:fixed; z-index:10000; box-sizing:border-box; width:min(18rem, calc(100vw - 12px));
           max-height:calc(100vh - 12px); overflow:auto; padding:5px;
           background:var(--gantt-menu-bg, #fff); border:1px solid var(--gantt-edge, #cbd5e1); border-radius:9px;
-          box-shadow:0 8px 24px rgba(15,23,42,0.22); font:13px/1.3 system-ui,sans-serif; color:var(--gantt-text, #0f172a);
+          box-shadow:0 8px 24px rgba(15,23,42,0.22); font:13px/1.3 var(--staff-ui-font, system-ui, sans-serif);
+          color:var(--gantt-text, #0f172a);
       }
       .gantt-bar-menu button {
           display:block; width:100%; text-align:left; padding:8px 10px; border:0; border-radius:5px;
           color:inherit; background:transparent; font:inherit; cursor:pointer;
+          box-shadow:var(--staff-control-raised, none);
       }
       .gantt-bar-menu button:hover, .gantt-bar-menu button:focus-visible {
           background:var(--gantt-menu-active, #e0e7ff); outline:2px solid var(--gantt-menu-focus, #6366f1); outline-offset:-2px;
@@ -517,7 +519,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
               var(--gantt-preview-image, none);
           background-position:center; background-size:cover; background-repeat:no-repeat;
           text-shadow:var(--gantt-preview-text-shadow, 0 1px 2px rgb(255 255 255 / 90%));
-          box-shadow:0 12px 32px rgb(15 23 42 / 25%); font:13px/1.45 system-ui,sans-serif;
+          box-shadow:0 12px 32px rgb(15 23 42 / 25%); font:13px/1.45 var(--staff-ui-font, system-ui, sans-serif);
       }
       @media (prefers-reduced-motion: no-preference) {
           .gantt-preview-card { animation:gantt-preview-enter 150ms ease-out; }
@@ -562,7 +564,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           position:absolute; top:7px; right:7px; width:30px; height:30px;
           display:grid; place-items:center; padding:0;
           border:0; border-radius:7px; background:var(--gantt-menu-active, #eef2ff);
-          color:inherit; font:700 16px/1 system-ui,sans-serif; cursor:pointer;
+          color:inherit; font:700 16px/1 var(--staff-ui-font, system-ui, sans-serif); cursor:pointer;
+          box-shadow:var(--staff-control-raised, none);
+      }
+      :is(.gantt-floating-actions, .gantt-bar-menu button, .gantt-preview-close):active {
+          box-shadow:var(--staff-control-pressed, none);
       }
     </style>
     """
@@ -1705,6 +1711,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           }
           const applyTheme = () => {
             document.documentElement.dataset.staffTheme = appRoot.dataset.staffTheme || "";
+            const appStyle = window.parent.getComputedStyle(appRoot);
+            for (const token of ['--staff-ui-font', '--staff-control-raised', '--staff-control-pressed']) {
+              document.documentElement.style.setProperty(token, appStyle.getPropertyValue(token));
+            }
           };
           applyTheme();
           themeObserver = new MutationObserver(applyTheme);

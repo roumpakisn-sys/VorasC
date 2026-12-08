@@ -192,10 +192,15 @@ def render_aris_stadium_header():
     """)
 
 
+def install_control_style():
+    st.html(Path(__file__).with_name("staff_controls.css"))
+
+
 def setup_shared_ui(show_menu=False, menu_options=None):
     import utils
     import background_saves
     from app_progress import install_progress
+    install_control_style()
 
     st.markdown("""
     <style>
@@ -253,6 +258,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         padding: 0.50rem 0.60rem !important;
         color: var(--staff-text, #334155) !important;
         font-weight: 600 !important;
+        box-shadow: var(--staff-control-raised);
         text-decoration: none !important;
         transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
     }
@@ -261,13 +267,14 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         background: var(--staff-hover, #e2e8f0) !important;
         color: var(--staff-text-strong, #0f172a) !important;
         transform: translateX(2px) !important;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+        box-shadow: var(--staff-control-raised);
     }
 
     [data-testid="stSidebarNav"] a[aria-current="page"] {
         background: var(--staff-nav-current, #e2edff) !important;
         color: var(--staff-text-strong, #0f172a) !important;
         font-weight: 800 !important;
+        box-shadow: var(--staff-control-pressed);
     }
 
     [data-testid="stSidebarNav"] [data-testid="stSidebarNavViewButton"] {
@@ -387,7 +394,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         border-radius: 9px !important;
         padding: 0.55rem 0.65rem !important;
         margin: 0.05rem 0 !important;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+        box-shadow: var(--staff-control-raised) !important;
         transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
         cursor: pointer !important;
     }
@@ -396,12 +403,13 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         background: var(--staff-hover, #f1f5f9) !important;
         border-color: var(--staff-border-strong, #94a3b8) !important;
         transform: translateX(2px) !important;
-        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.10) !important;
+        box-shadow: var(--staff-control-raised) !important;
     }
 
     .st-key-management_menu [role="radiogroup"] label:has(input:checked) {
         background: var(--staff-nav-current, #e2edff) !important;
         border-color: var(--staff-border-strong, #94a3b8) !important;
+        box-shadow: var(--staff-control-pressed) !important;
     }
 
     .st-key-management_menu [role="radiogroup"] label:has(input:checked) p {
@@ -445,7 +453,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         color: var(--staff-text, #334155) !important;
         font-weight: 700 !important;
         min-height: 2.35rem !important;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+        box-shadow: var(--staff-control-raised) !important;
         transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
     }
 
@@ -453,7 +461,11 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         background: var(--staff-hover, #f1f5f9) !important;
         border-color: var(--staff-border-strong, #94a3b8) !important;
         transform: translateY(-1px) !important;
-        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.10) !important;
+        box-shadow: var(--staff-control-raised) !important;
+    }
+
+    [data-testid="stSidebar"] .stButton > button:active:not(:disabled) {
+        box-shadow: var(--staff-control-pressed) !important;
     }
 
     [data-testid="stSidebar"] .stButton > button:disabled {

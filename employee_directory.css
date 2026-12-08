@@ -32,7 +32,7 @@
 * { box-sizing: border-box; }
 .directory {
   container: employee-directory / inline-size;
-  margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif;
+  margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 var(--staff-ui-font, system-ui, sans-serif);
 }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
@@ -78,7 +78,7 @@ button {
 button:hover { background: var(--surface); }
 button[aria-pressed="true"] {
   background: var(--selected); border-color: var(--line);
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 3px 0 var(--accent), var(--staff-control-pressed, 0 0 transparent);
 }
 button:focus-visible { outline-offset: -2px; }
 .row-name, .row-role { display: block; }
@@ -161,6 +161,12 @@ input, select, button { font: inherit; color: inherit; }
 select {
   width: 100%; min-height: 39px; padding: 7px 10px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--canvas);
+}
+input:not([type="checkbox"]):enabled, select:enabled, button:enabled:not([aria-pressed="true"]) {
+  box-shadow: var(--staff-control-raised, none);
+}
+input:not([type="checkbox"]):enabled:focus, select:enabled:focus, button:enabled:active {
+  box-shadow: var(--staff-control-pressed, none);
 }
 button.action {
   display: inline-flex; width: auto; justify-content: center; align-items: center;

@@ -1,0 +1,111 @@
+:root {
+    --staff-ui-font: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --staff-control-radius: 0.55rem;
+    --staff-control-raised:
+        inset 0 1px 0 rgb(255 255 255 / 54%),
+        0 2px 0 rgb(30 41 59 / 18%),
+        0 4px 8px rgb(15 23 42 / 12%);
+    --staff-control-pressed: inset 0 2px 4px rgb(30 41 59 / 18%), 0 1px 2px rgb(15 23 42 / 9%);
+}
+
+:root[data-staff-theme="dark"] {
+    --staff-control-raised:
+        inset 0 1px 0 rgb(226 232 240 / 19%),
+        0 2px 0 rgb(0 0 0 / 47%),
+        0 4px 8px rgb(0 0 0 / 28%);
+    --staff-control-pressed: inset 0 2px 4px rgb(0 0 0 / 42%), 0 1px 2px rgb(0 0 0 / 20%);
+}
+
+.stApp,
+#staff-app-progress,
+#staff_pro_clock,
+:is(.stApp, [data-baseweb="popover"], #staff-app-progress) :is(
+    h1, h2, h3, h4, h5, h6, p, li, label, button, input, select, textarea,
+    [role="option"], [role="tab"], [data-testid="stSidebarNavLink"], [data-testid="stMetricValue"]
+) {
+    font-family: var(--staff-ui-font) !important;
+}
+
+#staff_pro_clock { font-variant-numeric: tabular-nums; }
+
+:is([data-testid="stMain"], [data-testid="stSidebar"], [data-testid="stDialog"], [data-baseweb="popover"]) :is(
+    button[data-testid^="stBaseButton-"],
+    button[data-testid="stPopoverButton"],
+    a[data-testid^="stBaseLinkButton-"],
+    [data-testid="stTab"]
+):not(:disabled, [aria-disabled="true"]) {
+    border-radius: var(--staff-control-radius);
+    box-shadow: var(--staff-control-raised);
+}
+
+:is([data-testid="stMain"], [data-testid="stSidebar"], [data-testid="stDialog"], [data-baseweb="popover"]) :is(
+    button[data-testid^="stBaseButton-"],
+    button[data-testid="stPopoverButton"],
+    a[data-testid^="stBaseLinkButton-"],
+    [data-testid="stTab"]
+):not(:disabled, [aria-disabled="true"]):is(:active, [aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"]) {
+    box-shadow: var(--staff-control-pressed);
+}
+
+:is([data-testid="stMain"], [data-testid="stSidebar"], [data-testid="stDialog"], [data-baseweb="popover"]) :is(
+    button[data-testid^="stBaseButton-"],
+    button[data-testid="stPopoverButton"],
+    a[data-testid^="stBaseLinkButton-"],
+    [data-testid="stTab"]
+):focus-visible {
+    outline: 2px solid var(--staff-nav-accent, #2765c2);
+    outline-offset: 2px;
+}
+
+.stApp [data-testid="stExpander"] > details > summary {
+    border-radius: var(--staff-control-radius);
+    box-shadow: var(--staff-control-raised);
+}
+
+.stApp [data-testid="stExpander"] > details[open] > summary {
+    box-shadow: var(--staff-control-pressed);
+}
+
+:is(.stApp, [data-baseweb="popover"]) :is(
+    [data-baseweb="select"] > div:first-child,
+    [data-baseweb="input"]:not([data-testid="stNumberInputContainer"] *),
+    [data-baseweb="textarea"],
+    [data-testid="stNumberInputContainer"]:has(input:enabled),
+    [data-testid="stColorPickerBlock"],
+    [data-testid="stFileUploaderDropzone"]:has(button:enabled)
+):not([aria-disabled="true"], :has(input:disabled, textarea:disabled)) {
+    border-radius: var(--staff-control-radius);
+    box-shadow: var(--staff-control-raised);
+}
+
+:is(.stApp, [data-baseweb="popover"]) :is(
+    [data-baseweb="select"] > div:first-child,
+    [data-baseweb="input"]:not([data-testid="stNumberInputContainer"] *),
+    [data-baseweb="textarea"],
+    [data-testid="stNumberInputContainer"]:has(input:enabled),
+    [data-testid="stColorPickerBlock"],
+    [data-testid="stFileUploaderDropzone"]:has(button:enabled)
+):not([aria-disabled="true"], :has(input:disabled, textarea:disabled)):focus-within {
+    box-shadow: var(--staff-control-pressed);
+}
+
+:is(.stApp, [data-baseweb="popover"]) :is(
+    label[data-baseweb="checkbox"],
+    label[data-baseweb="radio"]
+):not(:has(input:disabled)) > div:has(+ input),
+.stApp [data-testid="stSlider"] [role="slider"]:not([aria-disabled="true"]) {
+    box-shadow: var(--staff-control-raised);
+}
+
+:is(.stApp, [data-baseweb="popover"]) :is(
+    label[data-baseweb="checkbox"],
+    label[data-baseweb="radio"]
+) > div:has(+ input:checked:not(:disabled)),
+.stApp [data-testid="stSlider"] [role="slider"]:active {
+    box-shadow: var(--staff-control-pressed);
+}
+
+[data-baseweb="popover"] [role="option"]:is(:hover, [aria-selected="true"]) {
+    border-radius: var(--staff-control-radius);
+    box-shadow: var(--staff-control-pressed);
+}
