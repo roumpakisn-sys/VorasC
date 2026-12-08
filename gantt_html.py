@@ -320,9 +320,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           font-family:"Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
       }
       @media (prefers-reduced-motion: no-preference) {
-          .gantt-chart[data-gantt-animate] { animation:gantt-chart-appear 180ms ease-out; }
+          .gantt-chart[data-gantt-animate] { animation:gantt-chart-appear 120ms ease-out; }
           @keyframes gantt-chart-appear {
-              from { opacity:.58; }
+              from { opacity:.96; }
               to { opacity:1; }
           }
       }
