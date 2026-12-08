@@ -289,7 +289,7 @@
     min-width: 0 !important;
 }
 
-:is(.st-key-gantt_html_export, .st-key-gantt_excel_export, .st-key-gantt_current_week) button {
+:is(.st-key-gantt_html_export, .st-key-gantt_excel_export) button {
     min-height: 2.75rem;
     border: 1px solid var(--staff-line, #cdddf0);
     border-radius: 10px;
@@ -298,7 +298,7 @@
     font-weight: 650;
 }
 
-:is(.st-key-gantt_html_export, .st-key-gantt_excel_export, .st-key-gantt_current_week) button:is(:hover, :active) {
+:is(.st-key-gantt_html_export, .st-key-gantt_excel_export) button:is(:hover, :active) {
     border-color: var(--staff-nav-accent, #1d5eb5);
     color: var(--staff-text-strong, #192e48);
 }
@@ -309,12 +309,53 @@
 }
 
 .st-key-gantt_current_week button {
+    position: relative;
+    box-sizing: border-box;
     width: var(--gantt-home-width);
     height: var(--gantt-home-width);
-    justify-content: center;
-    gap: 0;
     padding: 0;
+    border: 0.25rem solid transparent;
     border-radius: 50%;
+    background:
+        linear-gradient(150deg, #c1c2c9 0%, #e0e3e5 63%, #f5f2ef 100%) padding-box,
+        linear-gradient(145deg, #397e94, #4cb5c9 30%, #1685a7 54%, #163f6a 92%) border-box;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 65%),
+        0 0 0 1px #8f9fa9, 1px 2px 4px rgb(16 45 63 / 38%);
+}
+
+.st-key-gantt_current_week button:is(:hover, :active) {
+    border-color: transparent;
+}
+
+.st-key-gantt_current_week button:hover {
+    filter: brightness(1.055);
+}
+
+.st-key-gantt_current_week button::before,
+.st-key-gantt_current_week button::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 1.45rem;
+    height: 1.45rem;
+    transform: translate(-50%, -50%);
+    background: #3d484e;
+    pointer-events: none;
+}
+
+.st-key-gantt_current_week button::before {
+    clip-path: polygon(
+        50% 20%, 88% 55%, 88% 96%, 85% 99%, 64% 99%, 61% 96%,
+        61% 68%, 58% 65%, 42% 65%, 39% 68%, 39% 96%, 36% 99%,
+        15% 99%, 12% 96%, 12% 55%
+    );
+}
+
+.st-key-gantt_current_week button::after {
+    clip-path: polygon(
+        1% 51%, 12% 40%, 12% 16%, 15% 14%, 24% 14%, 27% 17%, 27% 27%,
+        48% 5%, 52% 5%, 99% 51%, 98% 56%, 94% 58%, 50% 15%, 6% 58%, 2% 56%
+    );
 }
 
 .st-key-gantt_current_week button [data-testid="stMarkdownContainer"] {
