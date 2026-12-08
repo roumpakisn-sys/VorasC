@@ -343,6 +343,14 @@
     font-weight: 700;
 }
 
+:is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] .gantt-placement-section {
+    color: var(--gantt-placement-section-ink, #90475b);
+}
+
+:root[data-staff-theme="dark"] :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) {
+    --gantt-placement-section-ink: #e7a7bc;
+}
+
 .st-key-gantt_export_row [data-testid="stHorizontalBlock"] {
     flex-wrap: nowrap;
 }
