@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-from datetime import date, timedelta, datetime
+from datetime import datetime, timedelta
 import json
 from base64 import b64encode
 from html import escape
@@ -607,27 +607,6 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         st.session_state.authenticated = False
         st.session_state.current_user = None
         st.switch_page("streamlit_app.py")
-
-    today_date = date.today()
-    orphan_count = 0
-    orphan_details = []
-    for i in range(8):
-        check_d = today_date + timedelta(days=i)
-        day_assigns = st.session_state.get('assignments_by_date', {}).get(check_d, [])
-        for a in day_assigns:
-            if not a.get('employeeId') and not a.get('is_cancelled', False):
-                orphan_count += 1
-                proj = utils.get_project_info(a['projectId'])
-                proj_name = proj.get('name', "Άγνωστο Έργο") if proj else "Άγνωστο Έργο"
-                orphan_details.append(f"🔴 **{check_d.strftime('%d/%m/%Y')}** | Ώρες: {str(a.get('startTime', ''))[:5]}-{str(a.get('endTime', ''))[:5]} | Έργο: **{proj_name}**")
-    
-    if orphan_count > 0:
-        with st.container(key="gantt_orphan_shifts"):
-            st.error(f"⚠️ **Προσοχή: {orphan_count} βάρδια/ες τις επόμενες 7 ημέρες έμειναν ορφανές (χωρίς προσωπικό)!**")
-            with st.expander("🔍 Δείτε αναλυτικά τις ορφανές βάρδιες"):
-                for detail in orphan_details:
-                    st.markdown(detail)
-        st.divider()
 
     return selected_menu
 
