@@ -80,8 +80,7 @@ def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
 
 def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
-           initial_week=None, opening_search=None, on_click=None, can_refresh=None,
-           only_pending=False, email_menu=False, on_home=None):
+           initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False, email_menu=False):
     state = st.session_state
     id_prefix = "bar_" if desktop else "mobile_bar_"
     selected_key = "clicked_key" if desktop else "mobile_clicked_key"
@@ -124,8 +123,8 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             )
             if not handled and on_click is not None:
                 on_click(clicked, click_map)
-            if desktop and gantt_export.render_gantt_exports(html, export_data, start_of_week, on_home=on_home):
-                st.rerun()
+            if desktop:
+                gantt_export.render_gantt_exports(html, export_data, start_of_week)
 
         return draw_snapshot
 
