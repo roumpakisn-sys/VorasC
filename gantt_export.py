@@ -19,25 +19,31 @@ def create_gantt_excel(export_data):
     return buffer.getvalue()
 
 
-def render_gantt_exports(html_chart, export_data, start_of_week):
-    if not export_data:
-        render_gantt_html_export(html_chart, start_of_week)
-        return
-
+def render_gantt_exports(html_chart, export_data, start_of_week, *, on_home):
     with st.container(key="gantt_export_row"):
-        col_html, col_excel = st.columns(2, gap="small")
+        columns = st.columns(3 if export_data else 2, gap="small", vertical_alignment="center")
 
-    with col_html:
+    with columns[0]:
         render_gantt_html_export(html_chart, start_of_week)
 
-    col_excel.download_button(
-        label="📥 Εξαγωγή (Excel)",
-        data=partial(create_gantt_excel, export_data),
-        on_click="ignore",
-        file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        key="gantt_excel_export",
+    if export_data:
+        columns[1].download_button(
+            label="📥 Εξαγωγή (Excel)",
+            data=partial(create_gantt_excel, export_data),
+            on_click="ignore",
+            file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            key="gantt_excel_export",
+        )
+
+    return columns[-1].button(
+        "Τρέχουσα εβδομάδα",
+        key="gantt_current_week",
+        icon=":material/home:",
+        help="Επιστροφή στην τρέχουσα εβδομάδα",
+        on_click=on_home,
+        width="stretch",
     )
 
 

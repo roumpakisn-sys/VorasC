@@ -104,6 +104,10 @@ def clear_bar_selection():
     st.session_state.detector_version = st.session_state.get("detector_version", 0) + 1
 
 
+def go_to_today():
+    gantt_controls.go_to_today(clear_bar_selection)
+
+
 def select_bar_for_edit(bar_key):
     st.session_state.reset_edit_bar_select_next_run = False
     st.session_state.clicked_key = bar_key
@@ -194,7 +198,7 @@ if presentation_mode or not is_full_admin:
         visible_recurring_project_ids, search_prefix="gantt",
         detector_key=f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}_viewer",
         desktop=True, presentation_mode=presentation_mode, only_pending=only_pending,
-        email_menu=is_full_admin,
+        email_menu=is_full_admin, on_home=go_to_today,
     )
     if not presentation_mode:
         st.divider()
@@ -296,7 +300,7 @@ if transfer_mode or time_mode:
     detector_mode = "time_compact" if time_mode else "transfer_compact"
     clicked_safe_id = click_detector(html_chart, key=f"{detector_key}_{detector_mode}")
     export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
-    gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
+    gantt_export.render_gantt_exports(export_html, export_data, start_of_week, on_home=go_to_today)
     handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(
         clicked_safe_id, safe_mapping, chart_groups, view="gantt", enabled=delete_menu,
     )
@@ -313,7 +317,8 @@ else:
         visible_recurring_project_ids, search_prefix="gantt", detector_key=detector_key,
         desktop=True, initial_week=(filtered_assignments_by_date, wk_groups, export_data),
         opening_search=opening_search_result, on_click=handle_chart_click,
-        can_refresh=lambda: not st.session_state.get("clicked_key"), only_pending=only_pending, email_menu=True,
+        can_refresh=lambda: not st.session_state.get("clicked_key"), only_pending=only_pending,
+        email_menu=True, on_home=go_to_today,
     )
 
 if st.session_state.get("clicked_key"):
