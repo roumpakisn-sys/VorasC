@@ -96,7 +96,7 @@ class GanttEmailTests(unittest.TestCase):
         live_html = draw(*args, email_menu=True, history_menu=True, delete_menu=True, day_notes_html={
             date(2026, 11, 17): day_notes,
         })
-        self.assertIn("Τρίτη 17/11</div>" + day_notes, live_html)
+        self.assertIn("Τρίτη <time datetime='2026-11-17'>17/11</time></div>" + day_notes, live_html)
         self.assertEqual(live_html.count(day_notes), 1)
         self.assertIn(gantt_history.HISTORY_BUTTON, live_html)
         self.assertIn(gantt_history.HISTORY_LINK, live_html)
@@ -111,6 +111,11 @@ class GanttEmailTests(unittest.TestCase):
         self.assertNotIn(gantt_bar_delete.DELETE_BUTTON, exported)
         self.assertNotIn(gantt_bar_delete.DELETE_LINK, exported)
         tags = ChartTags(live_html).tags
+        axis = [attrs for tag, attrs in tags if tag == "time" and attrs.get("class") == "gantt-hour"]
+        self.assertEqual(len(axis), 21)
+        self.assertEqual((axis[0]["datetime"], axis[0]["style"]), ("04:00", "left: 0.0%;"))
+        self.assertEqual((axis[-1]["datetime"], axis[-1]["style"]), ("00:00", "left: 100.0%;"))
+        self.assertEqual(sum(attrs.get("class") == "gantt-timeline-row" for _, attrs in tags), 7)
         trigger, = [attrs for tag, attrs in tags if attrs.get("class") == "gantt-floating-actions"]
         self.assertEqual(trigger["aria-label"], "Ενέργειες μπάρας")
         self.assertIn("hidden", trigger)
