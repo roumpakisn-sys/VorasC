@@ -30,7 +30,10 @@
 }
 
 * { box-sizing: border-box; }
-.directory { margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+.directory {
+  container: employee-directory / inline-size;
+  margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 system-ui, sans-serif;
+}
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
@@ -145,7 +148,7 @@ dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; 
 dl > div { min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--surface); }
 dd { margin: 2px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 550px) {
+@container employee-directory (max-width: 34rem) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   ul { max-height: 128px; }
   .toolbar { margin-bottom: 8px; }
@@ -172,6 +175,9 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .editor-fields {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0;
   padding: 12px; border: 0; min-width: 0;
+}
+@container employee-directory (max-width: 24rem) {
+  .editor-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .editor-fields label { min-width: 0; color: var(--muted); font-size: 13px; }
 .editor-fields input:not([type="checkbox"]) { margin-top: 3px; padding: 7px 10px; min-height: 39px; }
