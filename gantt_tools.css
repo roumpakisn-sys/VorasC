@@ -39,12 +39,14 @@
     --gantt-tool-color: var(--gantt-tool-accent-dark);
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details {
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
     border: 1px solid var(--gantt-tool-border);
     border-radius: 12px;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details > summary {
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
     position: relative;
     min-height: var(--gantt-tool-height, 3rem);
     padding: var(--gantt-tool-padding, 0.62rem 0.85rem 0.62rem 2.85rem);
@@ -53,7 +55,8 @@
     border-radius: 11px;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details > summary::before {
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary::before,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]::before {
     content: "";
     position: absolute;
     inset-inline-start: var(--gantt-tool-icon-inset, 0.85rem);
@@ -66,18 +69,25 @@
     pointer-events: none;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details > summary p {
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
+    display: flex;
+    align-items: center;
+}
+
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary p,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
     color: var(--staff-text-strong, #192e48);
     font-weight: 650;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details[open] > summary,
-:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details:has(input:checked) > summary {
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details[open] > summary,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:checked) {
     border-inline-start-color: var(--gantt-tool-color);
     background: var(--gantt-tool-highlight);
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes, .st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stExpander"] > details > summary:focus-visible {
+:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary:focus-visible,
+:is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:focus-visible) {
     outline: 2px solid var(--gantt-tool-color);
     outline-offset: 2px;
 }
@@ -108,7 +118,8 @@
     min-height: calc(var(--gantt-tool-height) - 2px);
 }
 
-.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p {
+.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p,
+.st-key-gantt_tool_row :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
     line-height: 1.2;
     overflow-wrap: anywhere;
 }
