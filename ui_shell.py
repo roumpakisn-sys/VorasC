@@ -260,7 +260,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         background: var(--staff-nav-current, #e2edff) !important;
         color: var(--staff-text-strong, #0f172a) !important;
         font-weight: 800 !important;
-        box-shadow: var(--staff-control-pressed);
+        box-shadow: inset 0 0 0 1px var(--staff-nav-accent, #2765c2), var(--staff-control-pressed);
     }
 
     [data-testid="stSidebarNav"] [data-testid="stSidebarNavViewButton"] {
@@ -280,22 +280,9 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         mask: var(--staff-nav-icon) center / contain no-repeat;
     }
 
-    [data-testid="stSidebarNav"] a[aria-current="page"]::after,
-    .st-key-management_menu [role="radiogroup"] label:has(input:checked)::after {
-        content: "";
-        position: absolute;
-        inset-block: 0.4rem;
-        inset-inline-start: 0;
-        width: 3px;
-        border-radius: 3px;
-        background: var(--staff-nav-accent, #2765c2);
-        box-shadow: 0 0 7px var(--staff-nav-accent, #2765c2);
-        pointer-events: none;
-    }
-
     [data-testid="stSidebar"]:has(.st-key-management_menu)
-        [data-testid="stSidebarNav"] a:is([href$="/Management"], [href="Management"])::after {
-        content: none;
+        [data-testid="stSidebarNav"] a:is([href$="/Management"], [href="Management"])[aria-current="page"] {
+        box-shadow: var(--staff-control-pressed);
     }
 
     /* These native links follow Employee Hours in Streamlit's page order. */
@@ -309,6 +296,10 @@ def setup_shared_ui(show_menu=False, menu_options=None):
 
     [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__):is(:hover, :focus-visible) {
         border-color: var(--staff-nav-accent);
+    }
+
+    [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__)[aria-current="page"] {
+        background: color-mix(in srgb, var(--signature-bg), var(--staff-nav-accent) 15%) !important;
     }
 
     [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__):focus-visible,
@@ -394,7 +385,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
 
     .st-key-management_menu [role="radiogroup"] label:has(input:checked) {
         background: var(--staff-nav-current, #e2edff) !important;
-        border-color: var(--staff-border-strong, #94a3b8) !important;
+        border-color: var(--staff-nav-accent, #2765c2) !important;
         box-shadow: var(--staff-control-pressed) !important;
     }
 
