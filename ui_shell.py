@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 _ARIS_BADGE = b64encode((Path(__file__).parent / "assets" / "aris_badge.png").read_bytes()).decode("ascii")
 _TRUEWORK_LOGO = b64encode((Path(__file__).parent / "assets" / "truework_logo.webp").read_bytes()).decode("ascii")
+_SIDEBAR_BACKGROUND = b64encode((Path(__file__).parent / "assets" / "sidebar-background.webp").read_bytes()).decode("ascii")
 
 _SIDEBAR_NAV = '[data-testid="stSidebarNav"]'
 _MANAGEMENT_RADIO = '.st-key-management_menu [role="radiogroup"]'
@@ -210,9 +211,19 @@ def setup_shared_ui(show_menu=False, menu_options=None):
        ========================================================= */
 
     [data-testid="stSidebar"] {
-        background: var(--staff-surface-muted, #f8fafc) !important;
+        --staff-sidebar-surface: var(--staff-surface-muted, #f8fafc);
+        --staff-sidebar-tint: 54%;
+        background:
+            linear-gradient(to top, color-mix(in srgb, var(--staff-sidebar-surface) var(--staff-sidebar-tint), transparent),
+                            var(--staff-sidebar-surface) 15rem),
+            url("data:image/webp;base64,__SIDEBAR_BACKGROUND_WEBP__") center bottom / 100% auto no-repeat,
+            var(--staff-sidebar-surface) !important;
         border-right: 1px solid var(--staff-line, #e2e8f0) !important;
         box-shadow: 8px 0 24px rgba(15, 23, 42, 0.08) !important;
+    }
+
+    :root[data-staff-theme="dark"] [data-testid="stSidebar"] {
+        --staff-sidebar-tint: 72%;
     }
 
     [data-testid="stSidebar"] > div:first-child {
@@ -479,6 +490,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     </style>
     """.replace("__ARIS_BADGE_PNG__", _ARIS_BADGE)
         .replace("__TRUEWORK_LOGO_WEBP__", _TRUEWORK_LOGO)
+        .replace("__SIDEBAR_BACKGROUND_WEBP__", _SIDEBAR_BACKGROUND)
         .replace("__ARIS_LINK__", _ARIS_LINK)
         .replace("__TRUEWORK_LINK__", _TRUEWORK_LINK)
         .replace("__SIDEBAR_ICONS__", _sidebar_icon_styles(menu_options if show_menu else None)),
