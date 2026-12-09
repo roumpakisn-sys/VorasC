@@ -129,10 +129,10 @@ def _get_employee_assignments(employee_id):
         if not work_date:
             continue
 
-        start_time = str(assignment.get("startTime", "") or "")[:5]
-        end_time = str(assignment.get("endTime", "") or "")[:5]
-        hours = placement_hours.counted_hours(assignment)
-        actual_hours = placement_hours.split_notes(assignment.get("notes"))[1]
+        start_time = str(assignment.get("startTime") or "").strip()[:5]
+        end_time = str(assignment.get("endTime") or "").strip()[:5]
+        hours = placement_hours.counted_hours({**assignment, "startTime": start_time, "endTime": end_time})
+        notes, actual_hours = placement_hours.split_notes(assignment.get("notes"))
 
         if hours <= 0 and actual_hours is None:
             continue
@@ -147,13 +147,39 @@ def _get_employee_assignments(employee_id):
             "hours": hours,
             "actual_hours": actual_hours,
             "notes": placement_confirmation.split_notes(
-                periodic_visits.split_notes(placement_hours.split_notes(assignment.get("notes"))[0])[0]
+                periodic_visits.split_notes(notes)[0]
             )[0],
             "assignment_id": assignment.get("id"),
         })
 
     rows.sort(key=lambda r: (r["date"], r["start"], r["project"]))
     return rows
+
+
+def _combine_duplicate_shifts(rows):
+    """Count each slot once for the selected employee, retaining its details."""
+    groups = {}
+    for row in rows:
+        key = (row["date"], row["project_id"], row["start"], row["end"])
+        if not (row["project_id"] and row["start"] and row["end"]):
+            key = (row["assignment_id"],)
+        groups.setdefault(key, []).append(row)
+
+    combined = []
+    for group in groups.values():
+        if len(group) == 1:
+            combined.append(group[0])
+            continue
+        merged = dict(group[0])
+        actual = sorted({row["actual_hours"] for row in group if row["actual_hours"] is not None})
+        if len(actual) == 1:
+            merged.update(actual_hours=actual[0], hours=actual[0])
+        elif len(actual) > 1:
+            merged.update(actual_hours=None, hours=None, conflicting_hours=actual)
+        merged["notes"] = " | ".join(dict.fromkeys(row["notes"] for row in group if row["notes"]))
+        merged["arrival"] = " / ".join(dict.fromkeys(row["arrival"] for row in group if row["arrival"]))
+        combined.append(merged)
+    return combined
 
 
 def _filter_rows(rows, mode, selected_day, selected_month_date, selected_week_date):
@@ -263,14 +289,18 @@ def _detail_table(rows):
 
     detail_rows = []
     for row in rows:
+        source = "Πραγματικές ώρες" if row.get("actual_hours") is not None else "Ωράριο μπάρας"
+        if row.get("conflicting_hours"):
+            choices = " / ".join(_format_hours(value) for value in row["conflicting_hours"])
+            source = f"Πραγματικές ώρες προς έλεγχο ({choices})"
         detail_rows.append({
             "Ημερομηνία": row["date"].strftime("%d/%m/%Y"),
             "Έργο": row["project"],
             "Ώρα Προσέλευσης": row["arrival"] if row["arrival"] else "-",
             "Έναρξη": row["start"],
             "Λήξη": row["end"],
-            "Ώρες": _format_hours(row["hours"]),
-            "Υπολογισμός": "Πραγματικές ώρες" if row.get("actual_hours") is not None else "Ωράριο μπάρας",
+            "Ώρες": _format_hours(row["hours"]) if row["hours"] is not None else "—",
+            "Υπολογισμός": source,
             "Παρατηρήσεις": row["notes"],
         })
 
@@ -337,7 +367,10 @@ filtered_rows, period_label = _filter_rows(
     selected_week_date,
 )
 
-total_hours = round(sum(row["hours"] for row in filtered_rows), 2)
+uncombined_count = len(filtered_rows)
+filtered_rows = _combine_duplicate_shifts(filtered_rows)
+combined_count = uncombined_count - len(filtered_rows)
+total_hours = round(sum(row["hours"] for row in filtered_rows if row["hours"] is not None), 2)
 total_shifts = len(filtered_rows)
 
 st.markdown("---")
@@ -352,6 +385,12 @@ st.markdown("---")
 if not filtered_rows:
     st.info("Δεν βρέθηκαν βάρδιες για τον εργαζόμενο και την επιλεγμένη περίοδο.")
     st.stop()
+
+if combined_count:
+    st.caption(f"Συνενώθηκαν {combined_count} διπλές καταχωρίσεις στον υπολογισμό.")
+if any(row.get("conflicting_hours") for row in filtered_rows):
+    st.warning("Οι βάρδιες με διαφορετικές καταχωρίσεις πραγματικών ωρών χρειάζονται έλεγχο. "
+               "Οι ώρες τους εξαιρέθηκαν από τα σύνολα.")
 
 st.subheader("Σύνολο ανά έργο")
 st.dataframe(
