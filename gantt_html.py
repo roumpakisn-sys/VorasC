@@ -1714,25 +1714,25 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           const applyTheme = () => {
             document.documentElement.dataset.staffTheme = appRoot.dataset.staffTheme || "";
             const appStyle = window.parent.getComputedStyle(appRoot);
+            const frameStyle = document.documentElement.style;
             for (const token of ['--staff-ui-font', '--staff-control-radius', '--staff-control-raised', '--staff-control-pressed']) {
-              document.documentElement.style.setProperty(token, appStyle.getPropertyValue(token));
+              frameStyle.setProperty(token, appStyle.getPropertyValue(token));
+            }
+            const palette = {
+              surface: 'surface', alternate: 'surface-muted', today: 'nav-current',
+              header: 'surface-muted', edge: 'border', line: 'line', grid: 'line',
+              tick: 'border-strong', 'major-grid': 'border', frame: 'border',
+              'day-chip': 'nav-current', 'day-accent': 'nav-accent',
+              text: 'text', heading: 'heading', 'menu-bg': 'surface',
+              'menu-active': 'nav-current', 'menu-focus': 'nav-accent',
+            };
+            for (const [part, token] of Object.entries(palette)) {
+              frameStyle.setProperty('--gantt-' + part, appStyle.getPropertyValue('--staff-' + token));
             }
           };
           applyTheme();
           themeObserver = new MutationObserver(applyTheme);
           themeObserver.observe(appRoot, { attributes: true, attributeFilter: ['data-staff-theme'] });
-
-          const appStyleSheet = appDoc.getElementById('staff-control-style')?.sheet;
-          if (appStyleSheet && !document.getElementById('staff-chart-fonts')) {
-            const fontStyle = document.createElement('style');
-            fontStyle.id = 'staff-chart-fonts';
-            const staticPath = new window.URL('app/static/', appDoc.baseURI).href;
-            fontStyle.textContent = Array.from(appStyleSheet.cssRules)
-              .filter(rule => rule.type === window.CSSRule.FONT_FACE_RULE)
-              .map(rule => rule.cssText.replaceAll('url("app/static/', 'url("' + staticPath))
-              .join(' ');
-            document.head.appendChild(fontStyle);
-          }
         }
       } catch (e) {
         // A standalone chart may be embedded by a page on another origin.

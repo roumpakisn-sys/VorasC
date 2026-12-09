@@ -193,8 +193,7 @@ def render_aris_stadium_header():
 
 
 def install_control_style():
-    css = Path(__file__).with_name("staff_controls.css").read_text(encoding="utf-8")
-    st.html(f'<style id="staff-control-style">{css}</style>')
+    st.html(Path(__file__).with_name("staff_controls.css"))
 
 
 def setup_shared_ui(show_menu=False, menu_options=None):
@@ -209,20 +208,6 @@ def setup_shared_ui(show_menu=False, menu_options=None):
        STAFF.PRO sidebar HTML/CSS skin
        Αλλάζει μόνο εμφάνιση. Δεν αλλάζει καθόλου λειτουργικότητα.
        ========================================================= */
-
-    :root[data-staff-theme="dark"] {
-        --staff-surface: #1e293b;
-        --staff-surface-muted: #162135;
-        --staff-line: #334155;
-        --staff-border: #475569;
-        --staff-border-strong: #64748b;
-        --staff-hover: #29384f;
-        --staff-text: #cbd5e1;
-        --staff-text-strong: #f8fafc;
-        --staff-heading: #e2e8f0;
-        --staff-nav-accent: #93c5fd;
-        --staff-nav-current: #263d5e;
-    }
 
     [data-testid="stSidebar"] {
         background: var(--staff-surface-muted, #f8fafc) !important;
@@ -450,7 +435,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         width: 100% !important;
         border-radius: var(--staff-control-radius, 9px) !important;
         border: 1px solid var(--staff-border, #cbd5e1) !important;
-        background: var(--staff-surface, #ffffff) !important;
+        background: var(--staff-surface-muted, #ffffff) !important;
         color: var(--staff-text, #334155) !important;
         font-weight: 700 !important;
         min-height: 2.35rem !important;

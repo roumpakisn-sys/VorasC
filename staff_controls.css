@@ -1,23 +1,16 @@
-@font-face {
-    font-family: Comfortaa;
-    font-style: normal;
-    font-weight: 300 700;
-    font-display: swap;
-    src: url("app/static/fonts/comfortaa-greek-wght-normal.woff2") format("woff2");
-    unicode-range: U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF;
-}
-
-@font-face {
-    font-family: Comfortaa;
-    font-style: normal;
-    font-weight: 300 700;
-    font-display: swap;
-    src: url("app/static/fonts/comfortaa-latin-wght-normal.woff2") format("woff2");
-    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-
 :root {
-    --staff-ui-font: Comfortaa, "Segoe UI", system-ui, sans-serif;
+    --staff-ui-font: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --staff-surface: #F3F2F7;
+    --staff-surface-muted: #ECEAF5;
+    --staff-line: #DCD8E9;
+    --staff-border: #CBC6DE;
+    --staff-border-strong: #988CB3;
+    --staff-hover: #E8E4F3;
+    --staff-text: #2D2943;
+    --staff-text-strong: var(--staff-text);
+    --staff-heading: var(--staff-text);
+    --staff-nav-accent: #5D578F;
+    --staff-nav-current: #E1DEF1;
     --staff-control-radius: 999px;
     --staff-control-raised:
         -3px -3px 7px rgb(255 255 255 / 78%),
@@ -29,6 +22,15 @@
 }
 
 :root[data-staff-theme="dark"] {
+    --staff-surface: #232032;
+    --staff-surface-muted: #302B45;
+    --staff-line: #433B5C;
+    --staff-border: #534866;
+    --staff-border-strong: #8D80A5;
+    --staff-hover: #3B3253;
+    --staff-text: #F3F2F7;
+    --staff-nav-accent: #C4BAEE;
+    --staff-nav-current: #45395F;
     --staff-control-raised:
         -3px -3px 7px rgb(180 205 232 / 10%),
         3px 4px 9px rgb(0 0 0 / 38%),
@@ -59,7 +61,6 @@
     --staff-button-depth: var(--staff-control-raised);
     border-radius: var(--staff-control-radius);
     box-shadow: var(--staff-button-depth);
-    font-weight: 700;
 }
 
 :is([data-testid="stMain"], [data-testid="stSidebar"], [data-testid="stDialog"], [data-baseweb="popover"]) :is(
@@ -90,8 +91,13 @@
     outline-offset: 2px;
 }
 
-.stApp :is(button[data-testid^="stBaseButton-"], button[data-testid="stPopoverButton"]) [data-testid="stMarkdownContainer"] p {
-    font-weight: inherit;
+:where([data-testid="stMain"], [data-testid="stDialog"], [data-baseweb="popover"]) :is(
+    button[data-testid="stBaseButton-secondary"],
+    button[data-testid="stBaseButton-secondaryFormSubmit"],
+    button[data-testid="stPopoverButton"],
+    a[data-testid="stBaseLinkButton-secondary"]
+):not(:disabled, [aria-disabled="true"]) {
+    background-color: light-dark(var(--staff-surface-muted), #302B45);
 }
 
 .stApp [data-testid="stExpander"] > details > summary {

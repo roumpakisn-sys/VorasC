@@ -101,20 +101,20 @@
 
 .st-key-gantt_tool_row {
     --gantt-toolbar-surface:
-        radial-gradient(ellipse at 15% 100%, #d2e7fb, transparent 65%),
-        radial-gradient(ellipse at 88% 0%, #dce5fc, transparent 60%),
-        #edf4fc;
-    --gantt-toolbar-line: #cdddf0;
-    --gantt-toolbar-ink: #223b54;
-    --gantt-toolbar-control: linear-gradient(160deg, rgb(255 255 255 / 78%), rgb(244 249 255 / 28%));
-    --gantt-toolbar-active: linear-gradient(160deg, rgb(239 249 255 / 86%), rgb(177 215 248 / 55%));
+        radial-gradient(ellipse at 15% 100%, #E1DEF1, transparent 65%),
+        radial-gradient(ellipse at 88% 0%, #E7E2F3, transparent 60%),
+        var(--staff-surface, #F3F2F7);
+    --gantt-toolbar-line: var(--staff-line, #DCD8E9);
+    --gantt-toolbar-ink: var(--staff-text, #2D2943);
+    --gantt-toolbar-control: linear-gradient(160deg, rgb(255 255 255 / 78%), rgb(236 234 245 / 40%));
+    --gantt-toolbar-active: linear-gradient(160deg, rgb(247 244 255 / 86%), rgb(206 197 234 / 65%));
     --gantt-toolbar-edge: rgb(255 255 255 / 82%);
     --gantt-toolbar-active-edge: var(--gantt-toolbar-edge);
     --gantt-toolbar-shadow: inset 0 1px 0 rgb(255 255 255 / 65%), 0 2px 6px rgb(29 63 101 / 14%);
-    --gantt-toolbar-focus: #296196;
-    --gantt-toolbar-switch-on: #3879ad;
-    --gantt-toolbar-hover-tint: rgb(93 167 224 / 30%);
-    --gantt-toolbar-hover-edge: rgb(124 188 232 / 68%);
+    --gantt-toolbar-focus: var(--staff-nav-accent, #5D578F);
+    --gantt-toolbar-switch-on: #5D578F;
+    --gantt-toolbar-hover-tint: rgb(155 139 200 / 26%);
+    --gantt-toolbar-hover-edge: rgb(139 123 180 / 54%);
     --gantt-toolbar-radius: var(--staff-control-radius, 1rem);
     --gantt-tool-height: 3.5rem;
     --gantt-tool-padding: 0.42rem 0.5rem 0.42rem 1.95rem;
@@ -134,19 +134,18 @@
 
 :root[data-staff-theme="dark"] .st-key-gantt_tool_row {
     --gantt-toolbar-surface:
-        radial-gradient(ellipse at 15% 100%, #233d59, transparent 65%),
-        radial-gradient(ellipse at 88% 0%, #273650, transparent 60%),
-        #192941;
-    --gantt-toolbar-line: #3a5270;
-    --gantt-toolbar-ink: #eaf3ff;
-    --gantt-toolbar-control: linear-gradient(160deg, rgb(165 194 228 / 23%), rgb(84 122 163 / 13%));
-    --gantt-toolbar-active: linear-gradient(160deg, rgb(134 184 230 / 40%), rgb(94 145 197 / 25%));
-    --gantt-toolbar-edge: rgb(190 214 245 / 33%);
-    --gantt-toolbar-shadow: inset 0 1px 0 rgb(219 234 255 / 16%), 0 2px 6px rgb(8 19 34 / 28%);
-    --gantt-toolbar-focus: #a6d9fd;
-    --gantt-toolbar-switch-on: #4a88be;
-    --gantt-toolbar-hover-tint: rgb(111 180 239 / 24%);
-    --gantt-toolbar-hover-edge: rgb(149 207 255 / 55%);
+        radial-gradient(ellipse at 15% 100%, #423657, transparent 65%),
+        radial-gradient(ellipse at 88% 0%, #382F4F, transparent 60%),
+        var(--staff-surface, #232032);
+    --gantt-toolbar-line: var(--staff-line, #433B5C);
+    --gantt-toolbar-ink: var(--staff-text, #F3F2F7);
+    --gantt-toolbar-control: linear-gradient(160deg, rgb(196 179 231 / 23%), rgb(115 95 158 / 13%));
+    --gantt-toolbar-active: linear-gradient(160deg, rgb(175 149 226 / 40%), rgb(126 99 180 / 25%));
+    --gantt-toolbar-edge: rgb(213 198 245 / 33%);
+    --gantt-toolbar-shadow: inset 0 1px 0 rgb(230 219 255 / 16%), 0 2px 6px rgb(19 13 34 / 28%);
+    --gantt-toolbar-switch-on: #7468A9;
+    --gantt-toolbar-hover-tint: rgb(171 145 233 / 24%);
+    --gantt-toolbar-hover-edge: rgb(196 170 245 / 55%);
 }
 
 .st-key-gantt_tool_row [data-testid="stExpander"] > details:not([open]) {
