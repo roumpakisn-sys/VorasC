@@ -364,11 +364,9 @@ def open_match_attendance(match_day, day_records, bar_key):
     render_attendance(match_day, day_records, initial_bar=bar_key)
 
 
-def render_match_cards(rows, readiness, attendance_by_day, section):
+def render_match_list(rows, readiness, attendance_by_day, section):
     with st.container(key=f"stadium_match_list_{section}"):
         for index, row in enumerate(rows):
-            if index % 3 == 0:
-                columns = st.columns(3)
             match_day = date.fromisoformat(row["match_date"]) if row["match_date"] else None
             opponent = escape(row.get("opponent") or "Αντίπαλος προς ανακοίνωση")
             competition = escape(row["competition"])
@@ -380,35 +378,37 @@ def render_match_cards(rows, readiness, attendance_by_day, section):
                 kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
                 schedule = f'<time datetime="{match_day.isoformat()}">{match_day:%d/%m/%Y}</time><span>{kickoff}</span>'
 
-            with columns[index % 3], st.container(key=f"stadium_match_ticket_{section}_{index}", border=True):
-                st.html(f"""
-                    <div class="stadium-ticket">
-                        <p class="stadium-ticket-competition">{competition}</p>
-                        <div class="stadium-ticket-teams">
-                            <span>ΑΡΗΣ</span><span class="stadium-ticket-separator">–</span><span>{opponent}</span>
-                        </div>
-                        <div class="stadium-ticket-schedule">
-                            {schedule}
+            with st.container(key=f"stadium_match_row_{section}_{index}"):
+                details, actions = (
+                    st.columns([3, 2], gap="small", vertical_alignment="center")
+                    if match_day else (st, None)
+                )
+                details.html(f"""
+                    <div class="stadium-match-details">
+                        <div class="stadium-match-when">{schedule}</div>
+                        <div class="stadium-match-teams">
+                            <strong>ΑΡΗΣ – {opponent}</strong>
+                            <span class="stadium-match-competition">{competition}</span>
                         </div>
                     </div>
                 """)
                 if match_day is None:
                     continue
                 if match_day not in readiness:
-                    st.caption("Ετοιμότητα προς επιβεβαίωση")
+                    actions.caption("Ετοιμότητα προς επιβεβαίωση")
                     continue
                 status, bar = readiness[match_day]
                 button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
                 attendance_status = status in (tracking.MATCH_PENDING, tracking.MATCH_COMPLETE)
                 help_text = "Άνοιγμα παρουσιών της βάρδιας" if attendance_status else "Άνοιγμα στο Gantt"
-                if st.button(status, key=button_key, width="stretch", help=help_text):
+                if actions.button(status, key=button_key, width="stretch", help=help_text):
                     if attendance_status:
                         open_match_attendance(match_day, attendance_by_day.get(row["match_date"], []), bar["Key"])
                     else:
                         assignment_id = str(bar["AssignmentIds"][0]) if bar else None
                         state.stadium_gantt_target = (match_day, assignment_id)
                         st.switch_page("pages/1_Gantt_Dashboard.py")
-                if status == tracking.MATCH_NO_SHIFT and st.button(
+                if status == tracking.MATCH_NO_SHIFT and actions.button(
                     "Δημιούργησε βάρδια", key=f"{button_key}_create", width="stretch", type="primary",
                 ):
                     if row.get("kickoff") and row.get("opponent"):
@@ -456,34 +456,39 @@ def sync_match_shift_hours(scheduled, groups_by_day):
 def render_matches():
     st.html("""
         <style>
-        [class*="st-key-stadium_match_ticket_"] {
-            background: var(--aris-soft, #fff9de);
-            border-color: var(--aris-line, #e4cb74);
-            border-radius: 14px;
-            box-shadow: 0 4px 12px rgb(34 27 9 / 8%);
+        [class*="st-key-stadium_match_row_"] {
+            padding: 0.4rem 0.25rem 0.65rem;
+            border-bottom: 1px solid var(--aris-line, #e4cb74);
         }
-        .stadium-ticket { color: var(--aris-ink, #513900); text-align: center; }
-        .stadium-ticket-competition {
-            margin: 0; font-size: .79rem; font-weight: 650;
+        .stadium-match-details {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.3rem 1rem;
+            color: var(--aris-ink, #513900);
+            overflow-wrap: anywhere;
         }
-        .stadium-ticket-teams {
-            display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-            align-items: center; gap: .45rem; min-height: 3.2rem;
-            padding: .5rem 0; overflow-wrap: anywhere;
-            font-size: 1.05rem; font-weight: 800; line-height: 1.2;
+        .stadium-match-when {
+            display: flex;
+            flex: 0 1 10.5rem;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 0.15rem 0.5rem;
+            font-size: 0.88rem;
+            font-variant-numeric: tabular-nums;
         }
-        .stadium-ticket-separator { font-weight: 500; }
-        .stadium-ticket-schedule {
-            display: flex; justify-content: center; flex-wrap: wrap; gap: .25rem .8rem;
-            padding: .45rem .6rem; border: 1px dashed #c99f24; border-radius: 8px;
-            background: #241b06; color: #ffe37a;
-            font-size: .88rem; font-weight: 700; font-variant-numeric: tabular-nums;
+        .stadium-match-when time { font-weight: 700; }
+        .stadium-match-teams {
+            display: grid;
+            flex: 1 1 10rem;
+            gap: 0.15rem;
         }
+        .stadium-match-competition { font-size: 0.8rem; }
         @media (max-width: 700px) {
-            [class*="st-key-stadium_match_list_"] [data-testid="stHorizontalBlock"] {
+            [class*="st-key-stadium_match_row_"] [data-testid="stHorizontalBlock"] {
                 flex-direction: column;
             }
-            [class*="st-key-stadium_match_list_"] [data-testid="stColumn"] {
+            [class*="st-key-stadium_match_row_"] [data-testid="stColumn"] {
                 width: 100%; flex: 1 1 auto;
             }
         }
@@ -551,13 +556,13 @@ def render_matches():
 
     st.subheader("Επόμενοι αγώνες")
     if upcoming:
-        render_match_cards(upcoming, readiness, attendance_by_day, "upcoming")
+        render_match_list(upcoming, readiness, attendance_by_day, "upcoming")
     else:
         st.info("Δεν υπάρχουν διαθέσιμα στοιχεία για επόμενους αγώνες στο γήπεδο.")
 
     st.subheader(f"Αγώνες σεζόν · {season}–{season + 1}")
     if season_matches:
-        render_match_cards(season_matches, readiness, attendance_by_day, "season")
+        render_match_list(season_matches, readiness, attendance_by_day, "season")
     else:
         st.info("Δεν υπάρχουν καταχωρισμένοι αγώνες γι’ αυτή τη σεζόν.")
 

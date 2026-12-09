@@ -54,7 +54,7 @@ class StadiumFixturesTests(unittest.TestCase):
         rows = fixtures.match_rows(saved, {"Πρωτάθλημα": official}, date(2025, 11, 1), date(2027, 1, 1))
         self.assertEqual([r["match_date"] for r in rows], ["2025-11-29", "2026-11-30", "2026-12-02"])
 
-    def test_announced_home_matches_without_dates_have_tickets_but_no_shift_actions(self):
+    def test_announced_home_matches_without_dates_get_list_rows_without_shift_actions(self):
         stadium = "Κλεάνθης Βικελίδης"
         dated = card("29 Νοεμβρίου 2026 19:00", stadium)
         pending = (
@@ -70,20 +70,26 @@ class StadiumFixturesTests(unittest.TestCase):
 
         page = Path(__file__).resolve().parents[1] / "pages" / "11_ΑΡΗΣ_ΓΗΠΕΔΟ.py"
         render = next(node for node in ast.parse(page.read_text(encoding="utf-8")).body
-                      if isinstance(node, ast.FunctionDef) and node.name == "render_match_cards")
+                      if isinstance(node, ast.FunctionDef) and node.name == "render_match_list")
         ui = MagicMock()
-        ui.columns.return_value = [MagicMock() for _ in range(3)]
+        ui.columns.return_value = (ui, ui)
         ui.button.return_value = False
         env = dict(date=date, escape=escape, st=ui, tracking=tracking)
         exec(compile(ast.Module(body=[render], type_ignores=[]), str(page), "exec"), env)
-        env["render_match_cards"](dated_rows + pending_rows, {match_day: (tracking.MATCH_NO_SHIFT, None)},
+        env["render_match_list"](dated_rows + pending_rows, {match_day: (tracking.MATCH_NO_SHIFT, None)},
                                   {}, "upcoming")
-        tickets = [call.args[0] for call in ui.html.call_args_list]
-        self.assertEqual(len(tickets), 3)
-        self.assertIn('datetime="2026-11-29"', tickets[0])
-        for ticket in tickets[1:]:
-            self.assertIn('class="stadium-ticket"', ticket)
-            self.assertIn("Ημερομηνία και ώρα προς ανακοίνωση", ticket)
+        markup = [call.args[0] for call in ui.html.call_args_list]
+        self.assertEqual(len(markup), 3)
+        self.assertEqual([call.kwargs["key"] for call in ui.container.call_args_list], [
+            "stadium_match_list_upcoming",
+            "stadium_match_row_upcoming_0",
+            "stadium_match_row_upcoming_1",
+            "stadium_match_row_upcoming_2",
+        ])
+        self.assertIn('datetime="2026-11-29"', markup[0])
+        for row in markup[1:]:
+            self.assertIn('class="stadium-match-details"', row)
+            self.assertIn("Ημερομηνία και ώρα προς ανακοίνωση", row)
         self.assertEqual([call.args[0] for call in ui.button.call_args_list],
                          [tracking.MATCH_NO_SHIFT, "Δημιούργησε βάρδια"])
 
