@@ -99,13 +99,16 @@ class LeaveBatchTests(unittest.TestCase):
             self.assertEqual(page.session_state.assignments[0]["employeeId"], "")
             self.assertIn("Όνομα &lt;e1&gt;", "".join(element.proto.body for element in page.get("html")))
 
-            page.session_state.assignments[0]["employeeId"] = "e2"
+            saved_leaves = list(page.session_state.leaves)
+            page = AppTest.from_function(app)
+            page.session_state["leaves"] = saved_leaves
+            page.run()
             page.multiselect[0].set_value(["e2"])
             page.date_input[0].set_value(date(2026, 12, 14))
             page.date_input[1].set_value(date(2026, 12, 15))
             next(button for button in page.button if button.label == "Καταχώρηση Άδειας").click().run()
             self.assertFalse(page.exception)
-            self.assertEqual(len(page.session_state.insert_batches), 1)
+            self.assertEqual(page.session_state.insert_batches, [])
             self.assertEqual(page.session_state.assignments[0]["employeeId"], "e2")
             self.assertTrue(any("Υπάρχει ήδη άδεια" in error.value for error in page.error))
             self.assertFalse(any(button.label == "Έγκριση (Αφαίρεση)" for button in page.button))
