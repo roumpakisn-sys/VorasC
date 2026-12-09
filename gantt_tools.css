@@ -488,6 +488,16 @@
     display: none;
 }
 
+.gantt-page-banner {
+    display: block;
+    width: 100%;
+    height: clamp(7.5rem, 15vw, 12rem);
+    object-fit: cover;
+    object-position: center 31%;
+    border-radius: 12px 12px 0 0;
+    mask-image: linear-gradient(to bottom, #000 65%, transparent);
+}
+
 .st-key-gantt_overview {
     --gantt-heading-accent: var(--staff-nav-accent, #1d5eb5);
     --gantt-overview-border: var(--staff-line, #dce5f0);
