@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from leave_management import LEAVE_TYPE_NORMAL, leave_batch, shift_conflicts
+from leave_management import LEAVE_TYPE_NORMAL, LEAVE_TYPE_SICK, existing_leave_overlap, leave_batch, shift_conflicts
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -31,6 +31,24 @@ class LeaveBatchTests(unittest.TestCase):
             leave_batch(["e1"], ranges, "", LEAVE_TYPE_NORMAL)
         with self.assertRaisesRegex(ValueError, "αντικαταστάτης"):
             leave_batch(["e1", "e2"], ranges[:1], "e2", LEAVE_TYPE_NORMAL)
+
+    def test_existing_leave_is_checked_per_employee_and_includes_boundary_days(self):
+        first, last = date(2026, 12, 7), date(2026, 12, 8)
+        saved = leave_batch(["e1"], [(first, last)], "", LEAVE_TYPE_NORMAL)
+        touching = leave_batch(["e1"], [(last, date(2026, 12, 10))], "", LEAVE_TYPE_SICK)
+        self.assertEqual(existing_leave_overlap(touching, saved), ("e1", last, last))
+        disjoint = leave_batch(["e1"], [(date(2026, 12, 9), date(2026, 12, 10))], "", LEAVE_TYPE_NORMAL)
+        self.assertIsNone(existing_leave_overlap(disjoint, saved))
+        self.assertIsNone(existing_leave_overlap([dict(touching[0], employeeId="e2")], saved))
+
+    def test_edit_excludes_its_own_leave_but_checks_other_leaves(self):
+        first, last = date(2026, 12, 7), date(2026, 12, 8)
+        saved = leave_batch(["e1"], [(first, last), (date(2026, 12, 10), date(2026, 12, 11))],
+                            "", LEAVE_TYPE_NORMAL)
+        self.assertIsNone(existing_leave_overlap([dict(saved[0], leaveType=LEAVE_TYPE_SICK)], saved))
+        self.assertIsNone(existing_leave_overlap([dict(saved[0], endDate=date(2026, 12, 9))], saved))
+        self.assertEqual(existing_leave_overlap([dict(saved[0], endDate=date(2026, 12, 10))], saved),
+                         ("e1", date(2026, 12, 10), date(2026, 12, 10)))
 
     @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
     def test_multiple_periods_save_together_after_shift_approval(self):
@@ -80,3 +98,14 @@ class LeaveBatchTests(unittest.TestCase):
             self.assertEqual(len(batch), 4)
             self.assertEqual(page.session_state.assignments[0]["employeeId"], "")
             self.assertIn("Όνομα &lt;e1&gt;", "".join(element.proto.body for element in page.get("html")))
+
+            page.session_state.assignments[0]["employeeId"] = "e2"
+            page.multiselect[0].set_value(["e2"])
+            page.date_input[0].set_value(date(2026, 12, 14))
+            page.date_input[1].set_value(date(2026, 12, 15))
+            next(button for button in page.button if button.label == "Καταχώρηση Άδειας").click().run()
+            self.assertFalse(page.exception)
+            self.assertEqual(len(page.session_state.insert_batches), 1)
+            self.assertEqual(page.session_state.assignments[0]["employeeId"], "e2")
+            self.assertTrue(any("Υπάρχει ήδη άδεια" in error.value for error in page.error))
+            self.assertFalse(any(button.label == "Έγκριση (Αφαίρεση)" for button in page.button))

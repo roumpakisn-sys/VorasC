@@ -42,6 +42,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
+        cls.db.execute((root / 'sql/prevent_overlapping_leaves.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
 
@@ -309,6 +310,42 @@ class PostgresTests(unittest.TestCase):
                                to_char(timestamp '2026-11-12' + make_interval(mins => n + 1), 'HH24:MI')
                            from generate_series(1,1200) n''')
         self.assertEqual(len(self.context()['assignments']), 1202)
+
+    def test_leave_overlap_rejects_a_shared_day_in_an_insert_or_an_edit(self):
+        insert = 'insert into leaves(id,"employeeId","startDate","endDate") values (%s,%s,%s,%s)'
+        self.db.execute(insert, ('first', 'e', '2026-12-07', '2026-12-08'))
+        self.db.execute(insert, ('adjacent', 'e', '2026-12-09', '2026-12-10'))
+        self.db.execute(insert, ('other', 'e2', '2026-12-07', '2026-12-08'))
+        self.db.execute('update leaves set "endDate"="endDate" where id=\'first\'')
+        with self.assertRaises(self.pg.errors.ExclusionViolation):
+            self.db.execute(insert, ('overlap', 'e', '2026-12-06', '2026-12-07'))
+        with self.assertRaises(self.pg.errors.ExclusionViolation):
+            self.db.execute('update leaves set "endDate"=\'2026-12-09\' where id=\'first\'')
+
+    def test_concurrent_overlapping_leaves_cannot_both_be_inserted(self):
+        barrier = threading.Barrier(2)
+        results = []
+
+        def worker(leave_id, start, end):
+            with self.pg.connect(DSN, autocommit=True) as db:
+                barrier.wait(timeout=5)
+                try:
+                    db.execute('insert into leaves(id,"employeeId","startDate","endDate") values (%s,%s,%s,%s)',
+                               (leave_id, 'e', start, end))
+                    results.append('saved')
+                except self.pg.errors.ExclusionViolation:
+                    results.append('rejected')
+
+        threads = [
+            threading.Thread(target=worker, args=('first', '2026-12-07', '2026-12-08')),
+            threading.Thread(target=worker, args=('second', '2026-12-08', '2026-12-09')),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(sorted(results), ['rejected', 'saved'])
+        self.assertEqual(self.db.execute("select count(*) from leaves").fetchone()[0], 1)
 
     def test_active_duplicate_rejects_reactivation_and_normalizes_time(self):
         insert = '''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",is_cancelled)

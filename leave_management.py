@@ -47,6 +47,24 @@ def shift_conflicts(records, assignments):
     return sorted(conflicts, key=lambda row: (row["date"], row["startTime"], str(row["id"])))
 
 
+def existing_leave_overlap(records, saved_leaves):
+    """Find the first overlap with a saved leave, counting both boundary days."""
+    for record in records:
+        employee = record["employeeId"]
+        start, end = record["startDate"], record["endDate"]
+        current = next((row for row in saved_leaves if row["id"] == record["id"]), None)
+        if current and (current["employeeId"], current["startDate"], current["endDate"]) == (employee, start, end):
+            continue
+        for saved in saved_leaves:
+            if saved["id"] == record["id"] or saved["employeeId"] != employee:
+                continue
+            overlap_start = max(start, saved["startDate"])
+            overlap_end = min(end, saved["endDate"])
+            if overlap_start <= overlap_end:
+                return employee, overlap_start, overlap_end
+    return None
+
+
 def render(active_employee_ids, insert_records, update_record, finish_action):
     import streamlit as st
     import utils
@@ -96,6 +114,16 @@ def render(active_employee_ids, insert_records, update_record, finish_action):
             st.error("Η άδεια δεν είναι πλέον διαθέσιμη για επεξεργασία.")
             state.pending_leave = None
             state.leave_conflicts = []
+            return
+        if overlap := existing_leave_overlap(pending["records"], state.leaves):
+            employee, start, end = overlap
+            period = f"{start:%d/%m/%Y}" if start == end else f"{start:%d/%m/%Y} – {end:%d/%m/%Y}"
+            st.error(f"{utils.get_employee_name(employee)} · Υπάρχει ήδη άδεια για {period}.")
+            state.leave_conflicts = []
+            if submitted or st.button("Ακύρωση εκκρεμότητας", key=f"leave_cancel_{mode}"):
+                state.pending_leave = None
+                if not submitted:
+                    st.rerun()
             return
         conflicts = state.leave_conflicts = shift_conflicts(pending["records"], state.assignments)
         if not conflicts:
