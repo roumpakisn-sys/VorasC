@@ -1,10 +1,11 @@
 import ast
 from collections import Counter
 from datetime import date
+from html import escape
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import placement_details
 import stadium_fixtures as fixtures
@@ -52,6 +53,39 @@ class StadiumFixturesTests(unittest.TestCase):
         ]
         rows = fixtures.match_rows(saved, {"Πρωτάθλημα": official}, date(2025, 11, 1), date(2027, 1, 1))
         self.assertEqual([r["match_date"] for r in rows], ["2025-11-29", "2026-11-30", "2026-12-02"])
+
+    def test_announced_home_matches_without_dates_have_tickets_but_no_shift_actions(self):
+        stadium = "Κλεάνθης Βικελίδης"
+        dated = card("29 Νοεμβρίου 2026 19:00", stadium)
+        pending = (
+            card("", stadium, away="Ομάδα Α", stage="2η Αγωνιστική")
+            + card("", stadium, away="Ομάδα Β", stage="10η Αγωνιστική")
+        )
+        away = card("", "Άλλο γήπεδο", home="Ομάδα Γ", away="ΑΡΗΣ")
+        schedules = {"Πρωτάθλημα": fixtures.parse_schedule(dated + pending + away + pending)}
+        match_day = date(2026, 11, 29)
+        dated_rows = fixtures.match_rows([], schedules, match_day, date.max)
+        pending_rows = fixtures.pending_match_rows(schedules)
+        self.assertEqual([row["opponent"] for row in pending_rows], ["Ομάδα Α", "Ομάδα Β"])
+
+        page = Path(__file__).resolve().parents[1] / "pages" / "11_ΑΡΗΣ_ΓΗΠΕΔΟ.py"
+        render = next(node for node in ast.parse(page.read_text(encoding="utf-8")).body
+                      if isinstance(node, ast.FunctionDef) and node.name == "render_match_cards")
+        ui = MagicMock()
+        ui.columns.return_value = [MagicMock() for _ in range(3)]
+        ui.button.return_value = False
+        env = dict(date=date, escape=escape, st=ui, tracking=tracking)
+        exec(compile(ast.Module(body=[render], type_ignores=[]), str(page), "exec"), env)
+        env["render_match_cards"](dated_rows + pending_rows, {match_day: (tracking.MATCH_NO_SHIFT, None)},
+                                  {}, "upcoming")
+        tickets = [call.args[0] for call in ui.html.call_args_list]
+        self.assertEqual(len(tickets), 3)
+        self.assertIn('datetime="2026-11-29"', tickets[0])
+        for ticket in tickets[1:]:
+            self.assertIn('class="stadium-ticket"', ticket)
+            self.assertIn("Ημερομηνία και ώρα προς ανακοίνωση", ticket)
+        self.assertEqual([call.args[0] for call in ui.button.call_args_list],
+                         [tracking.MATCH_NO_SHIFT, "Δημιούργησε βάρδια"])
 
     def test_published_changes_reschedule_cup_and_league_bars_across_months(self):
         root = Path(__file__).resolve().parents[1]

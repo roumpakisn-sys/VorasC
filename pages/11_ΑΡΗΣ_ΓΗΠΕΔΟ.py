@@ -39,6 +39,8 @@ if client is None:
 today = get_local_today()
 day = st.date_input("Ημερομηνία παρουσιών και μήνας σύνοψης", today, format="DD/MM/YYYY")
 month_start, next_month = tracking.month_bounds(day)
+season = fixtures.season_for(day)
+season_start, season_end = date(season, 7, 1), date(season + 1, 7, 1)
 try:
     attendance = tracking.period_rows(
         client, "stadium_attendance", ("work_date", "assignment_id", "employee_id", "project_id"),
@@ -46,7 +48,7 @@ try:
     )
     tasks = tracking.period_rows(client, "stadium_tasks", ("work_date", "id"), "work_date", month_start, next_month)
     saved_matches = tracking.period_rows(
-        client, "stadium_matches", ("match_date", "competition"), "match_date", month_start, next_month,
+        client, "stadium_matches", ("match_date", "competition"), "match_date", min(season_start, today), date.max,
     )
 except Exception as exc:
     if getattr(exc, "code", "") in ("PGRST205", "42P01"):
@@ -69,7 +71,7 @@ def fixture_cache():
 
 refresh = matches_tab.button("Ανανέωση από ΠΑΕ ΑΡΗΣ")
 schedules, sources_failed = fixture_cache().get(refresh=refresh)
-matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
+month_matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
 
 
 def _duration(minutes):
@@ -81,7 +83,7 @@ def _on_date(rows, field="work_date"):
 
 
 def render_summary():
-    result = tracking.summary(attendance, tasks, matches, day)
+    result = tracking.summary(attendance, tasks, month_matches, day)
     daily = result["daily"]
     total_people, total_hours, total_tasks, workdays = st.columns(4)
     total_people.metric("Εργαζόμενοι μήνα", len(result["workers"]))
@@ -367,11 +369,16 @@ def render_match_cards(rows, readiness, attendance_by_day, section):
         for index, row in enumerate(rows):
             if index % 3 == 0:
                 columns = st.columns(3)
-            match_day = date.fromisoformat(row["match_date"])
+            match_day = date.fromisoformat(row["match_date"]) if row["match_date"] else None
             opponent = escape(row.get("opponent") or "Αντίπαλος προς ανακοίνωση")
-            kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
             competition = escape(row["competition"])
-            button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
+            if match_day is None:
+                if match_round := row.get("round"):
+                    competition += f" · {escape(match_round)}"
+                schedule = "<span>Ημερομηνία και ώρα προς ανακοίνωση</span>"
+            else:
+                kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
+                schedule = f'<time datetime="{match_day.isoformat()}">{match_day:%d/%m/%Y}</time><span>{kickoff}</span>'
 
             with columns[index % 3], st.container(key=f"stadium_match_ticket_{section}_{index}", border=True):
                 st.html(f"""
@@ -381,15 +388,17 @@ def render_match_cards(rows, readiness, attendance_by_day, section):
                             <span>ΑΡΗΣ</span><span class="stadium-ticket-separator">–</span><span>{opponent}</span>
                         </div>
                         <div class="stadium-ticket-schedule">
-                            <time datetime="{match_day.isoformat()}">{match_day:%d/%m/%Y}</time>
-                            <span>{kickoff}</span>
+                            {schedule}
                         </div>
                     </div>
                 """)
+                if match_day is None:
+                    continue
                 if match_day not in readiness:
                     st.caption("Ετοιμότητα προς επιβεβαίωση")
                     continue
                 status, bar = readiness[match_day]
+                button_key = f"stadium_readiness_{section}_{match_day}_{row['competition']}_{index}"
                 attendance_status = status in (tracking.MATCH_PENDING, tracking.MATCH_COMPLETE)
                 help_text = "Άνοιγμα παρουσιών της βάρδιας" if attendance_status else "Άνοιγμα στο Gantt"
                 if st.button(status, key=button_key, width="stretch", help=help_text):
@@ -487,7 +496,8 @@ def render_matches():
             "Εμφανίζονται οι τελευταίες διαθέσιμες ημερομηνίες."
         )
     upcoming = fixtures.match_rows(saved_matches, schedules, today, date.max)
-    match_days = {date.fromisoformat(row["match_date"]) for row in (*upcoming, *matches)}
+    season_matches = fixtures.match_rows(saved_matches, schedules, season_start, season_end)
+    match_days = {date.fromisoformat(row["match_date"]) for row in (*upcoming, *season_matches)}
     scheduled = {match_day: state.assignments_by_date.get(match_day, []) for match_day in match_days}
     groups_by_day = {match_day: gantt_groups_for_day(match_day, rows) for match_day, rows in scheduled.items()}
     updated_days = sync_match_shift_hours(scheduled, groups_by_day)
@@ -516,7 +526,7 @@ def render_matches():
                 "work_date", min(extra_days), max(extra_days) + timedelta(days=1),
             )
         except Exception:
-            st.warning("Δεν φορτώθηκαν οι παρουσίες ορισμένων επόμενων αγώνων.")
+            st.warning("Δεν φορτώθηκαν οι παρουσίες ορισμένων αγώνων.")
             unverified_days = extra_days
         else:
             extra_dates = {d.isoformat() for d in extra_days}
@@ -531,20 +541,25 @@ def render_matches():
             recorded = {tracking.attendance_key(row) for row in attendance_by_day.get(match_day.isoformat(), ())}
             readiness[match_day] = tracking.match_readiness(groups, scheduled[match_day], recorded)
 
+    current_season = fixtures.season_for(today)
+    upcoming += fixtures.pending_match_rows({
+        kind: schedule for kind, schedule in schedules.items() if schedule.season >= current_season
+    })
+    season_matches += fixtures.pending_match_rows({
+        kind: schedule for kind, schedule in schedules.items() if schedule.season == season
+    })
+
     st.subheader("Επόμενοι αγώνες")
     if upcoming:
         render_match_cards(upcoming, readiness, attendance_by_day, "upcoming")
     else:
-        st.info("Δεν υπάρχει διαθέσιμη ημερομηνία επόμενου αγώνα στο γήπεδο.")
-    pending = sum(f.date is None for schedule in schedules.values() for f in schedule.fixtures)
-    if pending:
-        st.caption(f"Αγώνες στο γήπεδο με ημερομηνία προς ανακοίνωση: {pending}")
+        st.info("Δεν υπάρχουν διαθέσιμα στοιχεία για επόμενους αγώνες στο γήπεδο.")
 
-    st.subheader(f"Αγώνες μήνα · {day:%m/%Y}")
-    if matches:
-        render_match_cards(matches, readiness, attendance_by_day, "month")
+    st.subheader(f"Αγώνες σεζόν · {season}–{season + 1}")
+    if season_matches:
+        render_match_cards(season_matches, readiness, attendance_by_day, "season")
     else:
-        st.info("Δεν υπάρχουν καταχωρισμένοι αγώνες γι’ αυτόν τον μήνα.")
+        st.info("Δεν υπάρχουν καταχωρισμένοι αγώνες γι’ αυτή τη σεζόν.")
 
     fallback = [
         kind for kind in tracking.COMPETITIONS
