@@ -1,10 +1,12 @@
 """Open on-demand history from the Gantt bar's action menu."""
 
 from datetime import datetime
+from html import escape
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-
 EVENT_PREFIX = "gantt_bar_history:"
+HISTORY_CSS = Path(__file__).with_suffix(".css")
 HISTORY_BUTTON = "<button type='button' data-gantt-history='true'>Ιστορικό</button>"
 HISTORY_LINK = (
     "<a href='javascript:void(0);' id='gantt-history-event' "
@@ -50,20 +52,48 @@ def _local_time(timestamp):
         return str(timestamp or "")
 
 
+def _entries_html(entries):
+    from audit_display import grouped_bar_activity
+
+    events = []
+    for entry in entries:
+        timestamp = escape(_local_time(entry["timestamp"]))
+        username = escape(str(entry.get("username") or "Άγνωστος"))
+        sections = []
+        for heading, changes in grouped_bar_activity(entry["changes"]):
+            title = f'<p class="gantt-history-heading">{escape(heading)}</p>'
+            items = []
+            for description, employees in changes:
+                staff = ""
+                if employees:
+                    staff = f'<span class="gantt-history-staff">{escape(", ".join(employees))}</span>'
+                items.append(f"<li>{escape(description)}{staff}</li>")
+            section = title + (f"<ul>{''.join(items)}</ul>" if items else "")
+            sections.append(f"<section>{section}</section>")
+        events.append(
+            f"<details><summary>{timestamp} · {username}</summary>"
+            f'<div class="gantt-history-detail">{"".join(sections)}</div></details>'
+        )
+    return f'<div class="gantt-history">{"".join(events)}</div>'
+
+
 def show_pending():
     import streamlit as st
-    import utils
-    from assignment_audit import fetch_bar_activity
-    from audit_display import readable_assignment_activity
 
     selection = st.session_state.pop("gantt_pending_history", None)
     if not selection or not can_view(st.session_state):
         return
 
+    import utils
+    from assignment_audit import fetch_bar_activity
+
     @st.dialog("Ιστορικό μπάρας", width="large")
     def show():
         project, day, start, end, assignment_ids = selection
-        st.text(f"{project} · {day:%d/%m/%Y} · {start}–{end}")
+        st.html(HISTORY_CSS)
+        with st.container(key="gantt_bar_history"):
+            bar = escape(f"{project} · {day:%d/%m/%Y} · {start}–{end}")
+            st.html(f'<p class="gantt-history-bar">{bar}</p>')
         if utils.supabase is None:
             st.warning("Η σύνδεση με τη βάση δεν είναι διαθέσιμη.")
             return
@@ -76,9 +106,6 @@ def show_pending():
         if not entries:
             st.info("Δεν υπάρχουν ακόμη καταγεγραμμένες αλλαγές με σύνδεση σε αυτή τη μπάρα.")
             return
-        for entry in entries:
-            with st.expander(f"{_local_time(entry['timestamp'])} · {entry.get('username') or 'Άγνωστος'}"):
-                for line in entry["changes"]:
-                    st.text(readable_assignment_activity(line, multiline=True))
+        st.html(_entries_html(entries))
 
     show()
