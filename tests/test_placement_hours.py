@@ -118,6 +118,24 @@ class ActualHoursTests(unittest.TestCase):
         self.assertIsNone(conflict['hours'])
         self.assertEqual(conflict['conflicting_hours'], [0, 2])
 
+    def test_monthly_management_uses_the_same_shift_totals_per_employee(self):
+        first = dict(self.row, date=date(2026, 11, 9), startTime='08:00', endTime='10:00')
+        second = dict(first, id='b', projectId='q', startTime='10:00', endTime='12:00')
+        stadium = dict(first, id='stadium', projectId='r', endTime='15:00', notes=hours.combine_notes('', 0))
+        colleague = dict(first, id='other', employeeId='e2')
+        conflict = dict(colleague, id='actual-one', date=date(2026, 11, 10), notes=hours.combine_notes('', 1))
+        assignments = [
+            first, dict(first, id='duplicate-a', date='2026-11-09', notes='Σχόλιο'),
+            second, dict(second, id='duplicate-b', endTime='12:00:00'),
+            stadium, dict(stadium, id='old-stadium', notes=''),
+            dict(first, id='cancelled', endTime='11:00', is_cancelled=True),
+            dict(first, id='following-month', date='2026-12-09'),
+            colleague, conflict, dict(conflict, id='actual-two', notes=hours.combine_notes('', 2)),
+        ]
+        totals, needs_review = hours.monthly_employee_hours(assignments, ('e', 'e2', 'e3'), 2026, 11)
+        self.assertEqual(totals, {'e': 4.0, 'e2': 2.0, 'e3': 0.0})
+        self.assertEqual(needs_review, {'e2'})
+
 
 try:
     from streamlit.testing.v1 import AppTest
