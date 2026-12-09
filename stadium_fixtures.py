@@ -134,10 +134,10 @@ def parse_schedule(html):
     if not seasons:
         raise ValueError("Το πρόγραμμα της ΠΑΕ ΑΡΗΣ δεν αναγνωρίστηκε.")
     season = seasons.most_common(1)[0][0]
-    current = {fixture for fixture in fixtures if fixture.date is None or season_for(fixture.date) == season}
-    return Schedule(season, tuple(sorted(
-        current, key=lambda f: (f.date or date.max, f.kickoff, f.round, f.opponent),
-    )))
+    current = dict.fromkeys(f for f in fixtures if f.date is None or season_for(f.date) == season)
+    dated = sorted((f for f in current if f.date), key=lambda f: (f.date, f.kickoff, f.round, f.opponent))
+    undated = [f for f in current if f.date is None]
+    return Schedule(season, tuple(dated + undated))
 
 
 def fetch_schedule(url):
@@ -188,3 +188,11 @@ def match_rows(saved, schedules, start, end):
             for fixture in schedule.fixtures if fixture.date and start <= fixture.date < end
         )
     return sorted(rows, key=lambda row: (row["match_date"], row["competition"], row.get("kickoff", "")))
+
+
+def pending_match_rows(schedules):
+    """Return announced home fixtures that do not yet have a date."""
+    return [
+        {"match_date": None, "competition": kind, "opponent": fixture.opponent, "round": fixture.round}
+        for kind, schedule in schedules.items() for fixture in schedule.fixtures if fixture.date is None
+    ]
