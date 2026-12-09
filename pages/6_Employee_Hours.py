@@ -2,6 +2,7 @@ import streamlit as st
 from datetime import date, datetime, timedelta, time
 import pandas as pd
 
+import gantt_live_sync
 from placement_hours import combine_duplicate_shifts
 import utils
 
@@ -321,59 +322,45 @@ elif period_mode == "Συγκεκριμένη μέρα":
         value=today,
     )
 
-all_rows = _get_employee_assignments(selected_employee_id)
-filtered_rows, period_label = _filter_rows(
-    all_rows,
-    period_mode,
-    selected_day,
-    selected_month_date,
-    selected_week_date,
-)
-
-uncombined_count = len(filtered_rows)
-filtered_rows = combine_duplicate_shifts(filtered_rows)
-combined_count = uncombined_count - len(filtered_rows)
-total_hours = round(sum(row["hours"] for row in filtered_rows if row["hours"] is not None), 2)
-total_shifts = len(filtered_rows)
-
-st.markdown("---")
-
-metric_1, metric_2, metric_3 = st.columns(3)
-metric_1.metric("Σύνολο Ωρών", _format_hours(total_hours))
-metric_2.metric("Αριθμός Βαρδιών", total_shifts)
-metric_3.metric("Περίοδος", period_label)
-
-st.markdown("---")
-
-if not filtered_rows:
-    st.info("Δεν βρέθηκαν βάρδιες για τον εργαζόμενο και την επιλεγμένη περίοδο.")
-    st.stop()
-
-if combined_count:
-    st.caption(f"Συνενώθηκαν {combined_count} διπλές καταχωρίσεις στον υπολογισμό.")
-if any(row.get("conflicting_hours") for row in filtered_rows):
-    st.warning("Οι βάρδιες με διαφορετικές καταχωρίσεις πραγματικών ωρών χρειάζονται έλεγχο. "
-               "Οι ώρες τους εξαιρέθηκαν από τα σύνολα.")
-
-st.subheader("Σύνολο ανά έργο")
-st.dataframe(
-    _project_summary(filtered_rows),
-    use_container_width=True,
-    hide_index=True,
-)
-
-if period_mode != "Συγκεκριμένη μέρα":
-    st.subheader("Σύνολο ανά ημέρα")
-    st.dataframe(
-        _day_summary(filtered_rows),
-        use_container_width=True,
-        hide_index=True,
+def build_report(*, first_render):
+    rows, period_label = _filter_rows(
+        _get_employee_assignments(selected_employee_id),
+        period_mode, selected_day, selected_month_date, selected_week_date,
     )
+    shifts = combine_duplicate_shifts(rows)
+    combined_count = len(rows) - len(shifts)
+    total_hours = sum(row["hours"] for row in shifts if row["hours"] is not None)
+    needs_review = any(row.get("conflicting_hours") for row in shifts)
+    tables = []
+    if shifts:
+        tables.append(("Σύνολο ανά έργο", _project_summary(shifts)))
+        if period_mode != "Συγκεκριμένη μέρα":
+            tables.append(("Σύνολο ανά ημέρα", _day_summary(shifts)))
+        tables.append(("Αναλυτικές βάρδιες", _detail_table(shifts)))
 
-st.subheader("Αναλυτικές βάρδιες")
-st.dataframe(
-    _detail_table(filtered_rows),
-    use_container_width=True,
-    hide_index=True,
+    def draw():
+        st.markdown("---")
+        metric_1, metric_2, metric_3 = st.columns(3)
+        metric_1.metric("Σύνολο Ωρών", _format_hours(total_hours))
+        metric_2.metric("Αριθμός Βαρδιών", len(shifts))
+        metric_3.metric("Περίοδος", period_label)
+        st.markdown("---")
+        if not shifts:
+            st.info("Δεν βρέθηκαν βάρδιες για τον εργαζόμενο και την επιλεγμένη περίοδο.")
+            return
+        if combined_count:
+            st.caption(f"Συνενώθηκαν {combined_count} διπλές καταχωρίσεις στον υπολογισμό.")
+        if needs_review:
+            st.warning("Οι βάρδιες με διαφορετικές καταχωρίσεις πραγματικών ωρών χρειάζονται έλεγχο. "
+                       "Οι ώρες τους εξαιρέθηκαν από τα σύνολα.")
+        for title, table in tables:
+            st.subheader(title)
+            st.dataframe(table, use_container_width=True, hide_index=True)
+
+    return draw
+
+
+gantt_live_sync.render_live_view(
+    utils.supabase, build=build_report, refresh=gantt_live_sync.refresh_schedule,
 )
 

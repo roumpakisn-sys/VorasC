@@ -149,8 +149,19 @@ def render_update_check(client):
     check_for_updates()
 
 
+def refresh_schedule():
+    import streamlit as st
+    import database
+    import utils
+
+    previous_sync = st.session_state.get("last_sync_time")
+    database.sync_data_incremental(silent=True)
+    if st.session_state.get("last_sync_time") != previous_sync:
+        utils.rebuild_schedule_indexes()
+
+
 def render_live_view(client, *, build, refresh, can_refresh=None):
-    """Refresh the chart fragment without starting an app rerun."""
+    """Refresh a schedule view or report without starting an app rerun."""
     import streamlit as st
 
     snapshot = build(first_render=True)

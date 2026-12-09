@@ -1,10 +1,12 @@
 import asyncio
+from datetime import date
 import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import gantt_live_sync
+from placement_hours import monthly_employee_hours
 
 
 OLD = "2026-11-19T11:00:00Z"
@@ -117,6 +119,38 @@ class GanttLiveSyncTests(unittest.TestCase):
         )
         realtime.set_auth.assert_awaited_once_with(None)
         realtime.close.assert_awaited_once()
+
+    def test_open_hours_report_refreshes_after_a_remote_save_with_filters_intact(self):
+        st = self.view(OLD)
+        work_date = date(2026, 11, 9)
+        selection = ("worker", 2026, 11)
+        assignment = dict(id="a", employeeId="worker", projectId="p", date=work_date,
+                          startTime="08:00", endTime="10:00")
+        st.session_state["selection"] = selection
+        st.session_state["assignments"] = [assignment]
+        display = []
+
+        def build(*, first_render):
+            employee, year, month = st.session_state["selection"]
+            totals, _ = monthly_employee_hours(st.session_state["assignments"], (employee,), year, month)
+            return lambda: display.append((employee, year, month, totals[employee]))
+
+        def sync(*, silent):
+            self.assertTrue(silent)
+            st.session_state["assignments"] = [dict(assignment, endTime="11:00")]
+            st.session_state["last_sync_time"] = CURRENT
+
+        rebuild = Mock()
+        with patch.dict(sys.modules, streamlit=st, database=SimpleNamespace(sync_data_incremental=sync),
+                        utils=SimpleNamespace(rebuild_schedule_indexes=rebuild)):
+            gantt_live_sync.render_live_view(self.client(OLD), build=build, refresh=gantt_live_sync.refresh_schedule)
+            self.change()
+            st.fragments[0]()
+            st.fragments[0]()
+        self.assertEqual(display, [(*selection, 2.0), (*selection, 3.0), (*selection, 3.0)])
+        self.assertEqual(st.session_state["selection"], selection)
+        rebuild.assert_called_once()
+        st.rerun.assert_not_called()
 
     def test_viewer_rebuilds_snapshot_once_without_reloading_page(self):
         client = self.client(OLD)

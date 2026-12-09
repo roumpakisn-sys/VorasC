@@ -6,7 +6,6 @@ from datetime import timedelta
 import streamlit as st
 from st_click_detector import click_detector
 
-import database
 import gantt_bar_delete
 import gantt_engine
 import gantt_export
@@ -20,13 +19,6 @@ import placement_confirmation
 import stadium_tracking
 import utils
 from gantt_helpers import assignment_color
-
-
-def _refresh():
-    previous_sync = st.session_state.get("last_sync_time")
-    database.sync_data_incremental(silent=True)
-    if st.session_state.get("last_sync_time") != previous_sync:
-        utils.rebuild_schedule_indexes()
 
 
 def stadium_absences(start_of_week):
@@ -137,5 +129,5 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         return draw_snapshot
 
     gantt_live_sync.render_live_view(
-        utils.supabase, build=build, refresh=_refresh, can_refresh=can_refresh,
+        utils.supabase, build=build, refresh=gantt_live_sync.refresh_schedule, can_refresh=can_refresh,
     )

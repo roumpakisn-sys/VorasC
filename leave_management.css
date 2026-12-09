@@ -97,6 +97,87 @@
     font-weight: 700;
 }
 
+[class*="st-key-leave_calendar_panel_"] {
+    --leave-calendar-regular: #dbece1;
+    --leave-calendar-overlap: #a53d4f;
+    max-width: 22rem;
+    padding: 0.65rem;
+    border: 1px solid var(--leave-line);
+    border-radius: 12px;
+}
+
+:root[data-staff-theme="dark"] [class*="st-key-leave_calendar_panel_"] {
+    --leave-calendar-regular: #254637;
+    --leave-calendar-overlap: #ff9a9a;
+}
+
+[class*="st-key-leave_calendar_panel_"] [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap;
+}
+
+[class*="st-key-leave_calendar_panel_"] [data-testid="stColumn"] {
+    min-width: 0;
+}
+
+[class*="st-key-leave_calendar_panel_"] [data-testid="stColumn"]:is(:first-child, :last-child) {
+    flex: 0 0 2.7rem;
+}
+
+.leave-calendar-title {
+    margin: 0;
+    text-align: center;
+    font-weight: 700;
+}
+
+.leave-calendar-grid {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0.15rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.86rem;
+}
+
+.leave-calendar-grid th {
+    padding-bottom: 0.2rem;
+    color: var(--leave-muted);
+}
+
+.leave-calendar-grid td {
+    padding: 0;
+}
+
+.leave-calendar-day {
+    display: block;
+    padding-block: 0.2rem;
+    border-radius: 6px;
+}
+
+.leave-calendar-grid .regular,
+.leave-calendar-legend .regular { background: var(--leave-calendar-regular); }
+.leave-calendar-grid .sick,
+.leave-calendar-legend .sick { background: var(--leave-soft); }
+.leave-calendar-grid .regular.sick {
+    background: linear-gradient(135deg, var(--leave-calendar-regular) 50%, var(--leave-soft) 50%);
+}
+
+.leave-calendar-grid .overlap,
+.leave-calendar-legend .overlap { box-shadow: inset 0 0 0 1.5px var(--leave-calendar-overlap); }
+
+.leave-calendar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+    font-size: 0.75rem;
+}
+
+.leave-calendar-legend span {
+    padding: 0.1rem 0.35rem;
+    border-radius: 5px;
+}
+
 .leave-record {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
