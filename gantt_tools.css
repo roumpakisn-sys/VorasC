@@ -152,6 +152,10 @@
     border-color: transparent;
 }
 
+.st-key-gantt_tool_row [data-testid="stExpander"] > details[open] {
+    --gantt-toolbar-radius: 10px;
+}
+
 .st-key-gantt_tool_row :is(
     :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
     :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_time) [data-testid="stCheckbox"],
