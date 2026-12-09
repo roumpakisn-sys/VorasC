@@ -87,6 +87,38 @@ class ActualHoursTests(unittest.TestCase):
         self.assertEqual(len(details), 3)
         self.assertEqual(summary[0]['minutes'], 14.5 * 60)
 
+    def test_employee_report_combines_the_same_slot_and_preserves_notes(self):
+        first = dict(self.row, startTime='08:00', endTime='10:00', notes='Παρατήρηση Α')
+        rows = [
+            first,
+            dict(first, id='b', startTime='08:00:00', notes='Παρατήρηση Β'),
+            dict(first, id='c', projectId='q', startTime='10:00', endTime='12:00', notes=''),
+            dict(first, id='d', projectId='q', startTime='10:00', endTime='12:00', notes=''),
+            dict(first, id='e', projectId='r', notes=hours.combine_notes('', 0)),
+            dict(first, id='f', is_cancelled=True),
+        ]
+        env = get_source_functions(ROOT / 'pages/6_Employee_Hours.py',
+            ('_get_employee_assignments', '_combine_duplicate_shifts'), {
+                'st': SimpleNamespace(session_state={'assignments': rows}),
+                '_safe_date': date.fromisoformat, '_project_name': lambda pid: pid,
+            })
+        result = env['_combine_duplicate_shifts'](env['_get_employee_assignments']('e'))
+        self.assertEqual((len(result), sum(row['hours'] for row in result)), (3, 4))
+        self.assertEqual(result[0]['notes'], 'Παρατήρηση Α | Παρατήρηση Β')
+        self.assertEqual(result[1]['actual_hours'], 0)
+        self.assertEqual(rows[1]['notes'], 'Παρατήρηση Β')
+
+    def test_employee_report_does_not_choose_between_conflicting_actual_hours(self):
+        env = get_source_functions(ROOT / 'pages/6_Employee_Hours.py', ('_combine_duplicate_shifts',), {})
+        scheduled = dict(date=date(2026, 11, 16), project_id='p', start='08:00', end='10:00',
+                         hours=2, actual_hours=None, notes='', arrival='')
+        explicit_zero = dict(scheduled, hours=0, actual_hours=0)
+        count_once = env['_combine_duplicate_shifts']
+        self.assertEqual(count_once([scheduled, explicit_zero])[0]['hours'], 0)
+        conflict = count_once([explicit_zero, dict(scheduled, actual_hours=2)])[0]
+        self.assertIsNone(conflict['hours'])
+        self.assertEqual(conflict['conflicting_hours'], [0, 2])
+
 
 try:
     from streamlit.testing.v1 import AppTest

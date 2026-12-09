@@ -41,6 +41,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
+        cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
 
@@ -303,8 +304,44 @@ class PostgresTests(unittest.TestCase):
 
     def test_context_not_truncated_at_rest_page_size(self):
         self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime")
-                           select 'x'||n,'e','p','2026-11-12','13:00','15:00' from generate_series(1,1200) n''')
+                           select 'x'||n,'e','p','2026-11-12',
+                               to_char(timestamp '2026-11-12' + make_interval(mins => n), 'HH24:MI'),
+                               to_char(timestamp '2026-11-12' + make_interval(mins => n + 1), 'HH24:MI')
+                           from generate_series(1,1200) n''')
         self.assertEqual(len(self.context()['assignments']), 1202)
+
+    def test_active_duplicate_rejects_reactivation_and_normalizes_time(self):
+        insert = '''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",is_cancelled)
+                    values (%s,'e','p','2026-11-12','09:00:00','12:00:00',%s)'''
+        with self.assertRaises(self.pg.errors.UniqueViolation):
+            self.db.execute(insert, ('duplicate', False))
+        self.db.execute(insert, ('cancelled', True))
+        with self.assertRaises(self.pg.errors.UniqueViolation):
+            self.db.execute("update assignments set is_cancelled=false where id='cancelled'")
+        self.assertTrue(self.db.execute("select is_cancelled from assignments where id='cancelled'").fetchone()[0])
+
+    def test_concurrent_direct_inserts_cannot_create_the_same_active_slot(self):
+        barrier = threading.Barrier(2)
+        results = []
+
+        def worker(assignment_id):
+            with self.pg.connect(DSN, autocommit=True) as db:
+                try:
+                    with db.transaction():
+                        db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime")
+                                      values (%s,'e','p','2026-11-12','12:00','13:00')''', (assignment_id,))
+                        barrier.wait(timeout=5)
+                    results.append('saved')
+                except self.pg.errors.UniqueViolation:
+                    results.append('rejected')
+
+        threads = [threading.Thread(target=worker, args=(row_id,)) for row_id in ('x', 'y')]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertEqual(sorted(results), ['rejected', 'saved'])
+        self.assertEqual(self.db.execute("select count(*) from assignments where id in ('x','y')").fetchone()[0], 1)
 
     def test_untrusted_roles_cannot_execute(self):
         for role in ('anon', 'authenticated'):
