@@ -468,7 +468,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-floating-actions {
           appearance:none; position:fixed; z-index:9999; display:grid; place-items:center;
           box-sizing:border-box; width:24px; height:24px; padding:0;
-          border:1px solid var(--gantt-edge, #94a3b8); border-radius:8px;
+          border:1px solid var(--gantt-edge, #94a3b8); border-radius:var(--staff-control-radius, 8px);
           background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #334155);
           font:700 13px/1 var(--staff-ui-font, system-ui, sans-serif); cursor:pointer;
           box-shadow:var(--staff-control-raised, 0 2px 5px rgba(15,23,42,0.18));
@@ -497,7 +497,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           color:var(--gantt-text, #0f172a);
       }
       .gantt-bar-menu button {
-          display:block; width:100%; text-align:left; padding:8px 10px; border:0; border-radius:5px;
+          display:block; width:100%; text-align:left; padding:8px 10px; border:0;
+          border-radius:var(--staff-control-radius, 5px);
           color:inherit; background:transparent; font:inherit; cursor:pointer;
           box-shadow:var(--staff-control-raised, none);
       }
@@ -563,7 +564,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-preview-close {
           position:absolute; top:7px; right:7px; width:30px; height:30px;
           display:grid; place-items:center; padding:0;
-          border:0; border-radius:7px; background:var(--gantt-menu-active, #eef2ff);
+          border:0; border-radius:var(--staff-control-radius, 7px); background:var(--gantt-menu-active, #eef2ff);
           color:inherit; font:700 16px/1 var(--staff-ui-font, system-ui, sans-serif); cursor:pointer;
           box-shadow:var(--staff-control-raised, none);
       }
@@ -1705,20 +1706,33 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var themeObserver;
       try {
         if (window.parent !== window) {
-          const appRoot = window.parent.document.documentElement;
+          const appDoc = window.parent.document;
+          const appRoot = appDoc.documentElement;
           if (window.frameElement?.closest('.st-key-gantt_chart_frame')) {
             s.setAttribute('data-gantt-animate', '');
           }
           const applyTheme = () => {
             document.documentElement.dataset.staffTheme = appRoot.dataset.staffTheme || "";
             const appStyle = window.parent.getComputedStyle(appRoot);
-            for (const token of ['--staff-ui-font', '--staff-control-raised', '--staff-control-pressed']) {
+            for (const token of ['--staff-ui-font', '--staff-control-radius', '--staff-control-raised', '--staff-control-pressed']) {
               document.documentElement.style.setProperty(token, appStyle.getPropertyValue(token));
             }
           };
           applyTheme();
           themeObserver = new MutationObserver(applyTheme);
           themeObserver.observe(appRoot, { attributes: true, attributeFilter: ['data-staff-theme'] });
+
+          const appStyleSheet = appDoc.getElementById('staff-control-style')?.sheet;
+          if (appStyleSheet && !document.getElementById('staff-chart-fonts')) {
+            const fontStyle = document.createElement('style');
+            fontStyle.id = 'staff-chart-fonts';
+            const staticPath = new window.URL('app/static/', appDoc.baseURI).href;
+            fontStyle.textContent = Array.from(appStyleSheet.cssRules)
+              .filter(rule => rule.type === window.CSSRule.FONT_FACE_RULE)
+              .map(rule => rule.cssText.replaceAll('url("app/static/', 'url("' + staticPath))
+              .join(' ');
+            document.head.appendChild(fontStyle);
+          }
         }
       } catch (e) {
         // A standalone chart may be embedded by a page on another origin.

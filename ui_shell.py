@@ -193,7 +193,8 @@ def render_aris_stadium_header():
 
 
 def install_control_style():
-    st.html(Path(__file__).with_name("staff_controls.css"))
+    css = Path(__file__).with_name("staff_controls.css").read_text(encoding="utf-8")
+    st.html(f'<style id="staff-control-style">{css}</style>')
 
 
 def setup_shared_ui(show_menu=False, menu_options=None):
@@ -254,7 +255,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
 
     [data-testid="stSidebarNav"] a {
         position: relative;
-        border-radius: 9px !important;
+        border-radius: var(--staff-control-radius, 9px) !important;
         padding: 0.50rem 0.60rem !important;
         color: var(--staff-text, #334155) !important;
         font-weight: 600 !important;
@@ -391,7 +392,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         width: 100%;
         background: var(--staff-surface, #ffffff) !important;
         border: 1px solid var(--staff-border, #cbd5e1) !important;
-        border-radius: 9px !important;
+        border-radius: var(--staff-control-radius, 9px) !important;
         padding: 0.55rem 0.65rem !important;
         margin: 0.05rem 0 !important;
         box-shadow: var(--staff-control-raised) !important;
@@ -447,7 +448,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     /* Streamlit buttons μέσα στη sidebar: Undo / Redo / Refresh / Logout */
     [data-testid="stSidebar"] .stButton > button {
         width: 100% !important;
-        border-radius: 9px !important;
+        border-radius: var(--staff-control-radius, 9px) !important;
         border: 1px solid var(--staff-border, #cbd5e1) !important;
         background: var(--staff-surface, #ffffff) !important;
         color: var(--staff-text, #334155) !important;
