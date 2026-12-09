@@ -534,8 +534,8 @@
 
 .st-key-gantt_overview_controls [data-testid="stHorizontalBlock"] {
     display: grid;
-    grid-template-columns: 2.1rem minmax(7.5rem, 1.2fr) 2.1rem minmax(4rem, auto) repeat(2, minmax(6.25rem, 1fr)) max-content;
-    grid-template-areas: "previous week following today zoom height full";
+    grid-template-columns: 2.1rem minmax(7.5rem, 12rem) 2.1rem repeat(2, minmax(6.25rem, 1fr));
+    grid-template-areas: "previous week following zoom height";
     align-items: center;
     gap: 0.3rem 0.55rem;
 }
@@ -548,13 +548,10 @@
 .st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(1) { grid-area: previous; }
 .st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(2) { grid-area: week; }
 .st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(3) { grid-area: following; }
-.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(4) { grid-area: today; }
-.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(5) { grid-area: zoom; }
-.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(6) { grid-area: height; }
-.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(7) { grid-area: full; }
+.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(4) { grid-area: zoom; }
+.st-key-gantt_overview_controls [data-testid="stColumn"]:nth-child(5) { grid-area: height; }
 
-.st-key-gantt_overview [data-testid="stWidgetLabel"] p,
-.st-key-gantt_overview [data-testid="stCheckbox"] p {
+.st-key-gantt_overview [data-testid="stWidgetLabel"] p {
     color: var(--staff-text-strong, #192e48);
     font-size: 0.8rem;
     font-weight: 650;
@@ -593,26 +590,28 @@
     border-radius: var(--staff-control-radius, 9px);
 }
 
-.st-key-gantt_overview :is(.st-key-gantt_week_previous, .st-key-gantt_week_next) button {
+.st-key-gantt_overview :is(.st-key-gantt_week_previous, .st-key-gantt_week_next) button[data-testid="stBaseButton-secondary"] {
     position: relative;
     padding-inline: 0;
 }
 
-.st-key-gantt_overview :is(.st-key-gantt_week_previous, .st-key-gantt_week_next) button::before {
+.st-key-gantt_overview :is(.st-key-gantt_week_previous, .st-key-gantt_week_next) button[data-testid="stBaseButton-secondary"]::before {
     content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
     width: 0.53rem;
     height: 0.53rem;
     border: solid currentColor;
     border-width: 0 2px 2px 0;
-    transform: rotate(-45deg);
+    transform: translate(-50%, -50%) rotate(-45deg);
 }
 
-.st-key-gantt_overview .st-key-gantt_week_previous button::before {
-    transform: rotate(135deg);
+.st-key-gantt_overview .st-key-gantt_week_previous button[data-testid="stBaseButton-secondary"]::before {
+    transform: translate(-50%, -50%) rotate(135deg);
 }
 
 .st-key-gantt_overview :is(.st-key-gantt_week_previous, .st-key-gantt_week_next)
-    button [data-testid="stMarkdownContainer"] {
+    button[data-testid="stBaseButton-secondary"] [data-testid="stMarkdownContainer"] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -621,33 +620,12 @@
     white-space: nowrap;
 }
 
-.st-key-gantt_overview [data-testid="stCheckbox"] {
-    padding: 0.4rem 0.55rem;
-    border: 1px solid var(--gantt-overview-border);
-    border-radius: 9px;
-}
-
-.st-key-gantt_overview [data-testid="stCheckbox"]:has(input:checked) {
-    border-color: var(--gantt-heading-accent);
-    background: var(--staff-nav-current, #eaf1fd);
-}
-
-@container gantt-overview (max-width: 43.25rem) {
+@container gantt-overview (max-width: 30rem) {
     .st-key-gantt_overview_controls [data-testid="stHorizontalBlock"] {
-        grid-template-columns: 2.1rem repeat(2, minmax(0, 1fr)) 2.1rem minmax(4.5rem, auto) max-content;
+        grid-template-columns: 2.1rem repeat(2, minmax(0, 1fr)) 2.1rem;
         grid-template-areas:
-            "previous week week following today full"
-            "zoom zoom zoom height height height";
-    }
-}
-
-@container gantt-overview (max-width: 25rem) {
-    .st-key-gantt_overview_controls [data-testid="stHorizontalBlock"] {
-        grid-template-columns: 2.1rem repeat(2, minmax(0, 1fr)) 2.1rem max-content;
-        grid-template-areas:
-            "previous week week following today"
-            "zoom zoom height height height"
-            "full full full full full";
+            "previous week week following"
+            "zoom zoom height height";
         column-gap: 0.4rem;
     }
 }

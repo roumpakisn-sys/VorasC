@@ -47,12 +47,12 @@ def render_gantt_controls(clear_bar_selection):
         clear_bar_selection()
 
     # --- ΣΥΜΠΙΕΣΗ ΤΟΥ ΠΑΝΩ ΜΕΡΟΥΣ ΣΕ ΜΙΑ ΣΥΜΠΑΓΗ ΓΡΑΜΜΗ (Compact UI) ---
-    st.markdown(
+    st.html(
         """
     <style>
     .block-container, [data-testid="block-container"] {
         max-width: 98% !important;
-        padding-top: 0.5rem !important;
+        padding-top: 3.75rem !important;
         padding-bottom: 0.5rem !important;
         padding-left: 1rem !important;
         padding-right: 1rem !important;
@@ -68,7 +68,6 @@ def render_gantt_controls(clear_bar_selection):
     }
     </style>
     """,
-        unsafe_allow_html=True,
     )
 
     with st.container(key="gantt_overview"):
@@ -80,8 +79,8 @@ def render_gantt_controls(clear_bar_selection):
         """)
 
         with st.container(key="gantt_overview_controls"):
-            previous, week, following, today, zoom, height, full = st.columns(
-                [1, 4, 1, 2, 4, 4, 4], gap="small", vertical_alignment="center",
+            previous, week, following, zoom, height = st.columns(
+                [1, 4, 1, 4, 4], gap="small", vertical_alignment="center",
             )
             previous.button(
                 "Προηγούμενη εβδομάδα", key="gantt_week_previous",
@@ -98,7 +97,6 @@ def render_gantt_controls(clear_bar_selection):
                 "Επόμενη εβδομάδα", key="gantt_week_next",
                 help="Επόμενη εβδομάδα", on_click=go_next_week, width="stretch",
             )
-            today.button("Σήμερα", on_click=go_to_today, args=(clear_bar_selection,), width="stretch")
             if "gantt_zoom_level" not in st.session_state:
                 st.session_state.gantt_zoom_level = 100
             zoom_level = zoom.slider(
@@ -121,7 +119,6 @@ def render_gantt_controls(clear_bar_selection):
                 help="Αυξομείωση του κάθετου μεγέθους του παραθύρου Gantt.",
                 key="gantt_height_slider",
             )
-            presentation_mode = full.checkbox("📺 Πλήρης Προβολή", key="gantt_presentation_mode")
 
     start_of_week = st.session_state.view_week_date - timedelta(days=st.session_state.view_week_date.weekday())
     # Όταν αλλάζει το ύψος, ανανεώνουμε το component key του Gantt.
@@ -135,5 +132,5 @@ def render_gantt_controls(clear_bar_selection):
 
     zoom_factor = zoom_level / 100.0
 
-    return start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px
+    return start_of_week, zoom_level, zoom_factor, False, gantt_height_px
 
