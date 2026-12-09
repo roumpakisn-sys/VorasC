@@ -29,21 +29,21 @@ def _refresh():
         utils.rebuild_schedule_indexes()
 
 
-def _stadium_absences(start_of_week, assignments):
+def stadium_absences(start_of_week):
     state = st.session_state
+    key = (start_of_week, state.get("local_gantt_version", 0))
+    cached = state.get("gantt_stadium_absences")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
     if utils.supabase is None or not any(
         row.get("employeeId") and stadium_tracking.is_yellow_bar({
             "ColorHex": assignment_color(row, state.proj_map.get(row.get("projectId"))),
         })
         for offset in range(7)
-        for row in assignments.get(start_of_week + timedelta(days=offset), ())
+        for row in state.assignments_by_date.get(start_of_week + timedelta(days=offset), ())
     ):
         return frozenset()
-
-    key = (start_of_week, state.get("local_gantt_version", 0))
-    cached = state.get("gantt_stadium_absences")
-    if cached is not None and cached[0] == key:
-        return cached[1]
 
     try:
         rows = stadium_tracking.period_rows(
@@ -73,7 +73,7 @@ def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
         start_of_week, zoom_factor, presentation_mode, state.get("local_gantt_version", 0),
         assignments, state.leaves, state.employees, state.projects,
         state.emp_map, state.proj_map,
-        stadium_absences=_stadium_absences(start_of_week, assignments),
+        stadium_absences=stadium_absences(start_of_week),
     )
     return assignments, groups, export_data
 
@@ -114,6 +114,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             bar_click_events=desktop and on_click is not None,
             history_menu=gantt_history.can_view(state),
             delete_menu=delete_menu,
+            stadium_absences=stadium_absences(start_of_week),
             day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None,
         )
         click_map = {value: key for key, value in ids.items()}

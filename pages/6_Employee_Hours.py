@@ -2,6 +2,7 @@ import streamlit as st
 from datetime import date, datetime, timedelta, time
 import pandas as pd
 
+from placement_hours import combine_duplicate_shifts
 import utils
 
 
@@ -129,57 +130,19 @@ def _get_employee_assignments(employee_id):
         if not work_date:
             continue
 
-        start_time = str(assignment.get("startTime") or "").strip()[:5]
-        end_time = str(assignment.get("endTime") or "").strip()[:5]
-        hours = placement_hours.counted_hours({**assignment, "startTime": start_time, "endTime": end_time})
-        notes, actual_hours = placement_hours.split_notes(assignment.get("notes"))
-
-        if hours <= 0 and actual_hours is None:
+        row = placement_hours.shift_hours_row(assignment, work_date)
+        if row["hours"] <= 0 and row["actual_hours"] is None:
             continue
 
-        rows.append({
-            "date": work_date,
-            "project_id": assignment.get("projectId"),
-            "project": _project_name(assignment.get("projectId")),
-            "arrival": str(assignment.get("arrivalTime", "") or "")[:5],
-            "start": start_time,
-            "end": end_time,
-            "hours": hours,
-            "actual_hours": actual_hours,
-            "notes": placement_confirmation.split_notes(
-                periodic_visits.split_notes(notes)[0]
-            )[0],
-            "assignment_id": assignment.get("id"),
-        })
+        row["project"] = _project_name(row["project_id"])
+        row["hours"] = round(row["hours"], 2)
+        row["notes"] = placement_confirmation.split_notes(
+            periodic_visits.split_notes(row["notes"])[0]
+        )[0]
+        rows.append(row)
 
     rows.sort(key=lambda r: (r["date"], r["start"], r["project"]))
     return rows
-
-
-def _combine_duplicate_shifts(rows):
-    """Count each slot once for the selected employee, retaining its details."""
-    groups = {}
-    for row in rows:
-        key = (row["date"], row["project_id"], row["start"], row["end"])
-        if not (row["project_id"] and row["start"] and row["end"]):
-            key = (row["assignment_id"],)
-        groups.setdefault(key, []).append(row)
-
-    combined = []
-    for group in groups.values():
-        if len(group) == 1:
-            combined.append(group[0])
-            continue
-        merged = dict(group[0])
-        actual = sorted({row["actual_hours"] for row in group if row["actual_hours"] is not None})
-        if len(actual) == 1:
-            merged.update(actual_hours=actual[0], hours=actual[0])
-        elif len(actual) > 1:
-            merged.update(actual_hours=None, hours=None, conflicting_hours=actual)
-        merged["notes"] = " | ".join(dict.fromkeys(row["notes"] for row in group if row["notes"]))
-        merged["arrival"] = " / ".join(dict.fromkeys(row["arrival"] for row in group if row["arrival"]))
-        combined.append(merged)
-    return combined
 
 
 def _filter_rows(rows, mode, selected_day, selected_month_date, selected_week_date):
@@ -368,7 +331,7 @@ filtered_rows, period_label = _filter_rows(
 )
 
 uncombined_count = len(filtered_rows)
-filtered_rows = _combine_duplicate_shifts(filtered_rows)
+filtered_rows = combine_duplicate_shifts(filtered_rows)
 combined_count = uncombined_count - len(filtered_rows)
 total_hours = round(sum(row["hours"] for row in filtered_rows if row["hours"] is not None), 2)
 total_shifts = len(filtered_rows)
