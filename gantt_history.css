@@ -1,0 +1,86 @@
+.gantt-history-bar {
+    margin: 0;
+    color: var(--staff-text);
+    overflow-wrap: anywhere;
+}
+
+.gantt-history {
+    display: grid;
+    gap: 0.5rem;
+    color: var(--staff-text);
+    overflow-wrap: anywhere;
+}
+
+.gantt-history details {
+    border: 1px solid var(--staff-border);
+    border-radius: 10px;
+    background: var(--staff-surface);
+}
+
+.gantt-history summary {
+    padding: 0.6rem 0.8rem;
+    border-radius: inherit;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.gantt-history summary:hover {
+    background: var(--staff-hover);
+}
+
+.gantt-history summary:focus-visible {
+    outline: 2px solid var(--staff-nav-accent);
+    outline-offset: -2px;
+}
+
+.gantt-history-detail {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.6rem 0.8rem 0.8rem;
+    border-top: 1px solid var(--staff-line);
+    white-space: pre-wrap;
+}
+
+.gantt-history .gantt-history-heading,
+.gantt-history ul {
+    margin: 0;
+}
+
+.gantt-history-heading {
+    font-weight: 600;
+}
+
+.gantt-history-staff {
+    display: block;
+    color: var(--staff-nav-accent);
+    font-size: 0.875rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [role="dialog"]:has(.st-key-gantt_bar_history) {
+        animation: gantt-history-fade-in 460ms ease-out both;
+    }
+
+    .gantt-history,
+    .gantt-history details[open] .gantt-history-detail {
+        animation: gantt-history-fade-in 400ms ease-out both;
+    }
+
+    @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+        .gantt-history details::details-content {
+            interpolate-size: allow-keywords;
+            block-size: 0;
+            overflow: clip;
+            transition: block-size 400ms ease, content-visibility 400ms allow-discrete;
+        }
+
+        .gantt-history details[open]::details-content {
+            block-size: auto;
+        }
+    }
+}
+
+@keyframes gantt-history-fade-in {
+    from { opacity: 0.3; }
+    to { opacity: 1; }
+}

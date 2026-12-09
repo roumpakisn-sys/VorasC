@@ -45,42 +45,84 @@ def _describe_change(field, before, after):
     return f"{field} από «{before}» σε «{after}»."
 
 
-def _describe_line(line):
+def _parse_line(line):
     header = _HEADER.match(line)
     if not header:
-        return line, []
+        return None
     action, label, day, start, end = header.groups()
     project, separator, employee = label.rpartition(" — ")
     if not separator:
-        return line, []
+        return None
     heading = f"{project} · {day} · {start}–{end}"
     tail = line[header.end():]
     fields = [part.partition(": ") for part in _FIELD_SEPARATOR.split(tail)] if tail else []
     if (any(field not in _FIELDS or not sep for field, sep, _ in fields)
             or len(fields) != len({field for field, _, _ in fields})):
+        return None
+    fields = [(field, value) for field, _, value in fields]
+    if action == "Αλλαγή":
+        if not fields or any(" → " not in value for _, value in fields):
+            return None
+        fields.sort(key=lambda item: item[0] != "Ακύρωση")
+    return action, heading, employee, fields
+
+
+def _describe_edit(field, value):
+    if value.count(" → ") == 1:
+        before, after = value.split(" → ")
+        return _describe_change(field, before, after)
+    return f"{field} · {value}"
+
+
+def _describe_line(line):
+    parsed = _parse_line(line)
+    if not parsed:
         return line, []
 
+    action, heading, employee, fields = parsed
     if action != "Αλλαγή":
         verb = "Προστέθηκε" if action == "Προσθήκη" else "Αφαιρέθηκε"
         staff = "χωρίς προσωπικό" if employee == _UNSTAFFED else f"με προσωπικό «{employee}»"
         return heading, [
             f"{verb} βάρδια {staff}.",
-            *(f"{field} · «{value}»." for field, _, value in fields),
+            *(f"{field} · «{value}»." for field, value in fields),
         ]
 
-    if not fields or any(" → " not in value for _, _, value in fields):
-        return line, []
-    if employee != _UNSTAFFED and all(field != "Εργαζόμενος" for field, _, _ in fields):
+    if employee != _UNSTAFFED and all(field != "Εργαζόμενος" for field, _ in fields):
         heading += f" · {employee}"
-    fields.sort(key=lambda item: item[0] != "Ακύρωση")
-    changes = []
-    for field, _, value in fields:
-        if value.count(" → ") == 1:
-            before, after = value.split(" → ")
-            changes.append(_describe_change(field, before, after))
-        else:
-            changes.append(f"{field} · {value}")
-    return heading, changes
+    return heading, [_describe_edit(field, value) for field, value in fields]
+
+
+def grouped_bar_activity(lines):
+    """Group identical field changes across employees within one saved entry."""
+    groups = {}
+    for line in lines:
+        parsed = _parse_line(line)
+        if not parsed:
+            groups.setdefault((line, None), {})
+            continue
+        action, heading, employee, fields = parsed
+        group = groups.setdefault((heading, action), {})
+        if action != "Αλλαγή":
+            fields = [("Εργαζόμενος", ""), *fields]
+        for field, value in fields:
+            employees = group.setdefault((field, value), {})
+            if action != "Αλλαγή" or field != "Εργαζόμενος":
+                employees[employee] = None
+
+    for (heading, action), group in groups.items():
+        if action in ("Προσθήκη", "Αφαίρεση"):
+            heading = f"{heading} · {action}"
+        changes = []
+        for (field, value), employees in group.items():
+            if action == "Αλλαγή":
+                description = _describe_edit(field, value)
+            elif field == "Εργαζόμενος":
+                description = "Προσωπικό"
+            else:
+                description = f"{field} · «{value}»."
+            changes.append((description, list(employees)))
+        yield heading, changes
 
 
 def readable_assignment_activity(details, *, multiline=False):

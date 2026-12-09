@@ -5,7 +5,8 @@ from unittest.mock import Mock
 from uuid import UUID
 
 from assignment_audit import activity_summary, bar_activity_lines, fetch_bar_activity, format_assignment_changes, format_bar_activity
-from audit_display import readable_assignment_activity
+from audit_display import grouped_bar_activity, readable_assignment_activity
+from gantt_history import _entries_html
 from placement_details import combine_notes as with_details
 from placement_roles import combine_notes as with_roles
 
@@ -87,6 +88,63 @@ class AssignmentAuditTests(unittest.TestCase):
 
 
 class AuditDisplayTests(unittest.TestCase):
+    def test_bar_history_groups_shared_fields_and_keeps_distinct_edits(self):
+        prefix = "Αλλαγή: Έργο — "
+        when = " (26/11/2026, 10:30–14:00); "
+        lines = [
+            f"{prefix}Άννα{when}Λήξη: 14:00 → 15:00; Παρατηρήσεις: παλιά → νέα",
+            f"{prefix}Μαρία{when}Λήξη: 14:00 → 15:00",
+            f"{prefix}Ελένη{when}Λήξη: 14:00 → 16:00",
+            f"{prefix}Νίκος (26/11/2026, 08:00–14:00); Λήξη: 14:00 → 15:00",
+        ]
+        self.assertEqual(list(grouped_bar_activity(lines)), [
+            ("Έργο · 26/11/2026 · 10:30–14:00", [
+                ("Λήξη από «14:00» σε «15:00».", ["Άννα", "Μαρία"]),
+                ("Παρατηρήσεις από «παλιά» σε «νέα».", ["Άννα"]),
+                ("Λήξη από «14:00» σε «16:00».", ["Ελένη"]),
+            ]),
+            ("Έργο · 26/11/2026 · 08:00–14:00", [
+                ("Λήξη από «14:00» σε «15:00».", ["Νίκος"]),
+            ]),
+        ])
+
+    def test_bar_history_lists_added_and_removed_staff_with_their_details(self):
+        when = " (26/11/2026, 10:30–14:00)"
+        lines = [
+            f"Προσθήκη: Έργο — Άννα{when}; Παρατηρήσεις: ίδια",
+            f"Προσθήκη: Έργο — Μαρία{when}; Παρατηρήσεις: ίδια",
+            f"Αφαίρεση: Έργο — Ελένη{when}",
+            f"Αλλαγή: Έργο — Νίκος{when}; Εργαζόμενος: Νίκος → Κώστας",
+        ]
+        self.assertEqual(list(grouped_bar_activity(lines)), [
+            ("Έργο · 26/11/2026 · 10:30–14:00 · Προσθήκη", [
+                ("Προσωπικό", ["Άννα", "Μαρία"]),
+                ("Παρατηρήσεις · «ίδια».", ["Άννα", "Μαρία"]),
+            ]),
+            ("Έργο · 26/11/2026 · 10:30–14:00 · Αφαίρεση", [
+                ("Προσωπικό", ["Ελένη"]),
+            ]),
+            ("Έργο · 26/11/2026 · 10:30–14:00", [
+                ("Αντικατάσταση «Νίκος» με «Κώστας».", []),
+            ]),
+        ])
+
+    def test_bar_history_html_keeps_saves_separate_and_escapes_text(self):
+        entry = {
+            "timestamp": "2026-11-26T08:30:00+00:00",
+            "username": "<Admin>",
+            "changes": [
+                "Αλλαγή: A & B — <Άννα> (26/11/2026, 10:30–14:00); Παρατηρήσεις: παλιά → <νέα>",
+                "Ειδική καταχώριση: <κείμενο>",
+            ],
+        }
+        rendered = _entries_html([entry, entry])
+        self.assertEqual(rendered.count("<details><summary>"), 2)
+        self.assertEqual(rendered.count("Παρατηρήσεις από"), 2)
+        for expected in ("&lt;Admin&gt;", "A &amp; B", "&lt;Άννα&gt;", "&lt;νέα&gt;", "&lt;κείμενο&gt;"):
+            self.assertIn(expected, rendered)
+        self.assertNotIn("<Admin>", rendered)
+
     def test_existing_reactivation_is_readable_as_status_then_staff_then_old_reason(self):
         old = (
             "Αλλαγή: CITY GATE ΥΑΛΟΠΙΝΑΚΕΣ — Χωρίς προσωπικό (26/11/2026, 10:30–14:00); "
