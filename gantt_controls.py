@@ -1,7 +1,14 @@
 import streamlit as st
+from base64 import b64encode
 from datetime import timedelta
+from pathlib import Path
 
 from gantt_helpers import get_local_today
+
+
+_GANTT_PAGE_BANNER = b64encode(
+    (Path(__file__).with_name("assets") / "gantt-page-banner.webp").read_bytes()
+).decode("ascii")
 
 
 def go_to_today(clear_bar_selection):
@@ -69,6 +76,8 @@ def render_gantt_controls(clear_bar_selection):
     </style>
     """,
     )
+
+    st.html(f'<img class="gantt-page-banner" src="data:image/webp;base64,{_GANTT_PAGE_BANNER}" alt="">')
 
     with st.container(key="gantt_overview"):
         st.html("""
