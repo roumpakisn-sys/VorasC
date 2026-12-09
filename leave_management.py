@@ -1,13 +1,20 @@
+from calendar import Calendar, monthrange
 from collections import defaultdict
 from datetime import date
 from html import escape
 from pathlib import Path
 from uuid import uuid4
 
+from gantt_helpers import get_local_today
+
 
 LEAVE_TYPE_NORMAL = "Κανονική Άδεια"
 LEAVE_TYPE_SICK = "Αναρρωτική Άδεια"
 LEAVE_TYPES = (LEAVE_TYPE_NORMAL, LEAVE_TYPE_SICK)
+MONTH_NAMES = (
+    "Ιανουάριος", "Φεβρουάριος", "Μάρτιος", "Απρίλιος", "Μάιος", "Ιούνιος",
+    "Ιούλιος", "Αύγουστος", "Σεπτέμβριος", "Οκτώβριος", "Νοέμβριος", "Δεκέμβριος",
+)
 
 
 def normalize_leave_type(leave):
@@ -63,6 +70,77 @@ def existing_leave_overlap(records, saved_leaves):
             if overlap_start <= overlap_end:
                 return employee, overlap_start, overlap_end
     return None
+
+
+def leave_calendar_html(month, leaves, employee_names, periods, *, exclude_id=None):
+    month_end = month.replace(day=monthrange(month.year, month.month)[1])
+    booked = defaultdict(set)
+    for leave in leaves:
+        employee = leave["employeeId"]
+        if employee not in employee_names or leave["id"] == exclude_id:
+            continue
+        start = max(month, leave["startDate"])
+        end = min(month_end, leave["endDate"])
+        if start > end:
+            continue
+        kind = normalize_leave_type(leave)
+        for day in range(start.day, end.day + 1):
+            booked[day].add((employee_names[employee], kind))
+
+    weeks = []
+    for week in Calendar().monthdayscalendar(month.year, month.month):
+        cells = []
+        for day in week:
+            if not day:
+                cells.append("<td></td>")
+                continue
+            day_date = month.replace(day=day)
+            bookings = booked.get(day, ())
+            classes = {"sick" if kind == LEAVE_TYPE_SICK else "regular" for _, kind in bookings}
+            label = f"{day_date:%d/%m/%Y}"
+            if bookings:
+                people = ", ".join(f"{name} · {kind}" for name, kind in sorted(bookings))
+                label += f" · {people}"
+                if any(start and end and start <= day_date <= end for start, end in periods):
+                    classes.add("overlap")
+                    label += " · Επικάλυψη με το νέο εύρος"
+            cells.append(
+                f'<td><time class="leave-calendar-day {" ".join(sorted(classes))}" datetime="{day_date.isoformat()}" '
+                f'title="{escape(label)}" aria-label="{escape(label)}">{day}</time></td>'
+            )
+        weeks.append(f"<tr>{''.join(cells)}</tr>")
+
+    weekdays = "".join(f'<th scope="col">{day}</th>' for day in ("Δε", "Τρ", "Τε", "Πε", "Πα", "Σα", "Κυ"))
+    return (
+        f'<table class="leave-calendar-grid" aria-label="Άδειες · {MONTH_NAMES[month.month - 1]} {month.year}">'
+        f"<thead><tr>{weekdays}</tr></thead><tbody>{''.join(weeks)}</tbody></table>"
+        '<div class="leave-calendar-legend"><span class="regular">Κανονική</span>'
+        '<span class="sick">Αναρρωτική</span><span class="overlap">Επικάλυψη</span></div>'
+    )
+
+
+def _render_leave_calendar(st, key, employee_names, leaves, periods, *, exclude_id=None):
+    if not employee_names:
+        return
+    state = st.session_state
+    focus = next((start or end for start, end in reversed(periods) if start or end), get_local_today())
+    anchor = (focus.replace(day=1), exclude_id)
+    month_key, anchor_key = f"leave_calendar_month_{key}", f"leave_calendar_anchor_{key}"
+    if state.get(anchor_key) != anchor:
+        state[anchor_key] = anchor
+        state[month_key] = anchor[0]
+    month = state[month_key]
+
+    def move_month(offset):
+        year, month_index = divmod(month.month - 1 + offset, 12)
+        state[month_key] = date(month.year + year, month_index + 1, 1)
+
+    with st.container(key=f"leave_calendar_panel_{key}"):
+        previous, title, following = st.columns([1, 4, 1], gap="small", vertical_alignment="center")
+        previous.button("‹", key=f"{month_key}_prev", help="Προηγούμενος μήνας", on_click=move_month, args=(-1,))
+        title.html(f'<p class="leave-calendar-title">{MONTH_NAMES[month.month - 1]} {month.year}</p>')
+        following.button("›", key=f"{month_key}_next", help="Επόμενος μήνας", on_click=move_month, args=(1,))
+        st.html(leave_calendar_html(month, leaves, employee_names, periods, exclude_id=exclude_id))
 
 
 def render(active_employee_ids, insert_records, update_record, finish_action):
@@ -191,18 +269,24 @@ def render(active_employee_ids, insert_records, update_record, finish_action):
             leave_type = type_col.selectbox("Τύπος άδειας", LEAVE_TYPES, key=f"leave_type_{generation}",
                                            disabled=disabled)
             st.html('<p class="leave-hint">Η αναρρωτική άδεια δεν μειώνει το υπόλοιπο κανονικής άδειας.</p>')
+            calendar_preview = st.container()
             st.html('<h3 class="leave-section-heading">Εύρη ημερομηνιών</h3>')
             periods = []
             for index in range(state[count_key]):
                 with st.container(key=f"leave_period_{index}"):
                     st.html(f'<span class="leave-period-label">Εύρος {index + 1}</span>')
                     from_col, to_col = st.columns(2)
-                    default = date.today() if index == 0 else None
+                    default = get_local_today() if index == 0 else None
                     start = from_col.date_input("Από", value=default, format="DD/MM/YYYY",
                                                 key=f"leave_start_{generation}_{index}", disabled=disabled)
                     end = to_col.date_input("Έως", value=default, format="DD/MM/YYYY",
                                             key=f"leave_end_{generation}_{index}", disabled=disabled)
                     periods.append((start, end))
+            with calendar_preview:
+                _render_leave_calendar(
+                    st, f"add_{generation}", {employee: utils.get_employee_name(employee) for employee in employees},
+                    state.leaves, periods,
+                )
             extend, remove = st.columns(2)
             extend.button("Προσθήκη εύρους", icon=":material/add:", disabled=disabled,
                           on_click=lambda: state.update({count_key: state[count_key] + 1}))
@@ -255,6 +339,10 @@ def render(active_employee_ids, insert_records, update_record, finish_action):
                                       key=f"{edit_key}_start", disabled=disabled)
                 end = c2.date_input("Έως", value=current["endDate"], format="DD/MM/YYYY",
                                     key=f"{edit_key}_end", disabled=disabled)
+                _render_leave_calendar(
+                    st, f"edit_{generation}", {employee: utils.get_employee_name(employee)},
+                    state.leaves, [(start, end)], exclude_id=selected,
+                )
                 submitted = False
                 if st.button("Αποθήκευση Αλλαγών", type="primary", key=f"{edit_key}_save", disabled=disabled):
                     if start > end:

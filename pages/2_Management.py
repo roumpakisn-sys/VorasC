@@ -14,6 +14,7 @@ if not st.session_state.get("authenticated"):
     st.stop()
 
 import config
+import gantt_live_sync
 import utils
 import placement_hours
 import leave_management
@@ -525,25 +526,34 @@ elif menu == "Ώρες Εργασιών":
         selected_year = st.selectbox("Επιλογή Έτους", list(range(2020, 2036)), index=list(range(2020, 2036)).index(date.today().year))
     st.divider()
 
-    employees = st.session_state.employees
-    employee_hours, needs_review = placement_hours.monthly_employee_hours(
-        st.session_state.assignments, (emp["id"] for emp in employees), selected_year, selected_month,
-    )
-
-    table_data = [
-        {
-            "Ονοματεπώνυμο": emp['name'],
-            "Θέση": emp.get('position', ''),
-            "Κατάσταση": emp.get('status', 'Ενεργός'),
-            "Συνολικές Ώρες": employee_hours[emp['id']]
-        }
-        for emp in employees
-    ]
-    st.write(f"### Σύνολο Ωρών για: {selected_month_name} {selected_year}")
-    if needs_review:
+    def build_report(*, first_render):
+        employees = st.session_state.employees
+        employee_hours, needs_review = placement_hours.monthly_employee_hours(
+            st.session_state.assignments, (emp["id"] for emp in employees), selected_year, selected_month,
+        )
+        table_data = [
+            {
+                "Ονοματεπώνυμο": emp["name"],
+                "Θέση": emp.get("position", ""),
+                "Κατάσταση": emp.get("status", "Ενεργός"),
+                "Συνολικές Ώρες": employee_hours[emp["id"]],
+            }
+            for emp in employees
+        ]
+        table = pd.DataFrame(table_data).style.format({"Συνολικές Ώρες": "{:.2f}"})
         names = ", ".join(emp["name"] for emp in employees if emp["id"] in needs_review)
-        st.warning(f"Οι βάρδιες με αντικρουόμενες πραγματικές ώρες εξαιρέθηκαν από τα σύνολα για {names}.")
-    st.dataframe(pd.DataFrame(table_data).style.format({"Συνολικές Ώρες": "{:.2f}"}), use_container_width=True, hide_index=True)
+
+        def draw():
+            st.write(f"### Σύνολο Ωρών για: {selected_month_name} {selected_year}")
+            if names:
+                st.warning(f"Οι βάρδιες με αντικρουόμενες πραγματικές ώρες εξαιρέθηκαν από τα σύνολα για {names}.")
+            st.dataframe(table, use_container_width=True, hide_index=True)
+
+        return draw
+
+    gantt_live_sync.render_live_view(
+        utils.supabase, build=build_report, refresh=gantt_live_sync.refresh_schedule,
+    )
 
 # --- VIEW: RECURRING ---
 elif menu == periodic_visits.MENU:

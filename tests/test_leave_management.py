@@ -3,7 +3,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from leave_management import LEAVE_TYPE_NORMAL, LEAVE_TYPE_SICK, existing_leave_overlap, leave_batch, shift_conflicts
+from leave_management import (
+    LEAVE_TYPE_NORMAL, LEAVE_TYPE_SICK, existing_leave_overlap, leave_batch, leave_calendar_html, shift_conflicts,
+)
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -49,6 +51,23 @@ class LeaveBatchTests(unittest.TestCase):
         self.assertIsNone(existing_leave_overlap([dict(saved[0], endDate=date(2026, 12, 9))], saved))
         self.assertEqual(existing_leave_overlap([dict(saved[0], endDate=date(2026, 12, 10))], saved),
                          ("e1", date(2026, 12, 10), date(2026, 12, 10)))
+
+    def test_calendar_marks_saved_ranges_and_draft_overlap_for_selected_employees(self):
+        month = date(2026, 12, 1)
+        regular = leave_batch(["e1"], [(date(2026, 11, 30), date(2026, 12, 2))], "", LEAVE_TYPE_NORMAL)
+        sick = leave_batch(["e2"], [(date(2026, 12, 2), date(2026, 12, 3))], "", LEAVE_TYPE_SICK)
+        unrelated = leave_batch(["e3"], [(date(2026, 12, 4), date(2026, 12, 4))], "", LEAVE_TYPE_NORMAL)
+        names = {"e1": "Άννα <e1>", "e2": "Ελένη"}
+        draft = [(date(2026, 12, 2), date(2026, 12, 2))]
+        html = leave_calendar_html(month, regular + sick + unrelated, names, draft)
+        self.assertIn('class="leave-calendar-day regular" datetime="2026-12-01"', html)
+        self.assertIn('class="leave-calendar-day overlap regular sick" datetime="2026-12-02"', html)
+        self.assertIn('class="leave-calendar-day sick" datetime="2026-12-03"', html)
+        self.assertIn('class="leave-calendar-day " datetime="2026-12-04"', html)
+        self.assertIn("Άννα &lt;e1&gt;", html)
+        self.assertNotIn('datetime="2026-11-30"', html)
+        edit = leave_calendar_html(month, regular, names, draft, exclude_id=regular[0]["id"])
+        self.assertNotIn('class="leave-calendar-day overlap regular"', edit)
 
     @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
     def test_multiple_periods_save_together_after_shift_approval(self):
@@ -106,6 +125,13 @@ class LeaveBatchTests(unittest.TestCase):
             page.multiselect[0].set_value(["e2"])
             page.date_input[0].set_value(date(2026, 12, 14))
             page.date_input[1].set_value(date(2026, 12, 15))
+            page.run()
+            markup = "".join(element.proto.body for element in page.get("html"))
+            self.assertIn('class="leave-calendar-day overlap regular" datetime="2026-12-14"', markup)
+            page.button(key="leave_calendar_month_add_0_next").click().run()
+            markup = "".join(element.proto.body for element in page.get("html"))
+            self.assertIn('aria-label="Άδειες · Ιανουάριος 2027"', markup)
+            self.assertEqual(page.date_input[0].value, date(2026, 12, 14))
             next(button for button in page.button if button.label == "Καταχώρηση Άδειας").click().run()
             self.assertFalse(page.exception)
             self.assertEqual(page.session_state.insert_batches, [])
