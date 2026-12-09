@@ -2,6 +2,8 @@
 import math
 import re
 
+from availability_rules import as_day
+
 
 LABEL = 'Πραγματικές ώρες'
 _TAG = re.compile(r'\[Πραγματικές ώρες:\s*([^\]]+)\]')
@@ -114,6 +116,32 @@ def combine_duplicate_shifts(rows):
         merged["arrival"] = " / ".join(dict.fromkeys(row["arrival"] for row in group if row["arrival"]))
         combined.append(merged)
     return combined
+
+
+def monthly_employee_hours(assignments, employee_ids, year, month):
+    """Use the Employee Hours rules for each employee in the selected month."""
+    shifts_by_employee = {employee_id: [] for employee_id in employee_ids}
+    for assignment in assignments:
+        if not isinstance(assignment, dict) or assignment.get("is_cancelled"):
+            continue
+        employee_id = assignment.get("employeeId")
+        if not employee_id or employee_id not in shifts_by_employee:
+            continue
+        work_date = as_day(assignment.get("date"))
+        if work_date is None or (work_date.year, work_date.month) != (year, month):
+            continue
+        shifts_by_employee[employee_id].append(shift_hours_row(assignment, work_date))
+
+    totals = {}
+    needs_review = set()
+    for employee_id, rows in shifts_by_employee.items():
+        shifts = combine_duplicate_shifts(rows)
+        if any(shift.get("conflicting_hours") for shift in shifts):
+            needs_review.add(employee_id)
+        totals[employee_id] = round(sum(
+            round(shift["hours"], 2) for shift in shifts if shift["hours"] is not None
+        ), 2)
+    return totals, needs_review
 
 
 def inputs(*, key, default=None):

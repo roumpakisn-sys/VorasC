@@ -525,27 +525,24 @@ elif menu == "Ώρες Εργασιών":
         selected_year = st.selectbox("Επιλογή Έτους", list(range(2020, 2036)), index=list(range(2020, 2036)).index(date.today().year))
     st.divider()
 
-    employee_hours = {emp['id']: 0.0 for emp in st.session_state.employees}
-    for a in st.session_state.assignments:
-        d = a['date']
-        if d.month == selected_month and d.year == selected_year:
-            try:
-                delta_hours = placement_hours.counted_hours(a)
-                if a['employeeId'] in employee_hours:
-                    employee_hours[a['employeeId']] += delta_hours
-            except:
-                pass
+    employees = st.session_state.employees
+    employee_hours, needs_review = placement_hours.monthly_employee_hours(
+        st.session_state.assignments, (emp["id"] for emp in employees), selected_year, selected_month,
+    )
 
     table_data = [
         {
             "Ονοματεπώνυμο": emp['name'],
             "Θέση": emp.get('position', ''),
             "Κατάσταση": emp.get('status', 'Ενεργός'),
-            "Συνολικές Ώρες": round(employee_hours[emp['id']], 2)
+            "Συνολικές Ώρες": employee_hours[emp['id']]
         }
-        for emp in st.session_state.employees
+        for emp in employees
     ]
     st.write(f"### Σύνολο Ωρών για: {selected_month_name} {selected_year}")
+    if needs_review:
+        names = ", ".join(emp["name"] for emp in employees if emp["id"] in needs_review)
+        st.warning(f"Οι βάρδιες με αντικρουόμενες πραγματικές ώρες εξαιρέθηκαν από τα σύνολα για {names}.")
     st.dataframe(pd.DataFrame(table_data).style.format({"Συνολικές Ώρες": "{:.2f}"}), use_container_width=True, hide_index=True)
 
 # --- VIEW: RECURRING ---
