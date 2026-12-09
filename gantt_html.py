@@ -24,13 +24,15 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False,
-                     delete_menu=False, day_notes_html=None):
+                     delete_menu=False, day_notes_html=None, stadium_absences=()):
     import gantt_bar_delete
     import gantt_email
     import gantt_history
     import gantt_preview_background
     import placement_company
     import placement_confirmation
+    import placement_hours
+    import stadium_tracking
 
     def _bar_preview_html(group, day_label, employee_names, status):
         project = group.get("ProjectDisplay") or group["Project"]
@@ -632,6 +634,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         unavailable_staff = []
         restricted_staff = []
         day_assigns = st.session_state.assignments_by_date.get(curr_date, [])
+        shifts_by_employee = {}
+        for assignment in day_assigns:
+            eid = assignment.get("employeeId")
+            if not eid or assignment.get("is_cancelled", False):
+                continue
+            if stadium_absences and stadium_tracking.assignment_attendance_key(assignment) in stadium_absences:
+                continue
+            shifts_by_employee.setdefault(eid, []).append(assignment)
         limit_6 = 6 * 60
         limit_10 = 10 * 60
 
@@ -644,11 +654,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             escaped_name = html_utils.escape(str(emp_label))
             drag_name = drag_worker(eid, escaped_name, from_list=True)
 
-            employee_day_assigns = [
-                a for a in day_assigns
-                if a.get("employeeId") == eid
-                and not a.get("is_cancelled", False)
-            ]
+            employee_day_assigns = shifts_by_employee.get(eid, ())
 
             end_minutes = [
                 _time_to_sort_minutes(a.get("endTime"))
@@ -709,27 +715,22 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
             # Η τρίτη λίστα περιλαμβάνει ΟΛΟΥΣ όσους έχουν ανατεθεί
             # σε τουλάχιστον μία ενεργή βάρδια, ανεξάρτητα από ώρα λήξης.
-            # Οι ώρες είναι το άθροισμα όλων των έργων της ημέρας.
+            # Ίδιος υπολογισμός με τις «Ώρες Εργαζομένων».
             if employee_day_assigns:
-                total_minutes = 0
-                for a in employee_day_assigns:
-                    start_minutes = _time_to_sort_minutes(a.get("startTime"))
-                    finish_minutes = _time_to_sort_minutes(a.get("endTime"))
-                    if start_minutes is None or finish_minutes is None:
-                        continue
-                    if finish_minutes <= start_minutes:
-                        finish_minutes += 24 * 60
-                    total_minutes += finish_minutes - start_minutes
-
-                if total_minutes > 0:
-                    hours, minutes = divmod(total_minutes, 60)
-                    hours_label = f"{hours} ώρ." + (f" {minutes} λ." if minutes else "")
-                    declared_label = " · δηλωμένη μη διαθεσιμότητα" if entire_day_blocked else ""
-                    unavailable_staff.append(
-                        f"{drag_name} "
-                        f"<small style='font-size: 9px; font-weight: normal;'>"
-                        f"({hours_label}{declared_label})</small>"
-                    )
+                shifts = placement_hours.combine_duplicate_shifts(
+                    placement_hours.shift_hours_row(a, curr_date) for a in employee_day_assigns
+                )
+                total_minutes = round(sum(row["hours"] for row in shifts if row["hours"] is not None) * 60)
+                hours, minutes = divmod(total_minutes, 60)
+                hours_label = f"{hours} ώρ." + (f" {minutes} λ." if minutes else "")
+                if any(row.get("conflicting_hours") for row in shifts):
+                    hours_label = f"{hours_label} · ώρες προς έλεγχο" if total_minutes else "ώρες προς έλεγχο"
+                declared_label = " · δηλωμένη μη διαθεσιμότητα" if entire_day_blocked else ""
+                unavailable_staff.append(
+                    f"{drag_name} "
+                    f"<small style='font-size: 9px; font-weight: normal;'>"
+                    f"({hours_label}{declared_label})</small>"
+                )
 
         label_html = (
             f"<div class='gantt-day-heading'>{day_names_gr[i]} "
