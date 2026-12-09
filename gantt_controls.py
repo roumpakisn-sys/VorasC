@@ -79,27 +79,29 @@ def render_gantt_controls(clear_bar_selection):
             </header>
         """)
 
-        col_date, col_nav1, col_nav2, col_today, col_zoom, col_pres = st.columns(
-            [1.5, 0.8, 0.8, 0.8, 1.5, 1.5], vertical_alignment="bottom",
-        )
-        with col_date:
-            st.date_input(
+        with st.container(key="gantt_overview_controls"):
+            previous, week, following, today, zoom, height, full = st.columns(
+                [1, 4, 1, 2, 4, 4, 4], gap="small", vertical_alignment="center",
+            )
+            previous.button(
+                "Προηγούμενη εβδομάδα", key="gantt_week_previous",
+                help="Προηγούμενη εβδομάδα", on_click=go_prev_week, width="stretch",
+            )
+            week.date_input(
                 "Εβδομάδα",
                 value=st.session_state.view_week_date,
                 key="date_picker",
                 on_change=sync_from_widget,
+                label_visibility="collapsed",
             )
-            start_of_week = st.session_state.view_week_date - timedelta(days=st.session_state.view_week_date.weekday())
-        with col_nav1:
-            st.button("⬅️ Πριν", on_click=go_prev_week, use_container_width=True)
-        with col_nav2:
-            st.button("Μετά ➡️", on_click=go_next_week, use_container_width=True)
-        with col_today:
-            st.button("📅 Σήμερα", on_click=go_to_today, args=(clear_bar_selection,), use_container_width=True)
-        with col_zoom:
+            following.button(
+                "Επόμενη εβδομάδα", key="gantt_week_next",
+                help="Επόμενη εβδομάδα", on_click=go_next_week, width="stretch",
+            )
+            today.button("Σήμερα", on_click=go_to_today, args=(clear_bar_selection,), width="stretch")
             if "gantt_zoom_level" not in st.session_state:
                 st.session_state.gantt_zoom_level = 100
-            zoom_level = st.slider(
+            zoom_level = zoom.slider(
                 "Ζουμ",
                 min_value=50,
                 max_value=200,
@@ -108,14 +110,9 @@ def render_gantt_controls(clear_bar_selection):
                 key="gantt_zoom_slider",
             )
             st.session_state.gantt_zoom_level = zoom_level
-        with col_pres:
-            presentation_mode = st.checkbox("📺 Πλήρης Προβολή", key="gantt_presentation_mode")
-
-        if "gantt_height_px" not in st.session_state:
-            st.session_state.gantt_height_px = 650
-
-        with st.container(key="gantt_overview_height"):
-            gantt_height_px = st.slider(
+            if "gantt_height_px" not in st.session_state:
+                st.session_state.gantt_height_px = 650
+            gantt_height_px = height.slider(
                 "Ύψος Gantt",
                 min_value=400,
                 max_value=1200,
@@ -124,7 +121,9 @@ def render_gantt_controls(clear_bar_selection):
                 help="Αυξομείωση του κάθετου μεγέθους του παραθύρου Gantt.",
                 key="gantt_height_slider",
             )
+            presentation_mode = full.checkbox("📺 Πλήρης Προβολή", key="gantt_presentation_mode")
 
+    start_of_week = st.session_state.view_week_date - timedelta(days=st.session_state.view_week_date.weekday())
     # Όταν αλλάζει το ύψος, ανανεώνουμε το component key του Gantt.
     # Το st_click_detector μερικές φορές κρατάει παλιό iframe αν το key μείνει ίδιο.
     if st.session_state.get("last_gantt_height_px") != gantt_height_px:
