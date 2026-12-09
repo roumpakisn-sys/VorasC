@@ -162,7 +162,13 @@ select {
   width: 100%; min-height: 39px; padding: 7px 10px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--canvas);
 }
-input:not([type="checkbox"]):enabled, select:enabled, button:enabled:not([aria-pressed="true"]) {
+input:not([type="checkbox"]), select, button {
+  border-radius: var(--staff-control-radius, 10px);
+}
+input:not([type="checkbox"]):enabled, select:enabled {
+  box-shadow: var(--staff-control-pressed, none);
+}
+button:enabled:not([aria-pressed="true"]) {
   box-shadow: var(--staff-control-raised, none);
 }
 input:not([type="checkbox"]):enabled:focus, select:enabled:focus, button:enabled:active {
