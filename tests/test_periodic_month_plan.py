@@ -184,10 +184,11 @@ import periodic_month_plan as planner
 import periodic_visits as visits
 
 pattern = {'id': '85dc499e-b398-4f2e-8eac-62d9090be299', 'projectId': 'p', 'type': visits.TARGET_TYPE,
-           'startDate': '2026-12-01', 'notes': '{"name": "Υαλοπίνακες", "visit_target": 1}'}
+           'startDate': '2026-11-01', 'notes': '{"name": "Υαλοπίνακες", "visit_target": 1}'}
 link = {'task_id': pattern['id'], 'visit_id': '82953a62-0eb7-4af0-9cb1-6ba98f3bde5b', 'name': 'Υαλοπίνακες'}
 previous = [{'id': 'old', 'projectId': 'p', 'employeeId': 'e', 'date': date(2026, 12, 4),
              'startTime': '08:00', 'endTime': '10:00', 'notes': visits.combine_notes('', link)}]
+previous.append({**previous[0], 'id': 'older', 'date': date(2026, 11, 4)})
 context = {'assignments': [], 'leaves': [], 'rules': [], 'employees': [{'id': 'e', 'name': 'Μαρία'}]}
 st.session_state.setdefault('saved_count', 0)
 
@@ -197,13 +198,19 @@ def save(before, rows, *, extra_validation):
     return rows
 
 client = SimpleNamespace(supabase=object(), save_assignment_batch=save)
-with patch.dict('sys.modules', {'utils': client}), patch.object(planner, 'read_visits', return_value=previous), patch.object(
+with patch.dict('sys.modules', {'utils': client}), patch.object(
+    planner, 'read_visits', side_effect=lambda client, tasks, month: previous[1:] if month.month == 12 else previous
+), patch.object(
     planner, 'read_task_versions', return_value=planner.task_versions([pattern])
 ), patch.object(planner, 'load_recurring_context', return_value=context):
     visits.render_month_plan(visits.get_targets([pattern]), date(2026, 12, 1),
                              date(2026, 12, 10), {'p': 'ISOMAT'}, {'e': 'Μαρία'})
 """).run()
         self.assertFalse(app.exception)
+        app.button(key='periodic_generate_selected_month').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.dataframe[0].value['Πρόταση'].tolist(), ['04/12/2026'])
+        self.assertEqual(app.session_state['saved_count'], 0)
         app.button(key='periodic_generate_month').click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['saved_count'], 0)
