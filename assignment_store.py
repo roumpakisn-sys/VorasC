@@ -71,7 +71,7 @@ def confirmed_result(result, request_id, proposed):
     return True
 
 
-def save_changes(client, before, proposed, project=None):
+def save_changes(client, before, proposed, project=None, *, extra_validation=None):
     """Validate fresh data, compare snapshots and commit the entire bar/batch.
 
     The RPC locks the relevant tables and rechecks the validation snapshot.
@@ -98,6 +98,8 @@ def save_changes(client, before, proposed, project=None):
         changed = [r for r in proposed if needs_validation(old_by_id.get(str(r['id'])), r)]
         context = load_context(client, changed)
         problems = validate_changes(before, proposed, context)
+        if not problems and extra_validation is not None:
+            problems = extra_validation(proposed, context)
         if problems:
             raise AssignmentSaveError('Δεν έγινε αποθήκευση: ' + ' · '.join(problems[:5]))
     except AssignmentSaveError:
