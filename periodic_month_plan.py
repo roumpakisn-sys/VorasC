@@ -1,13 +1,14 @@
 """Prepare proposed periodic visits without writing assignments or rendering the Gantt."""
 
 from bisect import bisect_left
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 import uuid
 
 from assignment_policy import assess_assignment, interval
 from assignment_store import load_recurring_context
+from greek_holidays import holiday_name
 import periodic_visits as visits
 import placement_company
 import placement_details
@@ -89,7 +90,7 @@ def linked_rows(tasks, assignments):
 def visit_snapshot(tasks, assignments):
     return {
         row['id']: (task_id, visits.as_day(row['date']), row.get('employeeId'), row.get('startTime'),
-                    row.get('endTime'), row.get('is_cancelled'))
+                    row.get('endTime'), row.get('arrivalTime'), row.get('is_cancelled'))
         for task_id, rows in linked_rows(tasks, assignments).items() for row in rows
     }
 
@@ -142,9 +143,41 @@ def validate_batch(rows, context):
     availability = Availability(context)
     problems = []
     for row in rows:
-        problems.extend(f"{row['date']:%d/%m/%Y} · {reason}" for reason in availability.conflicts([row]))
+        reasons = availability.conflicts([row])
+        if not reasons and (closed := _nonworking_day((interval(row)[1] - timedelta(microseconds=1)).date())):
+            reasons.append(closed)
+        if start_closed := _nonworking_day(row['date']):
+            reasons.append(start_closed)
+        problems.extend(f"{row['date']:%d/%m/%Y} · {reason}" for reason in reasons)
         availability.add([row])
     return list(dict.fromkeys(problems))
+
+
+def _nonworking_day(day):
+    if name := holiday_name(day):
+        return f'Αργία · {name}'
+    return 'Σαββατοκύριακο' if day.weekday() >= 5 else ''
+
+
+def _with_latest_hours(source_rows, latest_rows):
+    """Keep the reference crew, applying the latest hours for each worker."""
+    time_fields = ('startTime', 'endTime', 'arrivalTime')
+    latest_by_employee = defaultdict(list)
+    for row in sorted(latest_rows, key=lambda row: (str(row.get('startTime')), row['id'])):
+        times = tuple(row.get(field) for field in time_fields)
+        employee_times = latest_by_employee[row.get('employeeId')]
+        if times not in employee_times:
+            employee_times.append(times)
+    common_times = Counter(times for blocks in latest_by_employee.values() for times in blocks).most_common(1)[0][0]
+
+    reference_by_employee = defaultdict(list)
+    for row in sorted(source_rows, key=lambda row: (str(row.get('startTime')), row['id'])):
+        reference_by_employee[row.get('employeeId')].append(row)
+    return [
+        {**reference[min(index, len(reference) - 1)], **dict(zip(time_fields, times))}
+        for employee_id, reference in reference_by_employee.items()
+        for index, times in enumerate(latest_by_employee.get(employee_id) or [common_times])
+    ]
 
 
 def _spacing(task):
@@ -233,7 +266,7 @@ def propose(tasks, assignments, month, today, context):
     availability = Availability(context)
     end = shift_month(month, 1)
     calendar = (month + timedelta(days=i) for i in range((end - month).days))
-    weekdays = [day for day in calendar if day >= today and day.weekday() < 5]
+    weekdays = [day for day in calendar if day >= today and not _nonworking_day(day)]
     proposed, notices = [], []
     for task in tasks:
         rows = by_task[task['id']]
@@ -247,6 +280,8 @@ def propose(tasks, assignments, month, today, context):
             if task['period_months'] == 1:
                 notices.append((task['id'], 'Χρειάζεται επίσκεψη αναφοράς από τον προηγούμενο μήνα.'))
             continue
+        history = visits._scheduled_visits(task, rows, source, end)
+        history_days = [day for (day, _), _ in history]
         fixed_days = sorted({day for row in rows if not row.get('is_cancelled')
                              and (day := visits.as_day(row['date'])) is not None})
         days = [day for day in weekdays if day not in fixed_days]
@@ -274,12 +309,18 @@ def propose(tasks, assignments, month, today, context):
                 if str(visit_id) not in occupied:
                     break
             options, blocked = [], {}
+            hours_by_visit = {}
             for day in days:
-                candidate = _template_rows(task, source_rows, day, visit_id)
+                latest_index = bisect_left(history_days, day) - 1
+                if latest_index not in hours_by_visit:
+                    hours_by_visit[latest_index] = _with_latest_hours(source_rows, history[latest_index][1])
+                candidate = _template_rows(task, hours_by_visit[latest_index], day, visit_id)
                 reasons = availability.conflicts(candidate)
-                if not reasons and any((interval(row)[1] - timedelta(microseconds=1)).weekday() >= 5
-                                       for row in candidate):
-                    reasons = ['Η βάρδια συνεχίζεται μέσα στο Σαββατοκύριακο']
+                if not reasons:
+                    reasons = list(dict.fromkeys(
+                        f'Η βάρδια συνεχίζεται σε μη εργάσιμη ημέρα · {closed}' for row in candidate
+                        if (closed := _nonworking_day((interval(row)[1] - timedelta(microseconds=1)).date()))
+                    ))
                 if reasons:
                     blocked[day] = reasons
                 else:
@@ -287,8 +328,7 @@ def propose(tasks, assignments, month, today, context):
             if blocked:
                 closest = min(blocked, key=lambda day: abs((day - preferred_day).days))
                 failures.extend(blocked[closest])
-            explanation = ('Σαββατοκύριακο' if preferred_day.weekday() >= 5
-                           else ' · '.join(blocked.get(preferred_day, [])))
+            explanation = _nonworking_day(preferred_day) or ' · '.join(blocked.get(preferred_day, []))
             alternatives.append([Proposal(task['id'], preferred_day, day, candidate,
                                            explanation or ('Απόσταση επισκέψεων / διαθεσιμότητα'
                                                            if day != preferred_day else ''))
