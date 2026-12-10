@@ -3,9 +3,6 @@
 from datetime import date, timedelta
 from functools import lru_cache
 
-from dateutil.easter import EASTER_ORTHODOX, easter
-
-
 _FIXED = {
     (1, 1): 'Πρωτοχρονιά',
     (1, 6): 'Θεοφάνεια',
@@ -32,13 +29,24 @@ _MAY_DAY_TRANSFERS = {
 }
 
 
+def _orthodox_easter(year):
+    """Julian computus (Meeus), converted to the Gregorian calendar."""
+    full_moon = (19 * (year % 19) + 15) % 30
+    sunday_offset = (2 * (year % 4) + 4 * (year % 7) - full_moon + 34) % 7
+    month, day_index = divmod(full_moon + sunday_offset + 114, 31)
+    julian_date = date(year, month, day_index + 1)
+    # Easter is always after February, when the year's leap-day offset applies.
+    gregorian_offset = year // 100 - year // 400 - 2
+    return julian_date + timedelta(days=gregorian_offset)
+
+
 @lru_cache(maxsize=12)
 def holiday_names(year):
     holidays = {date(year, month, day): name for (month, day), name in _FIXED.items()}
     if transferred := _MAY_DAY_TRANSFERS.get(year):
         holidays.pop(date(year, 5, 1))
         holidays[transferred] = 'Εργατική Πρωτομαγιά (μεταφορά)'
-    orthodox_easter = easter(year, EASTER_ORTHODOX)
+    orthodox_easter = _orthodox_easter(year)
     for offset, name in _EASTER_OFFSETS.items():
         day = orthodox_easter + timedelta(days=offset)
         holidays[day] = ' / '.join(filter(None, (holidays.get(day), name)))
@@ -51,6 +59,6 @@ def holiday_name(day):
 
 def may_day_transfer_pending(year):
     day = date(year, 5, 1)
-    orthodox_easter = easter(year, EASTER_ORTHODOX)
+    orthodox_easter = _orthodox_easter(year)
     return (year not in _MAY_DAY_TRANSFERS
             and (day.weekday() == 6 or -6 <= (day - orthodox_easter).days <= 1))
