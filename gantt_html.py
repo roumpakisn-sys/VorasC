@@ -76,12 +76,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         )
         return (
             "<template class='gantt-preview-template'>"
-            "<span class='gantt-preview-header'>"
-            "<span class='gantt-staff-preview-image' aria-hidden='true'></span>"
-            "<span>"
             f"<strong class='gantt-preview-project'>{html_utils.escape(full_name)}</strong>"
             f"<span class='gantt-preview-date'>{html_utils.escape(day_label)}</span>"
-            "</span></span>"
             f"{content}</template>"
         )
 
@@ -577,7 +573,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-preview-card[role='tooltip'] { pointer-events:none; }
       .gantt-staff-preview-card {
-          width:min(21rem, calc(100vw - 16px)); background-image:none; text-shadow:none;
+          isolation:isolate; width:min(21rem, calc(100vw - 16px)); background-image:none; text-shadow:none;
+      }
+      .gantt-staff-preview-card::before {
+          content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+          border-radius:inherit; background:var(--gantt-staff-clock) center / cover no-repeat;
+          filter:blur(5px); opacity:.23;
       }
       [data-gantt-staff-preview]:not(.gantt-transfer-worker) { cursor:help; }
       [data-gantt-staff-preview]:focus-visible {
@@ -595,13 +596,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-preview-header {
           display:grid; grid-template-columns:38px minmax(0, 1fr);
           align-items:start; gap:10px;
-      }
-      .gantt-staff-preview-card .gantt-preview-header {
-          grid-template-columns:44px minmax(0, 1fr); align-items:center;
-      }
-      .gantt-staff-preview-image {
-          width:44px; height:44px; border-radius:9px;
-          background-position:center; background-size:cover; background-repeat:no-repeat;
       }
       .gantt-preview-calendar {
           position:relative; display:grid; place-items:center; width:38px; height:38px;
@@ -1168,7 +1162,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     if has_staff_previews:
         staff_clock = gantt_preview_background.background_url("gantt-staff-clock.webp")
-        html += f"<style>.gantt-staff-preview-image{{background-image:url('{staff_clock}');}}</style>"
+        html += f"<style>.gantt-staff-preview-card{{--gantt-staff-clock:url('{staff_clock}');}}</style>"
 
     # --- JS Injector (Base64) ---
     # FIX: σε κάθε rerun κάνουμε cleanup παλιών listeners και ξαναδένουμε στο νέο gantt element.
