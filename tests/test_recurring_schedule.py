@@ -51,5 +51,9 @@ class GanttOfficialHolidayTests(unittest.TestCase):
         markup = draw(groups, date(2027, 1, 4), 1, {key: 'bar' for key in groups}, 500)
         self.assertEqual(markup.count("class='gantt-day-holiday'"), 1)
         self.assertIn("datetime='2027-01-06'>06/01</time></div>"
-                      "<span class='gantt-day-holiday'>Επίσημη αργία · Θεοφάνεια</span>", markup)
+                      "<span class='gantt-day-holiday'>"
+                      "<span class='gantt-day-holiday-icon' aria-hidden='true'></span>"
+                      "<span>Επίσημη αργία · Θεοφάνεια</span></span>", markup)
+        icon = base64.b64encode((ROOT / "assets/gantt-holiday-icon.webp").read_bytes()).decode("ascii")
+        self.assertEqual(markup.count(f".gantt-day-holiday-icon{{background-image:url('data:image/webp;base64,{icon}'"), 1)
         self.assertIn("class='mygantt-bar'", markup)

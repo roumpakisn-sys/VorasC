@@ -63,6 +63,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     timeline_width_px = int(2400 * zoom_factor)
     day_names_gr = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
+    week_days = [start_of_week + timedelta(days=index) for index in range(7)]
+    week_holidays = {day: name for day in week_days if (name := official_holiday_name(day))}
 
     # Ψηλότερες μπάρες + μικρότερα κενά
     BAR_HEIGHT_PX = 44
@@ -284,6 +286,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     if wk_groups:
         preview_image = gantt_preview_background.background_url()
         html += f"<style>.gantt-preview-card{{--gantt-preview-image:url('{preview_image}');}}</style>"
+    if week_holidays:
+        holiday_icon = gantt_preview_background.background_url("gantt-holiday-icon.webp")
+        html += f"<style>.gantt-day-holiday-icon{{background-image:url('{holiday_icon}');}}</style>"
 
     html += """
     <style>
@@ -377,10 +382,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           border-inline-start:3px solid var(--gantt-day-accent, #3b6ea8); padding-inline-start:6px;
       }
       .gantt-day-holiday {
-          display:table; max-width:100%; box-sizing:border-box; margin:0 0 7px;
+          display:flex; align-items:center; gap:5px; width:fit-content; max-width:100%;
+          box-sizing:border-box; margin:0 0 7px;
           padding:2px 6px; border-radius:5px; font-size:11px; font-weight:700; line-height:1.35;
           color:var(--gantt-leave, #b91c1c);
           background:color-mix(in srgb, currentColor 12%, transparent);
+      }
+      .gantt-day-holiday-icon {
+          flex:0 0 18px; height:18px; border-radius:4px;
+          background-color:#080808; background-position:center; background-repeat:no-repeat;
+          background-size:125% auto;
       }
       .gantt-staff-list { color:var(--gantt-staff-ink); margin-bottom:6px; font-size:11px; }
       .gantt-staff-list:last-child { margin-bottom:0; }
@@ -597,9 +608,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     html += "</div></div>"
 
     unassign_attr = " data-staff-unassign-target" if staff_drag_token else ""
-    for i in range(7):
-        curr_date = start_of_week + timedelta(days=i)
-
+    for i, curr_date in enumerate(week_days):
         leaves_today = []
         for l in st.session_state.leaves:
             if l["startDate"] <= curr_date <= l["endDate"]:
@@ -743,8 +752,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"<div class='gantt-day-heading'>{day_names_gr[i]} "
             f"<time datetime='{curr_date.isoformat()}'>{curr_date:%d/%m}</time></div>"
         )
-        if holiday := official_holiday_name(curr_date):
-            label_html += f"<span class='gantt-day-holiday'>Επίσημη αργία · {html_utils.escape(holiday)}</span>"
+        if holiday := week_holidays.get(curr_date):
+            label_html += (
+                "<span class='gantt-day-holiday'>"
+                "<span class='gantt-day-holiday-icon' aria-hidden='true'></span>"
+                f"<span>Επίσημη αργία · {html_utils.escape(holiday)}</span></span>"
+            )
         if day_notes_html:
             label_html += day_notes_html.get(curr_date, "")
         for kind, title, employees in (
