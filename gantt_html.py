@@ -76,8 +76,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         )
         return (
             "<template class='gantt-preview-template'>"
+            "<span class='gantt-preview-header'>"
+            "<span class='gantt-staff-preview-image' aria-hidden='true'></span>"
+            "<span>"
             f"<strong class='gantt-preview-project'>{html_utils.escape(full_name)}</strong>"
             f"<span class='gantt-preview-date'>{html_utils.escape(day_label)}</span>"
+            "</span></span>"
             f"{content}</template>"
         )
 
@@ -592,6 +596,13 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           display:grid; grid-template-columns:38px minmax(0, 1fr);
           align-items:start; gap:10px;
       }
+      .gantt-staff-preview-card .gantt-preview-header {
+          grid-template-columns:44px minmax(0, 1fr); align-items:center;
+      }
+      .gantt-staff-preview-image {
+          width:44px; height:44px; border-radius:9px;
+          background-position:center; background-size:cover; background-repeat:no-repeat;
+      }
       .gantt-preview-calendar {
           position:relative; display:grid; place-items:center; width:38px; height:38px;
           border-radius:10px; color:var(--gantt-heading, #0f172a);
@@ -644,6 +655,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     html += "</div></div>"
 
     unassign_attr = " data-staff-unassign-target" if staff_drag_token else ""
+    has_staff_previews = False
     for i, curr_date in enumerate(week_days):
         day_label = f"{day_names_gr[i]} {curr_date:%d/%m}"
         leaves_today = []
@@ -741,6 +753,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                         f"–{window[1] // 60:02d}:{window[1] % 60:02d}"
                     )
             if employee_day_assigns or entire_day_blocked:
+                has_staff_previews = True
                 shifts = placement_hours.combine_duplicate_shifts(
                     placement_hours.shift_hours_row(a, curr_date) for a in employee_day_assigns
                 )
@@ -1152,6 +1165,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     if staff_drag_token:
         html += "<a href='javascript:void(0);' id='gantt-staff-drop-event' data-staff-drop-event style='display:none'></a>"
+
+    if has_staff_previews:
+        staff_clock = gantt_preview_background.background_url("gantt-staff-clock.webp")
+        html += f"<style>.gantt-staff-preview-image{{background-image:url('{staff_clock}');}}</style>"
 
     # --- JS Injector (Base64) ---
     # FIX: σε κάθε rerun κάνουμε cleanup παλιών listeners και ξαναδένουμε στο νέο gantt element.
