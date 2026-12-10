@@ -289,7 +289,7 @@ with st.form('placement'):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['saved_days'], [date(2026, 11, 20)])
 
-    def test_manual_holiday_requires_explicit_confirmation(self):
+    def test_manual_holiday_placement_is_saved_without_a_holiday_confirmation(self):
         source = '''
 from datetime import date
 import streamlit as st
@@ -306,11 +306,8 @@ with st.form('placement'):
         app = AppTest.from_string(source).run()
         app.button[0].click().run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.session_state['saved'], [])
-        self.assertIn('Θεοφάνεια', app.warning[0].value)
-        next(b for b in app.button if b.label == 'Αποθήκευση με απόκλιση').click().run()
-        self.assertFalse(app.exception)
         self.assertEqual(len(app.session_state['saved']), 1)
+        self.assertFalse(app.warning)
 
     def test_management_confirms_storage_before_showing_new_target(self):
         source = '''

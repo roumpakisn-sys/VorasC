@@ -6,7 +6,6 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 import placement_company
-from greek_holidays import holiday_warnings
 
 TARGET_TYPE = 'Μηνιαίος στόχος επισκέψεων'
 MENU = 'Περιοδικές Εργασίες'
@@ -229,7 +228,6 @@ def confirm_spacing(before, after, key, *, override=False):
 
     state = st.session_state
     warnings = spacing_warnings(state.get('recurring_patterns', []), state.get('assignments', []), before, after)
-    warnings.extend(holiday_warnings(before, after))
     if warnings and not (override and state.get('periodic_spacing_review') == (key, warnings)):
         state.periodic_spacing_review = (key, warnings)
         st.rerun()

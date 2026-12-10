@@ -3,13 +3,10 @@
 from calendar import monthrange
 from datetime import timedelta
 
-from greek_holidays import shift_holidays
-
-
 DAY_NAMES = ('Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο', 'Κυριακή')
 
 
-def recurring_dates(frequency, anchor, first, last, weekdays, start_time, end_time):
+def recurring_dates(frequency, anchor, first, last, weekdays):
     cursor = max(anchor, first)
     if frequency == 'Εβδομαδιαία':
         cursor += timedelta(days=(anchor - cursor).days % 7)
@@ -22,7 +19,7 @@ def recurring_dates(frequency, anchor, first, last, weekdays, start_time, end_ti
         dates = (day for day in days if day.weekday() in selected or DAY_NAMES[day.weekday()] in selected)
     else:
         return []
-    return [day for day in dates if not shift_holidays(day, start_time, end_time)]
+    return list(dates)
 
 
 def _monthly_dates(anchor, first, last):
