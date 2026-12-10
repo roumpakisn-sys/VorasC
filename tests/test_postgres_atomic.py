@@ -39,6 +39,7 @@ class PostgresTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
+        cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
@@ -78,6 +79,45 @@ class PostgresTests(unittest.TestCase):
         return conn.execute('select save_assignment_changes(%s::uuid,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb)',
                             (request or str(uuid.uuid4()), json.dumps(before), json.dumps(after),
                              json.dumps(project) if project else None, json.dumps(context) if context else None)).fetchone()[0]
+
+    def periodic_month_rows(self):
+        return [row[0] for row in self.db.execute(
+            """select to_jsonb(a) from assignments a
+               where date >= date '2026-11-01' and date < date '2026-12-01'
+               and notes like '%[Περιοδική επίσκεψη:%' order by id"""
+        )]
+
+    def delete_periodic_month(self, expected, ids, request=None):
+        return self.db.execute('select delete_periodic_month(%s::uuid,%s::date,%s::jsonb,%s::jsonb)',
+                               (request or str(uuid.uuid4()), '2026-11-01',
+                                json.dumps(expected), json.dumps(ids))).fetchone()[0]
+
+    def test_periodic_month_deletion_scope_and_retry(self):
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]' where id='a'")
+        self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",notes)
+                           values ('dec','e','p','2026-12-12','09:00','12:00','[Περιοδική επίσκεψη: YQ==]')''')
+        expected = self.periodic_month_rows()
+        for unrelated in ('b', 'dec'):
+            with self.assertRaisesRegex(self.pg.Error, 'confirmed assignment IDs'):
+                self.delete_periodic_month(expected, [unrelated])
+        request = str(uuid.uuid4())
+        result = self.delete_periodic_month(expected, ['a'], request)
+        self.assertEqual(result['deleted_ids'], ['a'])
+        self.assertEqual(self.delete_periodic_month(expected, ['a'], request), result)
+        self.assertEqual(self.db.execute('select id from assignments order by id').fetchall(), [('b',), ('dec',)])
+        self.assertEqual(self.db.execute('select record_id from deleted_records').fetchall(), [('a',)])
+
+    def test_periodic_month_deletion_refuses_stale_preview_and_rolls_back(self):
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]' where id='a'")
+        expected = self.periodic_month_rows()
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: Yg==]' where id='b'")
+        with self.assertRaisesRegex(self.pg.Error, 'preview is outdated'):
+            self.delete_periodic_month(expected, ['a'])
+        expected = self.periodic_month_rows()
+        with self.assertRaisesRegex(self.pg.Error, 'confirmed assignment IDs'):
+            self.delete_periodic_month(expected, ['a', 'unknown'])
+        self.assertEqual(self.db.execute('select id from assignments order by id').fetchall(), [('a',), ('b',)])
+        self.assertEqual(self.db.execute('select count(*) from deleted_records').fetchone()[0], 0)
 
     def test_stadium_attendance_and_assignment_hours_commit_together(self):
         from datetime import date, time
