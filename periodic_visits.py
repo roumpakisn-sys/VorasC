@@ -461,6 +461,78 @@ def _render_visit_list(visits, employee_names, *, section):
             open_placement(day, row['id'])
 
 
+def render_month_plan(tasks, reference, today, project_names, employee_names):
+    import streamlit as st
+    import utils
+    import periodic_month_plan as planner
+
+    month = planner.shift_month(reference, 1)
+    tasks = planner.active_tasks(tasks, month)
+    if not tasks:
+        return
+    state_key = 'periodic_month_plan_preview'
+    names = {task['id']: f"{project_names.get(task['project_id'], 'Έργο')} — {task['name']}" for task in tasks}
+    task_versions = planner.task_versions(task['record'] for task in tasks)
+
+    @st.fragment
+    def controls():
+        if st.button(f'Προτάσεις για τον επόμενο μήνα · {month:%m/%Y}', key='periodic_generate_month'):
+            st.session_state.pop(state_key, None)
+            if not utils.supabase:
+                st.error('Απαιτείται σύνδεση στη βάση για έλεγχο διαθεσιμότητας.')
+            else:
+                try:
+                    with st.spinner('Έλεγχος επισκέψεων και διαθεσιμότητας…'):
+                        proposals, notices, snapshot = planner.preview(utils.supabase, tasks, month, today)
+                except Exception:
+                    st.error('Δεν ολοκληρώθηκε ο έλεγχος διαθεσιμότητας. Δοκιμάστε ξανά.')
+                else:
+                    st.session_state[state_key] = (month, task_versions, proposals, notices, snapshot)
+
+        review = st.session_state.get(state_key)
+        if not review or review[0] != month or review[1] != task_versions:
+            return
+        _, _, proposals, notices, snapshot = review
+        for task_id, reason in notices:
+            st.warning(f'{names[task_id]} · {reason}')
+        if not proposals:
+            st.info('Δεν υπάρχουν διαθέσιμες νέες επισκέψεις για καταχώριση.')
+            return
+
+        st.caption('Οι προτάσεις μεταφέρουν προσωπικό και ώρες από την περίοδο αναφοράς. '
+                   'Για δύο μηνιαίες επισκέψεις, η απόσταση είναι 11–19 ημέρες, '
+                   'σύμφωνα και με τα όρια της εργασίας.')
+        st.dataframe([{
+            'Έργο / Εργασία': names[proposal.task_id],
+            'Αρχικός στόχος': proposal.preferred_day.strftime('%d/%m/%Y'),
+            'Πρόταση': proposal.day.strftime('%d/%m/%Y'),
+            'Ώρες': ', '.join(dict.fromkeys(f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}"
+                                            for row in proposal.rows)),
+            'Προσωπικό': ', '.join(dict.fromkeys(employee_names.get(row['employeeId'], row['employeeId'])
+                                                for row in proposal.rows)),
+            'Αιτία μετακίνησης': proposal.explanation,
+        } for proposal in sorted(proposals, key=lambda proposal: proposal.day)], hide_index=True, width='stretch')
+        if st.button(f'Καταχώριση {len(proposals)} επισκέψεων', type='primary', key='periodic_commit_month'):
+            try:
+                latest = planner.read_visits(utils.supabase, tasks, month)
+                current = planner.visit_snapshot(tasks, latest)
+                versions = planner.read_task_versions(utils.supabase, tasks)
+            except Exception:
+                st.error('Δεν επιβεβαιώθηκαν οι υπάρχουσες επισκέψεις. Δοκιμάστε ξανά.')
+                return
+            if current != snapshot or versions != task_versions:
+                st.session_state.pop(state_key, None)
+                st.warning('Οι περιοδικές εργασίες ή οι επισκέψεις άλλαξαν. Υπολογίστε ξανά τις προτάσεις.')
+                return
+            rows = [row for proposal in proposals for row in proposal.rows]
+            if utils.save_assignment_batch([], rows, extra_validation=planner.validate_batch) is not None:
+                st.session_state.pop(state_key, None)
+                st.session_state.management_save_notice = (f'Καταχωρίστηκαν {len(proposals)} περιοδικές επισκέψεις.', '✅')
+                st.rerun()
+
+    controls()
+
+
 def render_management(is_admin):
     import streamlit as st
     import utils
@@ -479,6 +551,8 @@ def render_management(is_admin):
     if tasks:
         st.metric('Σύνολο επισκέψεων που απομένουν', remaining_visits(tasks, assignments, month),
                   help='Για τις περιόδους των ενεργών εργασιών που περιλαμβάνουν τον μήνα αναφοράς.')
+        if is_admin:
+            render_month_plan(tasks, month, today, project_names, employee_names)
     render_deadlines(tasks, assignments, today, project_names, is_admin=is_admin)
     st.caption('Για κάθε εργασία εμφανίζεται η περίοδος που περιλαμβάνει τον μήνα αναφοράς. '
                'Μετρούν οι καταχωρισμένες επισκέψεις που δεν έχουν ακυρωθεί.')

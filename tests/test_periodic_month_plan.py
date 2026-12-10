@@ -1,0 +1,156 @@
+from datetime import date
+import unittest
+import uuid
+
+from assignment_store import AssignmentSaveError, save_changes
+import periodic_month_plan as planner
+import periodic_visits as visits
+from test_assignment_store import Client
+
+
+class PeriodicMonthPlanTests(unittest.TestCase):
+    month = date(2027, 1, 1)
+
+    def setUp(self):
+        self.task = {
+            'id': str(uuid.uuid4()), 'project_id': 'p', 'name': 'Υαλοπίνακες',
+            'start': date(2026, 11, 1), 'visit_target': 2, 'period_months': 1,
+        }
+        self.context = {
+            'assignments': [], 'leaves': [], 'rules': [],
+            'employees': [{'id': 'e', 'name': 'Μαρία'}, {'id': 'f', 'name': 'Άννα'}],
+        }
+
+    def visit(self, day, crew=('e',), task=None, **fields):
+        task = task or self.task
+        link = {'task_id': task['id'], 'visit_id': str(uuid.uuid4()), 'name': task['name']}
+        return [
+            {'id': str(uuid.uuid4()), 'employeeId': employee, 'projectId': task['project_id'],
+             'date': day, 'startTime': '08:00', 'endTime': '10:00',
+             'notes': visits.combine_notes('[Πραγματικές ώρες: 1.5]', link), **fields}
+            for employee in crew
+        ]
+
+    def plan(self, rows, tasks=None):
+        return planner.propose(tasks or [self.task], rows, self.month, date(2026, 12, 10), self.context)
+
+    def test_selects_weekdays_and_uses_gap_across_months(self):
+        first, last = date(2026, 12, 3), date(2026, 12, 19)
+        history = self.visit(first, ('e', 'f')) + self.visit(last, ('e', 'f'))
+        proposed, notices = self.plan(history)
+        self.assertEqual(len(proposed), 2)
+        self.assertEqual(notices, [])
+        self.assertTrue(all(p.day.weekday() < 5 and p.day.month == 1 for p in proposed))
+        for gap in (proposed[0].day - last, proposed[1].day - proposed[0].day):
+            self.assertIn(gap.days, range(11, 20))
+        for p in proposed:
+            self.assertEqual({r['employeeId'] for r in p.rows}, {'e', 'f'})
+            self.assertEqual(len({visits.split_notes(r['notes'])[1]['visit_id'] for r in p.rows}), 1)
+            self.assertTrue(all('Πραγματικές ώρες' not in r['notes'] for r in p.rows))
+        self.assertEqual(self.plan(history)[0], proposed)
+        self.assertEqual(self.plan(history + [r for p in proposed for r in p.rows]), ([], []))
+
+    def test_uses_existing_partial_month_and_period_exception(self):
+        history = self.visit(date(2026, 12, 4)) + self.visit(date(2026, 12, 18))
+        current = self.visit(date(2027, 1, 5))
+        proposed, _ = self.plan(history + current)
+        self.assertEqual(len(proposed), 1)
+        self.assertIn((proposed[0].day - current[0]['date']).days, range(11, 20))
+        bounds = visits.period_bounds(self.task, self.month)
+        reduced = {**self.task, 'period_exceptions': visits.updated_exception(self.task, bounds, 1, 'Αργία')}
+        self.assertEqual(self.plan(history + current, [reduced]), ([], []))
+
+    def test_all_overlaps_and_leave_result_in_alternative_days(self):
+        history = self.visit(date(2026, 12, 4)) + self.visit(date(2026, 12, 18))
+        self.context['leaves'] = [{'employeeId': 'e', 'startDate': '2027-01-04', 'endDate': '2027-01-04'}]
+        self.context['assignments'] = self.visit(date(2027, 1, 18), endTime='09:00')
+        proposed, notices = self.plan(history)
+        self.assertEqual(len(proposed), 2)
+        self.assertEqual(notices, [])
+        self.assertNotIn(date(2027, 1, 4), [p.day for p in proposed])
+        self.assertNotIn(date(2027, 1, 18), [p.day for p in proposed])
+        self.assertTrue(any('Επικάλυψη' in p.explanation for p in proposed))
+        self.assertTrue(any('Άδεια' in p.explanation for p in proposed))
+
+    def test_planned_work_is_checked_against_other_tasks_and_unavailable_crew(self):
+        another = {**self.task, 'id': str(uuid.uuid4()), 'project_id': 'other'}
+        rows = [r for task in (self.task, another) for day in (date(2026, 12, 4), date(2026, 12, 18))
+                for r in self.visit(day, task=task)]
+        proposed, _ = self.plan(rows, [self.task, another])
+        self.assertEqual(len(proposed), 4)
+        self.assertEqual(len({p.day for p in proposed}), 4)
+        self.context['leaves'] = [{'employeeId': 'e', 'startDate': '2027-01-01', 'endDate': '2027-01-31'}]
+        proposed, notices = self.plan(rows, [self.task, another])
+        self.assertEqual(proposed, [])
+        self.assertEqual(len(notices), 2)
+        self.assertTrue(all('Άδεια' in text for _, text in notices))
+
+    def test_bimonthly_uses_same_month_of_previous_cycle(self):
+        task = {**self.task, 'period_months': 2, 'visit_target': 1}
+        history = self.visit(date(2026, 11, 10), task=task)
+        proposed, notices = self.plan(history, [task])
+        self.assertEqual(notices, [])
+        self.assertEqual(len(proposed), 1)
+        self.assertEqual(proposed[0].preferred_day, date(2027, 1, 10))
+        self.assertEqual(proposed[0].day, date(2027, 1, 11))
+
+    def test_atomic_save_rechecks_strict_conflicts_and_writes_batch_once(self):
+        client = Client()
+        client.ctx.update(self.context)
+        rows = self.visit(date(2027, 1, 5)) + self.visit(date(2027, 1, 20))
+        client.ctx['assignments'] = self.visit(date(2027, 1, 20), endTime='09:00')
+        with self.assertRaisesRegex(AssignmentSaveError, 'Επικάλυψη'):
+            save_changes(client, [], rows, extra_validation=planner.validate_batch)
+        self.assertFalse(any(name == 'save_assignment_changes' for name, _ in client.calls))
+        client.ctx['assignments'] = []
+        saved = save_changes(client, [], rows, extra_validation=planner.validate_batch)
+        self.assertEqual(len(saved['rows']), 2)
+        self.assertEqual(sum(name == 'save_assignment_changes' for name, _ in client.calls), 1)
+
+    def test_management_preview_writes_only_on_confirmation(self):
+        try:
+            import pandas
+            import pyarrow
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest('Streamlit AppTest is unavailable')
+
+        app = AppTest.from_string("""
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import patch
+import streamlit as st
+import periodic_month_plan as planner
+import periodic_visits as visits
+
+pattern = {'id': '85dc499e-b398-4f2e-8eac-62d9090be299', 'projectId': 'p', 'type': visits.TARGET_TYPE,
+           'startDate': '2026-12-01', 'notes': '{"name": "Υαλοπίνακες", "visit_target": 1}'}
+link = {'task_id': pattern['id'], 'visit_id': '82953a62-0eb7-4af0-9cb1-6ba98f3bde5b', 'name': 'Υαλοπίνακες'}
+previous = [{'id': 'old', 'projectId': 'p', 'employeeId': 'e', 'date': date(2026, 12, 4),
+             'startTime': '08:00', 'endTime': '10:00', 'notes': visits.combine_notes('', link)}]
+context = {'assignments': [], 'leaves': [], 'rules': [], 'employees': [{'id': 'e', 'name': 'Μαρία'}]}
+st.session_state.setdefault('saved_count', 0)
+
+def save(before, rows, *, extra_validation):
+    assert not before and not extra_validation(rows, context)
+    st.session_state.saved_count += len(rows)
+    return rows
+
+client = SimpleNamespace(supabase=object(), save_assignment_batch=save)
+with patch.dict('sys.modules', {'utils': client}), patch.object(planner, 'read_visits', return_value=previous), patch.object(
+    planner, 'read_task_versions', return_value=planner.task_versions([pattern])
+), patch.object(planner, 'load_recurring_context', return_value=context):
+    visits.render_month_plan(visits.get_targets([pattern]), date(2026, 12, 1),
+                             date(2026, 12, 10), {'p': 'ISOMAT'}, {'e': 'Μαρία'})
+""").run()
+        self.assertFalse(app.exception)
+        app.button(key='periodic_generate_month').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['saved_count'], 0)
+        self.assertEqual(len(app.dataframe), 1)
+        app.button(key='periodic_commit_month').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['saved_count'], 1)
+        app.run()
+        self.assertEqual(len(app.dataframe), 0)
+        self.assertEqual(app.session_state['saved_count'], 1)

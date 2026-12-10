@@ -290,7 +290,7 @@ def sync_data_incremental():
 # ΣΥΝΕΧΕΙΑ ΛΕΙΤΟΥΡΓΙΩΝ ΒΑΣΗΣ
 # ==========================================
 
-def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False):
+def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False, *, extra_validation=None):
     """Update session and undo history only after the atomic write is confirmed."""
     from assignment_audit import format_bar_activity
     from assignment_store import AssignmentSaveError, preserve_ids, save_changes, undo_actions
@@ -302,7 +302,8 @@ def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False)
             for name in sorted(assignment_absence_names(original_notes.get(str(row['id'])))):
                 row['notes'] = record_assignment_absence(row.get('notes'), name)
     try:
-        result = save_changes(supabase, before, proposed, project=project)
+        options = {'extra_validation': extra_validation} if extra_validation is not None else {}
+        result = save_changes(supabase, before, proposed, project=project, **options)
     except AssignmentSaveError as exc:
         st.error(str(exc))
         st.session_state.last_sync_time = None
