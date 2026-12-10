@@ -1,9 +1,7 @@
-"""Greek calendar holidays used by the scheduling flows."""
+"""Greek public holidays and additional days used by periodic planning."""
 
 from datetime import date, timedelta
 from functools import lru_cache
-
-from availability_rules import as_day, mins
 
 _FIXED = {
     (1, 1): 'Πρωτοχρονιά',
@@ -15,12 +13,11 @@ _FIXED = {
     (12, 25): 'Χριστούγεννα',
     (12, 26): 'Δεύτερη ημέρα Χριστουγέννων',
 }
-_EASTER_OFFSETS = {
+_ADDITIONAL_EASTER_OFFSETS = {
     -48: 'Καθαρά Δευτέρα',
     -2: 'Μεγάλη Παρασκευή',
     -1: 'Μεγάλο Σάββατο',
     0: 'Κυριακή του Πάσχα',
-    1: 'Δευτέρα του Πάσχα',
     50: 'Αγίου Πνεύματος',
 }
 # Published May Day transfers are set by ministerial decision.
@@ -43,13 +40,25 @@ def _orthodox_easter(year):
 
 
 @lru_cache(maxsize=12)
-def holiday_names(year):
+def _official_holidays(year):
     holidays = {date(year, month, day): name for (month, day), name in _FIXED.items()}
     if transferred := _MAY_DAY_TRANSFERS.get(year):
         holidays.pop(date(year, 5, 1))
         holidays[transferred] = 'Εργατική Πρωτομαγιά (μεταφορά)'
+    easter_monday = _orthodox_easter(year) + timedelta(days=1)
+    holidays[easter_monday] = ' / '.join(filter(None, (holidays.get(easter_monday), 'Δευτέρα του Πάσχα')))
+    return holidays
+
+
+def official_holiday_name(day):
+    return _official_holidays(day.year).get(day)
+
+
+@lru_cache(maxsize=12)
+def holiday_names(year):
+    holidays = _official_holidays(year).copy()
     orthodox_easter = _orthodox_easter(year)
-    for offset, name in _EASTER_OFFSETS.items():
+    for offset, name in _ADDITIONAL_EASTER_OFFSETS.items():
         day = orthodox_easter + timedelta(days=offset)
         holidays[day] = ' / '.join(filter(None, (holidays.get(day), name)))
     return holidays
@@ -57,30 +66,6 @@ def holiday_names(year):
 
 def holiday_name(day):
     return holiday_names(day.year).get(day)
-
-
-def shift_holidays(day, start_time, end_time):
-    day = as_day(day)
-    if day is None:
-        return []
-    start, end = mins(start_time), mins(end_time)
-    dates = [day]
-    if start is not None and end is not None and 0 < end < start:
-        dates.append(day + timedelta(days=1))
-    return [(shift_day, name) for shift_day in dates if (name := holiday_name(shift_day))]
-
-
-def holiday_warnings(before, after):
-    """Warn when a manual change adds work on a holiday."""
-    def affected(rows):
-        return {
-            (row.get('projectId'), day, name)
-            for row in rows if not row.get('is_cancelled')
-            for day, name in shift_holidays(row.get('date'), row.get('startTime'), row.get('endTime'))
-        }
-
-    new_dates = {(day, name) for _, day, name in affected(after) - affected(before)}
-    return [f'{day:%d/%m/%Y} · Αργία · {name}' for day, name in sorted(new_dates)]
 
 
 def may_day_transfer_pending(year):

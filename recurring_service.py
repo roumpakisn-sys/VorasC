@@ -86,7 +86,7 @@ def auto_extend_recurring_patterns():
                 selected_weekdays = weekdays_raw
 
             dates_to_assign = recurring_dates(
-                r_type, anchor, start_ext_date, end_ext_date, selected_weekdays, str_start, str_end,
+                r_type, anchor, start_ext_date, end_ext_date, selected_weekdays,
             )
 
             if not dates_to_assign:

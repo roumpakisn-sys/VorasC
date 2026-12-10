@@ -619,8 +619,7 @@ elif menu == background_saves.RECURRING_MENU:
                 with r_end:
                     r_end_time = st.time_input("Λήξη Ώρας", value=datetime.strptime("17:00", "%H:%M").time(), key=f"new_r_end_time_{rc}")
 
-            st.info("ℹ️ Η εργασία θα δημιουργήσει βάρδιες για 1 χρόνο, με εξαίρεση τις ελληνικές αργίες. "
-                    "Στη συνέχεια θα επεκτείνεται αυτόματα.")
+            st.info("ℹ️ Η εργασία θα δημιουργήσει βάρδιες για 1 χρόνο. Στη συνέχεια θα επεκτείνεται αυτόματα.")
             col_btn1, col_btn2 = st.columns([1, 1])
             with col_btn1:
                 submit_r = st.button("Καταχώρηση Επαναλαμβανόμενης Εργασίας", type="primary", key="btn_new_r", use_container_width=True)
@@ -665,7 +664,7 @@ elif menu == background_saves.RECURRING_MENU:
                     pattern_id = str(uuid.uuid4())
                     r_end_date = r_start_date + timedelta(days=365)
                     dates_to_assign = recurring_dates(
-                        r_type, r_start_date, r_start_date, r_end_date, selected_weekdays, str_start, str_end,
+                        r_type, r_start_date, r_start_date, r_end_date, selected_weekdays,
                     )
 
                     new_assignments_batch = []
@@ -776,7 +775,7 @@ elif menu == background_saves.RECURRING_MENU:
                     pat_weekdays = safe_eval(pat.get('weekdays'), [])
 
                     st.warning("⚠️ Η αποθήκευση αλλαγών θα επαναδημιουργήσει τις βάρδιες από την επιλεγμένη "
-                               "«Από Ημερομηνία» και μετά, με εξαίρεση τις ελληνικές αργίες.")
+                               "«Από Ημερομηνία» και μετά.")
 
                     r_col1, r_col2 = st.columns(2)
                     with r_col1:
@@ -1066,7 +1065,7 @@ elif menu == background_saves.RECURRING_MENU:
                             r_end_date = e_r_start_date + timedelta(days=365)
                             dates_to_assign = recurring_dates(
                                 e_r_type, e_r_start_date, e_r_start_date, r_end_date,
-                                e_selected_weekdays, str_start, str_end,
+                                e_selected_weekdays,
                             )
 
                             new_assignments_batch = []

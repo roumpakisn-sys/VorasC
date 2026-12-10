@@ -114,7 +114,7 @@ class RecurringFlowTests(unittest.TestCase):
         self.assertTrue(all(r['employeeId'] == 'e' for r in first))
         self.assertTrue(all(r['employeeId'] == '' for r in second))
 
-    def test_automatic_extension_skips_epiphany_without_shifting_the_weekday(self):
+    def test_automatic_extension_keeps_epiphany_on_the_weekday(self):
         module = self.setup_flow()
         self.state.recurring_patterns[0]['startDate'] = date(2026, 12, 2)
         self.state.assignments.append({'recurring_id': 'series', 'date': date(2026, 12, 30)})
@@ -124,5 +124,5 @@ class RecurringFlowTests(unittest.TestCase):
             module.auto_extend_recurring_patterns()
         self.utils.db_insert.assert_called_once()
         dates = [row['date'] for row in self.utils.db_insert.call_args.args[1]]
-        self.assertEqual(dates[0], date(2027, 1, 13))
+        self.assertEqual(dates[0], date(2027, 1, 6))
         self.assertTrue(all(day.weekday() == 2 for day in dates))

@@ -33,6 +33,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     import placement_confirmation
     import placement_hours
     import stadium_tracking
+    from greek_holidays import official_holiday_name
 
     def _bar_preview_html(group, day_label, employee_names, status):
         project = group.get("ProjectDisplay") or group["Project"]
@@ -374,6 +375,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-calendar-row[data-today] .gantt-day-heading {
           border-inline-start:3px solid var(--gantt-day-accent, #3b6ea8); padding-inline-start:6px;
+      }
+      .gantt-day-holiday {
+          display:table; max-width:100%; box-sizing:border-box; margin:0 0 7px;
+          padding:2px 6px; border-radius:5px; font-size:11px; font-weight:700; line-height:1.35;
+          color:var(--gantt-leave, #b91c1c);
+          background:color-mix(in srgb, currentColor 12%, transparent);
       }
       .gantt-staff-list { color:var(--gantt-staff-ink); margin-bottom:6px; font-size:11px; }
       .gantt-staff-list:last-child { margin-bottom:0; }
@@ -736,6 +743,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"<div class='gantt-day-heading'>{day_names_gr[i]} "
             f"<time datetime='{curr_date.isoformat()}'>{curr_date:%d/%m}</time></div>"
         )
+        if holiday := official_holiday_name(curr_date):
+            label_html += f"<span class='gantt-day-holiday'>Επίσημη αργία · {html_utils.escape(holiday)}</span>"
         if day_notes_html:
             label_html += day_notes_html.get(curr_date, "")
         for kind, title, employees in (
