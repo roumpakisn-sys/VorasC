@@ -1,5 +1,6 @@
 from assignment_policy import recurring_assignment
 from assignment_store import load_recurring_context
+from recurring_schedule import DAY_NAMES, recurring_dates
 import streamlit as st
 import pandas as pd
 from datetime import datetime, date, timedelta
@@ -595,8 +596,7 @@ elif menu == background_saves.RECURRING_MENU:
                     r_emps = st.multiselect("Προσωπικό (Μόνο Ενεργοί)", options=active_employee_ids, format_func=utils.get_employee_name, key=f"new_r_emps_{rc}")
                 else:
                     st.markdown("**Επιλέξτε Μέρες και Προσωπικό (ξεχωριστά ανά μέρα):**")
-                    day_names = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
-                    for i, d_name in enumerate(day_names):
+                    for i, d_name in enumerate(DAY_NAMES):
                         c_chk, c_emp = st.columns([1, 3])
                         if c_chk.checkbox(d_name, value=(i == 0), key=f"new_chk_{i}_{rc}"):
                             selected_weekdays.append(d_name)
@@ -619,7 +619,8 @@ elif menu == background_saves.RECURRING_MENU:
                 with r_end:
                     r_end_time = st.time_input("Λήξη Ώρας", value=datetime.strptime("17:00", "%H:%M").time(), key=f"new_r_end_time_{rc}")
 
-            st.info("ℹ️ Η εργασία θα δημιουργήσει βάρδιες για 1 χρόνο. Στη συνέχεια θα επεκτείνεται αυτόματα.")
+            st.info("ℹ️ Η εργασία θα δημιουργήσει βάρδιες για 1 χρόνο, με εξαίρεση τις ελληνικές αργίες. "
+                    "Στη συνέχεια θα επεκτείνεται αυτόματα.")
             col_btn1, col_btn2 = st.columns([1, 1])
             with col_btn1:
                 submit_r = st.button("Καταχώρηση Επαναλαμβανόμενης Εργασίας", type="primary", key="btn_new_r", use_container_width=True)
@@ -663,40 +664,15 @@ elif menu == background_saves.RECURRING_MENU:
 
                     pattern_id = str(uuid.uuid4())
                     r_end_date = r_start_date + timedelta(days=365)
-                    dates_to_assign = []
-                    curr_date = r_start_date
-                    day_map = {"Δευτέρα": 0, "Τρίτη": 1, "Τετάρτη": 2, "Πέμπτη": 3, "Παρασκευή": 4, "Σάββατο": 5, "Κυριακή": 6}
-                    day_map_inv = {v: k for k, v in day_map.items()}
-                    selected_weekday_ints = [day_map[d] for d in selected_weekdays] if selected_weekdays else []
+                    dates_to_assign = recurring_dates(
+                        r_type, r_start_date, r_start_date, r_end_date, selected_weekdays, str_start, str_end,
+                    )
 
                     new_assignments_batch = []
                     with st.spinner('Υπολογισμός και καταχώρηση βαρδιών...'):
-                        while curr_date <= r_end_date:
-                            if r_type == "Εβδομαδιαία":
-                                dates_to_assign.append(curr_date)
-                                curr_date += timedelta(days=7)
-                            elif r_type == "Μηνιαία":
-                                dates_to_assign.append(curr_date)
-                                month, year = curr_date.month, curr_date.year
-                                if month == 12:
-                                    month = 1
-                                    year += 1
-                                else:
-                                    month += 1
-                                try:
-                                    curr_date = curr_date.replace(year=year, month=month)
-                                except ValueError:
-                                    curr_date = curr_date.replace(year=year, month=month, day=calendar.monthrange(year, month)[1])
-                            elif r_type == "Επιλεγμένες Μέρες Εβδομάδας":
-                                if curr_date.weekday() in selected_weekday_ints:
-                                    dates_to_assign.append(curr_date)
-                                curr_date += timedelta(days=1)
-                            else:
-                                curr_date += timedelta(days=1)
-
                         success_count, conflict_count, conflict_details = 0, 0, []
                         for d in dates_to_assign:
-                            emps_to_process = selected_weekdays_data.get(day_map_inv[d.weekday()], []) if r_type == "Επιλεγμένες Μέρες Εβδομάδας" else r_emps
+                            emps_to_process = selected_weekdays_data.get(DAY_NAMES[d.weekday()], []) if r_type == "Επιλεγμένες Μέρες Εβδομάδας" else r_emps
                             emps_to_process = emps_to_process if emps_to_process else [""]
 
                             for eid in emps_to_process:
@@ -799,7 +775,8 @@ elif menu == background_saves.RECURRING_MENU:
                     pat_emp_ids = safe_eval(pat.get('employeeIds'), [])
                     pat_weekdays = safe_eval(pat.get('weekdays'), [])
 
-                    st.warning("⚠️ Η αποθήκευση αλλαγών θα επαναδημιουργήσει μόνο τις βάρδιες από την επιλεγμένη «Από Ημερομηνία» και μετά. Οι παλιότερες μεμονωμένες αλλαγές που κάνατε στο Ταμπλό δεν θα επηρεαστούν.")
+                    st.warning("⚠️ Η αποθήκευση αλλαγών θα επαναδημιουργήσει τις βάρδιες από την επιλεγμένη "
+                               "«Από Ημερομηνία» και μετά, με εξαίρεση τις ελληνικές αργίες.")
 
                     r_col1, r_col2 = st.columns(2)
                     with r_col1:
@@ -1087,40 +1064,16 @@ elif menu == background_saves.RECURRING_MENU:
                                     live_assignments_by_date.setdefault(_d, []).append(_a)
 
                             r_end_date = e_r_start_date + timedelta(days=365)
-                            dates_to_assign = []
-                            curr_date = e_r_start_date
-                            day_map = {"Δευτέρα": 0, "Τρίτη": 1, "Τετάρτη": 2, "Πέμπτη": 3, "Παρασκευή": 4, "Σάββατο": 5, "Κυριακή": 6}
-                            day_map_inv = {v: k for k, v in day_map.items()}
-                            selected_weekday_ints = [day_map[d] for d in e_selected_weekdays] if e_selected_weekdays else []
+                            dates_to_assign = recurring_dates(
+                                e_r_type, e_r_start_date, e_r_start_date, r_end_date,
+                                e_selected_weekdays, str_start, str_end,
+                            )
 
                             new_assignments_batch = []
                             with st.spinner('Ενημέρωση και επαναϋπολογισμός βαρδιών...'):
-                                while curr_date <= r_end_date:
-                                    if e_r_type == "Εβδομαδιαία":
-                                        dates_to_assign.append(curr_date)
-                                        curr_date += timedelta(days=7)
-                                    elif e_r_type == "Μηνιαία":
-                                        dates_to_assign.append(curr_date)
-                                        month, year = curr_date.month, curr_date.year
-                                        if month == 12:
-                                            month = 1
-                                            year += 1
-                                        else:
-                                            month += 1
-                                        try:
-                                            curr_date = curr_date.replace(year=year, month=month)
-                                        except ValueError:
-                                            curr_date = curr_date.replace(year=year, month=month, day=calendar.monthrange(year, month)[1])
-                                    elif e_r_type == "Επιλεγμένες Μέρες Εβδομάδας":
-                                        if curr_date.weekday() in selected_weekday_ints:
-                                            dates_to_assign.append(curr_date)
-                                        curr_date += timedelta(days=1)
-                                    else:
-                                        curr_date += timedelta(days=1)
-
                                 success_count, conflict_count, conflict_details = 0, 0, []
                                 for d in dates_to_assign:
-                                    emps_to_process = e_selected_weekdays_data.get(day_map_inv[d.weekday()], []) if e_r_type == "Επιλεγμένες Μέρες Εβδομάδας" else e_r_emps
+                                    emps_to_process = e_selected_weekdays_data.get(DAY_NAMES[d.weekday()], []) if e_r_type == "Επιλεγμένες Μέρες Εβδομάδας" else e_r_emps
                                     emps_to_process = emps_to_process if emps_to_process else [""]
                                     for eid in emps_to_process:
                                         final_eid = eid

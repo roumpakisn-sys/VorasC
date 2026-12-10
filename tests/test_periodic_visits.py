@@ -289,6 +289,29 @@ with st.form('placement'):
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state['saved_days'], [date(2026, 11, 20)])
 
+    def test_manual_holiday_requires_explicit_confirmation(self):
+        source = '''
+from datetime import date
+import streamlit as st
+import periodic_visits as visits
+st.session_state.setdefault('saved', [])
+with st.form('placement'):
+    save = st.form_submit_button('Καταχώρηση')
+    override = visits.spacing_review_control('placement')
+    if save or override:
+        row = dict(id='b', projectId='p', date=date(2027, 1, 6), startTime='09:00', endTime='11:00')
+        visits.confirm_spacing([], [row], 'placement', override=override)
+        st.session_state.saved.append(row)
+'''
+        app = AppTest.from_string(source).run()
+        app.button[0].click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state['saved'], [])
+        self.assertIn('Θεοφάνεια', app.warning[0].value)
+        next(b for b in app.button if b.label == 'Αποθήκευση με απόκλιση').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.session_state['saved']), 1)
+
     def test_management_confirms_storage_before_showing_new_target(self):
         source = '''
 import streamlit as st
