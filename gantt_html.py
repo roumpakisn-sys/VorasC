@@ -577,8 +577,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-staff-preview-card::before {
           content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
-          border-radius:inherit; background:var(--gantt-staff-clock) center / cover no-repeat;
-          filter:blur(5px); opacity:.23;
+          border-radius:inherit; background:var(--gantt-staff-preview-background) center / cover no-repeat;
+          filter:blur(1.5px); opacity:.26;
       }
       [data-gantt-staff-preview]:not(.gantt-transfer-worker) { cursor:help; }
       [data-gantt-staff-preview]:focus-visible {
@@ -1161,8 +1161,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         html += "<a href='javascript:void(0);' id='gantt-staff-drop-event' data-staff-drop-event style='display:none'></a>"
 
     if has_staff_previews:
-        staff_clock = gantt_preview_background.background_url("gantt-staff-clock.webp")
-        html += f"<style>.gantt-staff-preview-card{{--gantt-staff-clock:url('{staff_clock}');}}</style>"
+        staff_background = gantt_preview_background.background_url("gantt-staff-background.webp")
+        html += f"<style>.gantt-staff-preview-card{{--gantt-staff-preview-background:url('{staff_background}');}}</style>"
 
     # --- JS Injector (Base64) ---
     # FIX: σε κάθε rerun κάνουμε cleanup παλιών listeners και ξαναδένουμε στο νέο gantt element.
