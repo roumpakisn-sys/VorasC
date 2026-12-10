@@ -81,7 +81,7 @@ class GanttLiveSyncTests(unittest.TestCase):
 
     def test_rest_check_recovers_without_blocking_or_overlapping(self):
         client = self.client(OLD)
-        with patch.object(gantt_live_sync, "monotonic", side_effect=[100, 130, 131, 132, 133]):
+        with patch.object(gantt_live_sync, "monotonic", side_effect=[100, 109, 110, 111, 112]):
             self.assertIsNone(gantt_live_sync.pending_revision(client, OLD))
             self.assertIsNone(gantt_live_sync.pending_revision(client, OLD))
             self.assertEqual(len(self.rest_jobs), 1)
@@ -218,15 +218,99 @@ class GanttLiveSyncTests(unittest.TestCase):
         editor.rerun.assert_not_called()
         self.assertEqual(editor.button.call_count, 1)
 
-    def test_manual_mode_refreshes_only_on_request(self):
-        client = self.client(CHANGED)
-        self.change()
-        editor = self.view(OLD)
-        with patch.dict(sys.modules, streamlit=editor):
-            gantt_live_sync.render_update_check(client)
-            editor.rerun.assert_not_called()
-            editor.button.assert_called_once()
-            editor.button.return_value = True
-            with self.assertRaises(AppRerun):
-                editor.fragments[0]()
-            self.assertNotIn("skip_remote_sync_once", editor.session_state)
+    def test_commit_after_cursor_is_delivered_even_if_write_started_before_it(self):
+        self.marker.receive({"data": {
+            "commit_timestamp": CURRENT,
+            "record": {"id": "global", "last_changed_at": OLD},
+        }})
+        client = self.client(OLD)
+        self.assertIsNotNone(gantt_live_sync.pending_revision(client, CHANGED))
+        self.assertIsNotNone(gantt_live_sync.pending_revision(client, None))
+
+    def test_two_open_views_apply_changes_in_both_directions(self):
+        client = self.client(OLD)
+        viewer, editor = self.view(OLD), self.view(OLD)
+        builds = [Mock(return_value=Mock()), Mock(return_value=Mock())]
+        sessions = (viewer, editor)
+
+        for st, build in zip(sessions, builds):
+            def refresh(st=st):
+                st.session_state["last_sync_time"] = self.marker.latest(client).isoformat()
+
+            with patch.dict(sys.modules, streamlit=st):
+                gantt_live_sync.render_live_view(client, build=build, refresh=refresh)
+
+        self.change(CHANGED)
+        editor.session_state["last_sync_time"] = CHANGED
+        viewer.fragments[0]()
+        editor.fragments[0]()
+        self.change(CURRENT)
+        viewer.session_state["last_sync_time"] = CURRENT
+        viewer.fragments[0]()
+        editor.fragments[0]()
+
+        for st, build in zip(sessions, builds):
+            self.assertEqual(
+                gantt_live_sync._parse_timestamp(st.session_state["last_sync_time"]),
+                gantt_live_sync._parse_timestamp(CURRENT),
+            )
+            self.assertEqual(build.call_count, 2)
+            st.rerun.assert_not_called()
+
+    def test_drag_modes_rebuild_using_the_latest_week_and_clear_chart_caches(self):
+        try:
+            import gantt_live_view as live_view
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("streamlit", "st_click_detector", "pandas"):
+                raise
+            self.skipTest("Install the Gantt UI test dependencies")
+        from test_ui_storage import State
+
+        client = self.client(OLD)
+        monday = date(2026, 11, 16)
+        old_groups, new_groups = {"old": {}}, {"new": {}}
+        for token in ("staff_drag_token", "time_drag_token"):
+            with self.subTest(token=token):
+                st = self.view(OLD)
+                st.session_state = State(
+                    st.session_state, assignments=[], employees=[],
+                    gantt_stadium_absences=(monday, ()),
+                )
+                note_cache = live_view.gantt_notes.CACHE_KEY
+                st.session_state[note_cache] = (monday, [])
+                clicked = Mock()
+
+                def complete_sync():
+                    st.session_state["last_sync_time"] = CURRENT
+                    return True
+
+                refresh = Mock(side_effect=complete_sync)
+                with (
+                    patch.object(live_view, "st", st),
+                    patch.object(live_view.utils, "supabase", client),
+                    patch.object(live_view, "week_data", return_value=({}, new_groups, [])) as week_data,
+                    patch.object(live_view, "stadium_absences", return_value=()),
+                    patch.object(live_view.gantt_notes, "chart_notes", return_value={}),
+                    patch.object(live_view, "render_desktop_chart", return_value="bar-click"),
+                    patch.object(live_view.gantt_html, "build_html_gantt", return_value="<div>chart</div>") as html,
+                    patch.object(live_view.gantt_export, "render_gantt_exports"),
+                    patch.object(live_view.gantt_staff_transfer, "render_transfer"),
+                    patch.object(gantt_live_sync, "refresh_schedule", refresh),
+                    patch.dict(sys.modules, streamlit=st),
+                ):
+                    live_view.render(
+                        monday, 1, 700, None, search_prefix="gantt", detector_key="chart",
+                        desktop=True, initial_week=({}, old_groups, []), on_click=clicked,
+                        **{token: "drag-token"},
+                    )
+                    self.change()
+                    st.fragments[0]()
+                    st.fragments[0]()
+
+                week_data.assert_called_once()
+                refresh.assert_called_once()
+                self.assertEqual([call.args[0] for call in html.call_args_list], [old_groups, new_groups])
+                self.assertEqual(clicked.call_args.args[2], new_groups)
+                self.assertNotIn(note_cache, st.session_state)
+                self.assertNotIn("gantt_stadium_absences", st.session_state)
+                st.rerun.assert_not_called()

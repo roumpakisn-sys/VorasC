@@ -577,7 +577,7 @@ if opening_search_result and search_bar_key:
     st.session_state.mobile_edit_select_widget = search_bar_key
 
 
-def handle_chart_click(clicked_safe_id, safe_mapping):
+def handle_chart_click(clicked_safe_id, safe_mapping, _groups):
     if clicked_safe_id:
         real_clicked_key = safe_mapping.get(clicked_safe_id)
         if real_clicked_key and clicked_safe_id != st.session_state.mobile_last_clicked_safe_id:

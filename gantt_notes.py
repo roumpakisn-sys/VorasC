@@ -100,6 +100,9 @@ def save_note(client, username, day, kind, clock, text, note_id, *, employee=Non
     ).execute()
     if not result.data:
         raise RuntimeError("The note write did not return a saved row.")
+    if username == SHARED_OWNER:
+        from utils import touch_app_sync_state
+        touch_app_sync_state()
 
 
 def _can_edit(note, username):
@@ -127,6 +130,9 @@ def update_note(client, username, original, day, clock, text, *, employee=None, 
         query = query.eq("preference_value->>created_by", username)
     if not query.execute().data:
         raise NoteChanged("Η καταχώρηση έχει αλλάξει. Επίλεξέ την ξανά για επεξεργασία.")
+    if original["shared"] or owner == SHARED_OWNER:
+        from utils import touch_app_sync_state
+        touch_app_sync_state()
 
 
 def _notes_html(notes, employee_names):

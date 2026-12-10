@@ -33,11 +33,9 @@ import config
 import utils
 import gantt_bar_delete
 import gantt_html
-import gantt_live_sync
 import gantt_live_view
 import gantt_history
 import gantt_controls
-import gantt_export
 import gantt_filters
 import gantt_notes
 import gantt_search
@@ -218,13 +216,13 @@ time_drag_token = st.session_state.setdefault("gantt_time_drag_token", uuid.uuid
 detector_key = f"gantt_detector_{st.session_state.detector_version}_{gantt_height_px}"
 
 
-def handle_chart_click(event, safe_mapping):
+def handle_chart_click(event, safe_mapping, groups):
     if not event:
         return
     if transfer_mode and event.startswith(gantt_staff_transfer.DROP_PREFIX):
         try:
             result = gantt_staff_transfer.apply_drop(
-                event, st.session_state, safe_mapping, wk_groups,
+                event, st.session_state, safe_mapping, groups,
                 st.session_state.assignments, utils.save_assignment_batch,
             )
         except ValueError as exc:
@@ -241,7 +239,7 @@ def handle_chart_click(event, safe_mapping):
     elif time_mode and event.startswith(gantt_time_drag.DROP_PREFIX):
         try:
             gantt_time_drag.open_preview(
-                event, time_drag_token, safe_mapping, wk_groups, st.session_state.assignments,
+                event, time_drag_token, safe_mapping, groups, st.session_state.assignments,
                 utils.supabase, st.session_state.proj_map, utils.save_assignment_batch, clear_bar_selection,
             )
         except ValueError as exc:
@@ -257,7 +255,7 @@ def handle_chart_click(event, safe_mapping):
 
         st.session_state.last_gantt_bar_event = event
         if transfer_mode:
-            gantt_staff_transfer.pick_bar(st.session_state, real_clicked_key, wk_groups)
+            gantt_staff_transfer.pick_bar(st.session_state, real_clicked_key, groups)
         else:
             st.session_state.pop("edit_form_prefill", None)
             select_bar_for_edit(real_clicked_key)
@@ -266,54 +264,22 @@ def handle_chart_click(event, safe_mapping):
 
 
 
+staff_drag_token = None
+if transfer_mode:
+    staff_drag_token = st.session_state.setdefault("gantt_staff_drag_token", uuid.uuid4().hex)
 if transfer_mode or time_mode:
-    gantt_live_sync.render_update_check(utils.supabase)
-    if opening_search_result and not search_bar_key:
-        st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
-    chart_groups = placement_confirmation.chart_groups(wk_groups, only_pending)
-    key_to_safe_id = {key: "bar_" + hashlib.md5(key.encode("utf-8")).hexdigest() for key in chart_groups}
-    safe_mapping = {safe_id: key for key, safe_id in key_to_safe_id.items()}
-    if transfer_mode:
-        focused_bar_key = st.session_state.get(gantt_staff_transfer.TARGET) or st.session_state.get(gantt_staff_transfer.SOURCE)
-        staff_drag_token = st.session_state.setdefault("gantt_staff_drag_token", uuid.uuid4().hex)
-    else:
-        focused_bar_key = search_bar_key if st.session_state.get("clicked_key") == search_bar_key else None
-        staff_drag_token = None
-    html_chart = gantt_html.build_html_gantt(
-        chart_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
-        focused_key=focused_bar_key,
-        scroll_to_focus=opening_search_result,
-        staff_drag_token=staff_drag_token, email_menu=True,
-        time_drag_token=time_drag_token, bar_click_events=True,
-        history_menu=gantt_history.can_view(st.session_state),
-        delete_menu=delete_menu,
-        stadium_absences=gantt_live_view.stadium_absences(start_of_week),
-        day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week),
-        time_drag_data=gantt_time_drag.drag_metadata(chart_groups, st.session_state.assignments) if time_mode else None,
-    )
     detector_mode = "time_compact" if time_mode else "transfer_compact"
-    clicked_safe_id = gantt_live_view.render_desktop_chart(html_chart, f"{detector_key}_{detector_mode}")
-    export_html = gantt_time_drag.without_controls(html_chart) if time_mode else html_chart
-    gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
-    handled = gantt_history.handle_click(clicked_safe_id, safe_mapping, chart_groups) or gantt_bar_delete.handle_click(
-        clicked_safe_id, safe_mapping, chart_groups, view="gantt", enabled=delete_menu,
-    )
-    if not handled:
-        handle_chart_click(clicked_safe_id, safe_mapping)
-    if transfer_mode:
-        gantt_staff_transfer.render_transfer(
-            wk_groups, st.session_state.assignments, st.session_state.employees,
-            utils.save_assignment_batch, clear_bar_selection,
-        )
-else:
-    gantt_live_view.render(
-        start_of_week, zoom_factor, gantt_height_px,
-        visible_recurring_project_ids, search_prefix="gantt", detector_key=detector_key,
-        desktop=True, initial_week=(filtered_assignments_by_date, wk_groups, export_data),
-        opening_search=opening_search_result, on_click=handle_chart_click,
-        can_refresh=lambda: not st.session_state.get("clicked_key"), only_pending=only_pending,
-        email_menu=True,
-    )
+    detector_key = f"{detector_key}_{detector_mode}"
+
+gantt_live_view.render(
+    start_of_week, zoom_factor, gantt_height_px,
+    visible_recurring_project_ids, search_prefix="gantt", detector_key=detector_key,
+    desktop=True, initial_week=(filtered_assignments_by_date, wk_groups, export_data),
+    opening_search=opening_search_result, on_click=handle_chart_click,
+    can_refresh=lambda: transfer_mode or time_mode or not st.session_state.get("clicked_key"),
+    only_pending=only_pending, email_menu=True, staff_drag_token=staff_drag_token,
+    time_drag_token=time_drag_token, clear_selection=clear_bar_selection,
+)
 
 if st.session_state.get("clicked_key"):
     st.markdown('<div id="is_editing_flag" style="display:none;"></div>', unsafe_allow_html=True)

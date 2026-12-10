@@ -39,10 +39,12 @@ class GanttNotesTests(unittest.TestCase):
     def test_shared_visibility_is_applied_only_to_reminders(self):
         client = Mock()
         day = date(2026, 12, 7)
-        notes.save_note(client, "Admin", day, "reminder", None, "Μήνυμα", "1", shared=True)
-        notes.save_note(client, "Admin", day, "reminder", None, "Ιδιωτική", "2")
-        notes.save_note(client, "Admin", day, "appointment", time(10), "Ραντεβού", "3",
-                        employee=("emp1", "Εργαζόμενος Α"), shared=True)
+        with patch("utils.touch_app_sync_state") as publish:
+            notes.save_note(client, "Admin", day, "reminder", None, "Μήνυμα", "1", shared=True)
+            notes.save_note(client, "Admin", day, "reminder", None, "Ιδιωτική", "2")
+            notes.save_note(client, "Admin", day, "appointment", time(10), "Ραντεβού", "3",
+                            employee=("emp1", "Εργαζόμενος Α"), shared=True)
+        publish.assert_called_once()
         payloads = [call.args[0] for call in client.table.return_value.upsert.call_args_list]
         self.assertEqual([row["username"] for row in payloads], [notes.SHARED_OWNER, "Admin", "Admin"])
         self.assertEqual(payloads[0]["preference_value"]["created_by"], "Admin")
@@ -63,7 +65,9 @@ class GanttNotesTests(unittest.TestCase):
         query = table.update.return_value
         query.eq.return_value = query
         query.execute.return_value.data = [{"id": "p1"}]
-        notes.update_note(client, "Admin", entered, date(2026, 12, 14), time(9, 15), "Νέο κείμενο")
+        with patch("utils.touch_app_sync_state") as publish:
+            notes.update_note(client, "Admin", entered, date(2026, 12, 14), time(9, 15), "Νέο κείμενο")
+        publish.assert_called_once()
         payload = table.update.call_args.args[0]
         self.assertEqual(
             {name: payload[name] for name in ("username", "preference_key", "preference_value")},

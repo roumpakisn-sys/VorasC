@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import uuid
 import scheduling
 import config
@@ -10,6 +10,8 @@ import utils
 # Αναφορά στον έτοιμο Supabase Client από το utils
 supabase = utils.supabase
 _sync_reads = ThreadPoolExecutor(max_workers=7, thread_name_prefix="schedule-sync")
+SYNC_OVERLAP = timedelta(minutes=1)
+SYNC_PAGE_SIZE = 500
 
 def inject_silent_refresh_css():
     """
@@ -62,7 +64,7 @@ def get_db_current_time():
         return datetime.utcnow().isoformat()
     try:
         res = supabase.rpc("get_server_time").execute()
-        if res.data:
+        if isinstance(res.data, str) and res.data:
             return res.data
     except Exception as e:
         print(f"Error getting server time: {e}")
@@ -104,8 +106,8 @@ def track_deletion(table_name, record_id):
 def sync_data_incremental(*, silent=False):
     """
     Ο έξυπνος μηχανισμός Delta Updates.
-    Φέρνει ΜΟΝΟ τις αλλαγές που έγιναν μετά το last_sync_time, χρησιμοποιώντας 
-    χωρίς polling guard 30'' ώστε να μη χάνονται αλλαγές μεταξύ χρηστών.
+    Φέρνει τις πρόσφατες αλλαγές μετά τον τελευταίο συγχρονισμό, με μικρή
+    επικάλυψη για εγγραφές που ολοκλήρωσαν την αποθήκευση μετά την ανάγνωση.
     """
     # Ενεργοποίηση της "αόρατης" λειτουργίας για το Auto-Polling
     if not silent:
@@ -155,13 +157,25 @@ def sync_data_incremental(*, silent=False):
 
     # --- INCREMENTAL SYNC (Delta Updates) ---
     try:
+        # A row's updated_at can precede its transaction's commit. Re-read a
+        # small window so overlapping saves do not leave a session behind.
+        lower_bound = (datetime.fromisoformat(last_sync) - SYNC_OVERLAP).isoformat()
         tables_to_sync = ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations")
         requests = [("deleted_records", "table_name, record_id, deleted_at", "deleted_at")]
         requests.extend((table, "*", "updated_at") for table in tables_to_sync)
 
         def fetch_delta(request):
             table, columns, timestamp = request
-            return supabase.table(table).select(columns).gte(timestamp, last_sync).execute().data or []
+            records = []
+            while True:
+                start = len(records)
+                page = (
+                    supabase.table(table).select(columns).gte(timestamp, lower_bound)
+                    .order(timestamp).order("id").range(start, start + SYNC_PAGE_SIZE - 1).execute().data or []
+                )
+                records.extend(page)
+                if len(page) < SYNC_PAGE_SIZE:
+                    return records
 
         # Deletions and updates share the same cursor and can be fetched together.
         # Only the script thread applies the results, after all reads succeed.
@@ -199,9 +213,10 @@ def sync_data_incremental(*, silent=False):
                     if parsed:
                         row[field] = parsed
 
-            pending[table] = apply_delta_updates(
-                table, st.session_state.get(table, []), delta_records, deleted_rows.keys(),
-            )
+            local_rows = st.session_state.get(table, [])
+            updated = apply_delta_updates(table, local_rows, delta_records, deleted_rows.keys())
+            if updated != local_rows:
+                pending[table] = updated
 
         for table, rows in pending.items():
             st.session_state[table] = rows

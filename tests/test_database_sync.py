@@ -13,26 +13,33 @@ from unittest.mock import Mock, patch
 from test_ui_storage import State
 
 
+PREVIOUS = "2026-11-20T11:00:00+00:00"
+NEXT = "2026-11-20T11:00:30+00:00"
+
+
 class IncrementalSyncTests(unittest.TestCase):
-    def load(self, responses, *, deleted_at=None):
-        state = State(last_sync_time="old", assignments=[{"id": "removed"}], employees=[])
+    def load(self, responses, *, deleted_at=None, page_size=500):
+        state = State(last_sync_time=PREVIOUS, assignments=[{"id": "removed"}], employees=[])
         barrier = Barrier(7, timeout=3)
+        self.queries = {}
 
         def table(name):
-            query = Mock()
+            query = self.queries.setdefault(name, Mock())
 
-            def execute():
-                barrier.wait()
+            def page(start, end):
+                if not start:
+                    barrier.wait()
                 if name == "deleted_records":
-                    return SimpleNamespace(data=[{
+                    value = [{
                         "table_name": "assignments", "record_id": "removed", "deleted_at": deleted_at,
-                    }])
-                value = responses.get(name, [])
+                    }]
+                else:
+                    value = responses.get(name, [])
                 if isinstance(value, Exception):
                     raise value
-                return SimpleNamespace(data=value)
+                return SimpleNamespace(execute=lambda: SimpleNamespace(data=value[start:end + 1]))
 
-            query.select.return_value.gte.return_value.execute.side_effect = execute
+            query.select.return_value.gte.return_value.order.return_value.order.return_value.range.side_effect = page
             return query
 
         helpers = SimpleNamespace(
@@ -45,15 +52,31 @@ class IncrementalSyncTests(unittest.TestCase):
         with patch.dict(sys.modules, {"streamlit": SimpleNamespace(session_state=state), "utils": helpers}):
             spec.loader.exec_module(module)
         self.addCleanup(module._sync_reads.shutdown)
-        module.get_db_current_time = lambda: "new"
+        module.get_db_current_time = lambda: NEXT
+        module.SYNC_PAGE_SIZE = page_size
         return module, state, helpers.mark_data_changed
 
     def test_updates_and_deletions_are_read_in_parallel(self):
         module, state, changed = self.load({"assignments": [{"id": "added", "date": "2026-11-20"}]})
         module.sync_data_incremental(silent=True)
         self.assertEqual(state.assignments, [{"id": "added", "date": date(2026, 11, 20)}])
-        self.assertEqual(state.last_sync_time, "new")
+        self.assertEqual(state.last_sync_time, NEXT)
         changed.assert_called_once()
+
+    def test_reads_late_commits_and_all_pages_without_rebuilding_unchanged_data(self):
+        rows = [
+            {"id": str(index), "date": "2026-11-20", "updated_at": "2026-11-20T10:59:55+00:00"}
+            for index in range(3)
+        ]
+        module, state, changed = self.load({"assignments": rows}, page_size=2)
+        module.sync_data_incremental(silent=True)
+        query = self.queries["assignments"].select.return_value
+        query.gte.assert_called_with("updated_at", "2026-11-20T10:59:00+00:00")
+        self.assertEqual(len(state.assignments), 3)
+
+        changed.reset_mock()
+        module.sync_data_incremental(silent=True)
+        changed.assert_not_called()
 
     def test_overlapping_reads_respect_deletion_and_later_reinsertion(self):
         for modified, expected in (("09:00:00", []), ("11:00:00", ["removed"])):
@@ -73,7 +96,7 @@ class IncrementalSyncTests(unittest.TestCase):
             module.sync_data_incremental(silent=True)
         self.assertEqual(state.employees, [])
         self.assertEqual(state.assignments, [{"id": "removed"}])
-        self.assertEqual(state.last_sync_time, "old")
+        self.assertEqual(state.last_sync_time, PREVIOUS)
         changed.assert_not_called()
 
 
