@@ -1,7 +1,9 @@
-"""Dates the periodic planner treats as Greek calendar holidays."""
+"""Greek calendar holidays used by the scheduling flows."""
 
 from datetime import date, timedelta
 from functools import lru_cache
+
+from availability_rules import as_day, mins
 
 _FIXED = {
     (1, 1): 'Πρωτοχρονιά',
@@ -55,6 +57,30 @@ def holiday_names(year):
 
 def holiday_name(day):
     return holiday_names(day.year).get(day)
+
+
+def shift_holidays(day, start_time, end_time):
+    day = as_day(day)
+    if day is None:
+        return []
+    start, end = mins(start_time), mins(end_time)
+    dates = [day]
+    if start is not None and end is not None and 0 < end < start:
+        dates.append(day + timedelta(days=1))
+    return [(shift_day, name) for shift_day in dates if (name := holiday_name(shift_day))]
+
+
+def holiday_warnings(before, after):
+    """Warn when a manual change adds work on a holiday."""
+    def affected(rows):
+        return {
+            (row.get('projectId'), day, name)
+            for row in rows if not row.get('is_cancelled')
+            for day, name in shift_holidays(row.get('date'), row.get('startTime'), row.get('endTime'))
+        }
+
+    new_dates = {(day, name) for _, day, name in affected(after) - affected(before)}
+    return [f'{day:%d/%m/%Y} · Αργία · {name}' for day, name in sorted(new_dates)]
 
 
 def may_day_transfer_pending(year):
