@@ -3,6 +3,7 @@ import unittest
 import uuid
 
 from assignment_store import AssignmentSaveError, save_changes
+from greek_holidays import holiday_name, may_day_transfer_pending
 import periodic_month_plan as planner
 import periodic_visits as visits
 from test_assignment_store import Client
@@ -93,6 +94,65 @@ class PeriodicMonthPlanTests(unittest.TestCase):
         self.assertEqual(len(proposed), 1)
         self.assertEqual(proposed[0].preferred_day, date(2027, 1, 10))
         self.assertEqual(proposed[0].day, date(2027, 1, 11))
+
+    def test_calendar_skips_fixed_and_movable_holidays(self):
+        task = {**self.task, 'visit_target': 1}
+        cases = [
+            (date(2026, 12, 6), self.month, date(2027, 1, 6), 'Θεοφάνεια'),
+            (date(2027, 2, 15), date(2027, 3, 1), date(2027, 3, 15), 'Καθαρά Δευτέρα'),
+            (date(2027, 4, 3), date(2027, 5, 1), date(2027, 5, 3), 'Δευτέρα του Πάσχα'),
+            (date(2027, 5, 21), date(2027, 6, 1), date(2027, 6, 21), 'Αγίου Πνεύματος'),
+        ]
+        for source, month, blocked, name in cases:
+            with self.subTest(holiday=name):
+                proposed, notices = planner.propose([task], self.visit(source), month, month, self.context)
+                self.assertEqual(notices, [])
+                proposal, = proposed
+                self.assertEqual(proposal.preferred_day, blocked)
+                self.assertIsNone(holiday_name(proposal.day))
+                self.assertIn(name, proposal.explanation)
+                self.assertEqual(proposal.day.month, month.month)
+        self.assertIn('Πρωτομαγιά', holiday_name(date(2024, 5, 7)))
+        self.assertIsNone(holiday_name(date(2024, 5, 1)))
+        self.assertTrue(may_day_transfer_pending(2027))
+        self.assertFalse(may_day_transfer_pending(2026))
+
+    def test_overnight_visit_cannot_run_into_a_holiday(self):
+        task = {**self.task, 'visit_target': 1}
+        source = self.visit(date(2027, 3, 29), startTime='22:00', endTime='02:00')
+        proposed, _ = planner.propose([task], source, date(2027, 4, 1), date(2027, 4, 1), self.context)
+        proposal, = proposed
+        self.assertEqual(proposal.preferred_day, date(2027, 4, 29))
+        self.assertNotEqual(proposal.day, proposal.preferred_day)
+        self.assertIn('Μεγάλη Παρασκευή', proposal.explanation)
+        conflicting = {**proposal.rows[0], 'date': proposal.preferred_day}
+        self.assertTrue(any('Μεγάλη Παρασκευή' in message
+                            for message in planner.validate_batch([conflicting], self.context)))
+
+    def test_last_visit_hours_preserve_crew_and_drive_conflict_check(self):
+        history = self.visit(date(2026, 12, 4), ('e', 'f')) + self.visit(
+            date(2026, 12, 18), ('e',), startTime='10:00', endTime='12:30', arrivalTime='09:45',
+        )
+        history += self.visit(date(2026, 12, 22), startTime='16:00', endTime='17:00', is_cancelled=True)
+        self.context['assignments'] = self.visit(date(2027, 1, 4), startTime='11:00', endTime='12:00')
+        proposed, notices = self.plan(history)
+        self.assertEqual(notices, [])
+        first, second = proposed
+        self.assertNotEqual(first.day, date(2027, 1, 4))
+        self.assertIn('Επικάλυψη', first.explanation)
+        self.assertEqual({r['employeeId'] for r in first.rows}, {'e', 'f'})
+        for proposal in (first, second):
+            self.assertEqual({(r['startTime'], r['endTime'], r['arrivalTime'])
+                              for r in proposal.rows}, {('10:00', '12:30', '09:45')})
+
+    def test_existing_earlier_visit_in_target_month_supplies_split_hours(self):
+        history = self.visit(date(2026, 12, 4)) + self.visit(date(2026, 12, 18))
+        current = self.visit(date(2027, 1, 5), startTime='11:00', endTime='12:00')
+        current.append({**current[0], 'id': str(uuid.uuid4()), 'startTime': '13:00', 'endTime': '14:00'})
+        proposed, _ = self.plan(history + current)
+        proposal, = proposed
+        self.assertEqual({(r['startTime'], r['endTime']) for r in proposal.rows},
+                         {('11:00', '12:00'), ('13:00', '14:00')})
 
     def test_atomic_save_rechecks_strict_conflicts_and_writes_batch_once(self):
         client = Client()

@@ -462,6 +462,7 @@ def _render_visit_list(visits, employee_names, *, section):
 
 
 def render_month_plan(tasks, reference, today, project_names, employee_names):
+    from greek_holidays import may_day_transfer_pending
     import streamlit as st
     import utils
     import periodic_month_plan as planner
@@ -470,7 +471,7 @@ def render_month_plan(tasks, reference, today, project_names, employee_names):
     tasks = planner.active_tasks(tasks, month)
     if not tasks:
         return
-    state_key = 'periodic_month_plan_preview'
+    state_key = 'periodic_month_calendar_preview'
     names = {task['id']: f"{project_names.get(task['project_id'], 'Έργο')} — {task['name']}" for task in tasks}
     task_versions = planner.task_versions(task['record'] for task in tasks)
 
@@ -499,9 +500,12 @@ def render_month_plan(tasks, reference, today, project_names, employee_names):
             st.info('Δεν υπάρχουν διαθέσιμες νέες επισκέψεις για καταχώριση.')
             return
 
-        st.caption('Οι προτάσεις μεταφέρουν προσωπικό και ώρες από την περίοδο αναφοράς. '
+        st.caption('Οι προτάσεις αποφεύγουν τις ελληνικές αργίες και χρησιμοποιούν '
+                   'το ωράριο της τελευταίας προηγούμενης επίσκεψης. '
                    'Για δύο μηνιαίες επισκέψεις, η απόσταση είναι 11–19 ημέρες, '
                    'σύμφωνα και με τα όρια της εργασίας.')
+        if month.month == 5 and may_day_transfer_pending(month.year):
+            st.info('Εκκρεμεί η ημερομηνία μεταφοράς της Πρωτομαγιάς στο ημερολόγιο της εφαρμογής.')
         st.dataframe([{
             'Έργο / Εργασία': names[proposal.task_id],
             'Αρχικός στόχος': proposal.preferred_day.strftime('%d/%m/%Y'),
