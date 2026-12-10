@@ -163,6 +163,7 @@ class TransferTests(unittest.TestCase):
 class DragMarkupTests(unittest.TestCase):
     def test_staff_list_counts_duplicate_slots_once_and_omits_stadium_absences(self):
         from datetime import datetime, timedelta
+        from availability_rules import matches, rule_window
         import stadium_tracking
 
         day = date(2026, 11, 9)
@@ -171,29 +172,44 @@ class DragMarkupTests(unittest.TestCase):
         stadium = dict(first, id="stadium", projectId="stadium", endTime="15:00")
         absent_only = dict(stadium, id="other-stadium", employeeId="absent")
         other = dict(first, id="other", employeeId="other", notes="[Πραγματικές ώρες: 1.5]")
+        cancelled = dict(first, id="cancelled", projectId="cancelled", is_cancelled=True)
         assignments = [
-            first, dict(first, id="copy-a", notes="προσωπικό"), second, dict(second, id="copy-b"),
-            stadium, absent_only, other,
+            second, dict(first, id="copy-a", notes="προσωπικό"), first, dict(second, id="copy-b"),
+            stadium, absent_only, other, cancelled,
         ]
         absent = {stadium_tracking.assignment_attendance_key(a) for a in (stadium, absent_only)}
         staff = [
             {"id": eid, "name": name, "is_external_crew": True}
-            for eid, name in (("e", "Άννα"), ("absent", "Ελένη"), ("other", "Μαρία"))
+            for eid, name in (("e", "Άννα"), ("absent", "Ελένη"), ("other", "Μαρία"), ("blocked", "Κώστας"))
         ]
+        projects = {"p": "Πρώτο & Δοκιμή", "p2": "Δεύτερο <έργο>", "stadium": "Στάδιο", "cancelled": "Ακύρωση"}
+        rules = [{"employee_id": "blocked", "scope": "date", "rule_date": day, "kind": "unavailable"}]
         env = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
             "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
             "st": SimpleNamespace(session_state=SimpleNamespace(
                 employees=staff, leaves=[], assignments_by_date={day: assignments},
             )),
-            "utils": SimpleNamespace(supabase=None), "config": SimpleNamespace(BLUE_STACK_HEX="#0000ff"),
-            "fetch_rules": lambda _: ([], None),
+            "utils": SimpleNamespace(supabase=None, get_project_name=projects.__getitem__),
+            "config": SimpleNamespace(BLUE_STACK_HEX="#0000ff"),
+            "fetch_rules": lambda _: (rules, None),
+            "matches": matches, "rule_window": rule_window,
         })
         markup = env["build_html_gantt"]({}, day, 1, {}, 500, stadium_absences=absent)
         unavailable, = re.findall(r"gantt-staff-unavailable'><b>ΜΗ ΔΙΑΘΕΣΙΜΟΙ:</b><br>(.*?)</div>", markup, re.S)
-        self.assertRegex(unavailable, r"Άννα <small[^>]*>\(4 ώρ\.\)")
-        self.assertRegex(unavailable, r"Μαρία <small[^>]*>\(1 ώρ\. 30 λ\.\)")
+        self.assertRegex(unavailable, r"Άννα<template.*?</template></span> <small[^>]*>\(4 ώρ\.\)")
+        self.assertRegex(unavailable, r"Μαρία<template.*?</template></span> <small[^>]*>\(1 ώρ\. 30 λ\.\)")
         self.assertNotIn("Ελένη", unavailable)
         self.assertIn("<b>ΔΙΑΘΕΣΙΜΟΙ:</b><br>Ελένη", markup)
+        anna, = re.findall(r"<template[^>]*>\s*<strong[^>]*>Άννα</strong>(.*?)</template>", unavailable)
+        self.assertEqual(anna.count("<li>"), 2)
+        self.assertIn("Δευτέρα 09/11", anna)
+        self.assertIn("Πρώτο &amp; Δοκιμή</span><strong>08:00–10:00", anna)
+        self.assertIn("Δεύτερο &lt;έργο&gt;</span><strong>10:00–12:00", anna)
+        self.assertLess(anna.index("08:00–10:00"), anna.index("10:00–12:00"))
+        self.assertNotIn("Στάδιο", anna)
+        self.assertNotIn("Ακύρωση", anna)
+        self.assertIn("Χωρίς προγραμματισμένα έργα.", unavailable)
+        self.assertRegex(markup, r"gantt-staff-later'><b>ΜΕΤΑ ΤΑ ΠΡΩΙΝΑ:</b><br><span[^>]*data-gantt-staff-preview")
 
     def test_drag_handles_and_client_event_keep_worker_and_bar_identity(self):
         from datetime import datetime, timedelta
@@ -212,7 +228,8 @@ class DragMarkupTests(unittest.TestCase):
             "st": SimpleNamespace(session_state=SimpleNamespace(
                 employees=staff, leaves=[], assignments_by_date=assignments_by_date,
             )),
-            "utils": SimpleNamespace(supabase=None, get_employee_name=lambda eid: "Άννα"),
+            "utils": SimpleNamespace(supabase=None, get_employee_name=lambda eid: "Άννα",
+                                     get_project_name=lambda pid: "Έργο"),
             "config": SimpleNamespace(BLUE_STACK_HEX="#0000ff"), "fetch_rules": lambda _: ([], None),
         })
         mapping = {key: f"bar-{index}" for index, key in enumerate(groups)}
