@@ -402,7 +402,12 @@ def db_insert(table, data, track=True):
         return True
 
     try:
-        supabase.table(table).insert(serialize_dates(data)).execute()
+        payload = serialize_dates(data)
+        if table in ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations"):
+            # Undo/Redo can insert an old copy. The database must stamp it as a new change.
+            for record in payload if isinstance(payload, list) else (payload,):
+                record.pop("updated_at", None)
+        supabase.table(table).insert(payload).execute()
         touch_app_sync_state()
         log_activity("ΠΡΟΣΘΗΚΗ", table, format_log_details(table, data))
         return True
@@ -420,11 +425,11 @@ def db_delete(table, column, value, deleted_records=None, track=True):
     if supabase:
         try:
             supabase.table(table).delete().eq(column, value).execute()
-            touch_app_sync_state()
-            log_activity("ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{column} = {value}")
             for r in deleted_records:
                 rec_id = r.get('id')
                 if rec_id: track_deletion(table, rec_id)
+            touch_app_sync_state()
+            log_activity("ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{column} = {value}")
         except Exception as e:
             st.error(f"Σφάλμα διαγραφής στη βάση: {e}")
 
@@ -443,11 +448,11 @@ def db_delete_in(table, column, values, deleted_records=None, track=True):
                     chunk_values = values[i:i+chunk_size]
                     supabase.table(table).delete().in_(column, chunk_values).execute()
 
-                touch_app_sync_state()
-                log_activity("ΜΑΖΙΚΗ ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{len(values)} εγγραφές")
                 for r in deleted_records:
                     rec_id = r.get('id')
                     if rec_id: track_deletion(table, rec_id)
+                touch_app_sync_state()
+                log_activity("ΜΑΖΙΚΗ ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{len(values)} εγγραφές")
             except Exception as e:
                 st.error(f"Σφάλμα μαζικής διαγραφής: {e}")
 

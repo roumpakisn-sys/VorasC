@@ -15,6 +15,8 @@ import gantt_history
 import gantt_live_sync
 import gantt_notes
 import gantt_search
+import gantt_staff_transfer
+import gantt_time_drag
 import placement_confirmation
 import stadium_tracking
 import utils
@@ -77,7 +79,8 @@ def render_desktop_chart(html, detector_key):
 
 def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
-           initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False, email_menu=False):
+           initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False,
+           email_menu=False, staff_drag_token=None, time_drag_token=None, clear_selection=None):
     state = st.session_state
     id_prefix = "bar_" if desktop else "mobile_bar_"
     selected_key = "clicked_key" if desktop else "mobile_clicked_key"
@@ -100,18 +103,33 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         if on_click is not None and state.get(selected_key) != focus:
             focus = None
         ids = {key: id_prefix + hashlib.md5(key.encode("utf-8")).hexdigest() for key in visible_groups}
-        html = gantt_html.build_html_gantt(
-            visible_groups, start_of_week, zoom_factor, ids, height,
-            focused_key=focus, scroll_to_focus=first_render and opening_search, email_menu=email_menu,
-            bar_click_events=desktop and on_click is not None,
-            history_menu=gantt_history.can_view(state),
-            delete_menu=delete_menu,
-            stadium_absences=stadium_absences(start_of_week),
-            day_notes_html=gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None,
-        )
+        absences = stadium_absences(start_of_week)
+        day_notes = gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None
+        drag_data = gantt_time_drag.drag_metadata(visible_groups, state.assignments) if time_drag_token else None
+
+        def chart_html(focused, *, scroll_to_focus=False):
+            return gantt_html.build_html_gantt(
+                visible_groups, start_of_week, zoom_factor, ids, height,
+                focused_key=focused, scroll_to_focus=scroll_to_focus, email_menu=email_menu,
+                bar_click_events=desktop and on_click is not None,
+                history_menu=gantt_history.can_view(state), delete_menu=delete_menu,
+                stadium_absences=absences, day_notes_html=day_notes,
+                staff_drag_token=staff_drag_token, time_drag_token=time_drag_token, time_drag_data=drag_data,
+            )
+
+        def transfer_focus():
+            return state.get(gantt_staff_transfer.TARGET) or state.get(gantt_staff_transfer.SOURCE)
+
+        if staff_drag_token:
+            focus = transfer_focus()
+        html = chart_html(focus, scroll_to_focus=first_render and opening_search)
         click_map = {value: key for key, value in ids.items()}
 
         def draw_snapshot():
+            nonlocal html, focus
+            if staff_drag_token and (selected := transfer_focus()) != focus:
+                focus = selected
+                html = chart_html(focus)
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
             if desktop:
@@ -122,12 +140,20 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
             )
             if not handled and on_click is not None:
-                on_click(clicked, click_map)
+                on_click(clicked, click_map, groups)
             if desktop:
-                gantt_export.render_gantt_exports(html, export_data, start_of_week)
+                export_html = gantt_time_drag.without_controls(html) if time_drag_token else html
+                gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
+            if staff_drag_token:
+                gantt_staff_transfer.render_transfer(
+                    groups, state.assignments, state.employees, utils.save_assignment_batch, clear_selection,
+                )
 
         return draw_snapshot
 
-    gantt_live_sync.render_live_view(
-        utils.supabase, build=build, refresh=gantt_live_sync.refresh_schedule, can_refresh=can_refresh,
-    )
+    def refresh():
+        if gantt_live_sync.refresh_schedule():
+            state.pop("gantt_stadium_absences", None)
+            state.pop(gantt_notes.CACHE_KEY, None)
+
+    gantt_live_sync.render_live_view(utils.supabase, build=build, refresh=refresh, can_refresh=can_refresh)

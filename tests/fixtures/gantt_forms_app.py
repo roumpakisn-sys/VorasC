@@ -133,13 +133,10 @@ st.caption("Οι πραγματικές φόρμες ακολουθούν. Κα�
 if st.session_state.get("fixture_transfer"):
     transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
     if transfer_mode:
-        # The fixture already renders its synthetic chart. Run only the real transfer panel.
-        transfer_panel = next(
-            stmt for stmt in ast.walk(tree)
-            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
-            and ast.unparse(stmt.value.func) == "gantt_staff_transfer.render_transfer"
+        gantt_staff_transfer.render_transfer(
+            wk_groups, st.session_state.assignments, st.session_state.employees,
+            utils.save_assignment_batch, clear_bar_selection,
         )
-        exec(compile(ast.Module(body=[transfer_panel], type_ignores=[]), str(path), "exec"), globals())
     st.stop()
 
 if view == "desktop":

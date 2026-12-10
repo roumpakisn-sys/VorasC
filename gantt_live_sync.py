@@ -6,6 +6,7 @@ from threading import Lock, Thread
 from time import monotonic
 
 CHECK_SECONDS = 3
+REST_CHECK_SECONDS = 9
 FALLBACK_SECONDS = 30
 
 
@@ -34,9 +35,10 @@ class ChangeMarker:
                 self._latest = revision
 
     def receive(self, payload):
-        record = (payload.get("data") or {}).get("record") or {}
+        data = payload.get("data") or {}
+        record = data.get("record") or {}
         if record.get("id") == "global":
-            self._remember(record.get("last_changed_at"))
+            self._remember(data.get("commit_timestamp") or record.get("last_changed_at"))
 
     def latest(self, client):
         with self._lock:
@@ -44,7 +46,7 @@ class ChangeMarker:
             check_rest = not self._checking_rest and now >= self._next_check
             if check_rest:
                 self._checking_rest = True
-                self._next_check = now + FALLBACK_SECONDS
+                self._next_check = now + REST_CHECK_SECONDS
             if self._worker is None:
                 key = getattr(client, "supabase_key", None)
                 url = str(getattr(client, "supabase_url", ""))
@@ -121,11 +123,11 @@ _marker = ChangeMarker()
 
 
 def pending_revision(client, synced_through):
-    synced = _parse_timestamp(synced_through)
-    if client is None or synced is None:
+    if client is None:
         return None
+    synced = _parse_timestamp(synced_through)
     revision = _marker.latest(client)
-    return revision if revision and revision > synced else None
+    return revision if revision and (synced is None or revision > synced) else None
 
 
 def _render_refresh(st):
@@ -135,20 +137,6 @@ def _render_refresh(st):
         st.rerun()
 
 
-def render_update_check(client):
-    import streamlit as st
-
-    if client is None:
-        return
-
-    @st.fragment(run_every=CHECK_SECONDS)
-    def check_for_updates():
-        if pending_revision(client, st.session_state.get("last_sync_time")):
-            _render_refresh(st)
-
-    check_for_updates()
-
-
 def refresh_schedule():
     import streamlit as st
     import database
@@ -156,8 +144,10 @@ def refresh_schedule():
 
     previous_sync = st.session_state.get("last_sync_time")
     database.sync_data_incremental(silent=True)
-    if st.session_state.get("last_sync_time") != previous_sync:
+    refreshed = st.session_state.get("last_sync_time") != previous_sync
+    if refreshed:
         utils.rebuild_schedule_indexes()
+    return refreshed
 
 
 def render_live_view(client, *, build, refresh, can_refresh=None):

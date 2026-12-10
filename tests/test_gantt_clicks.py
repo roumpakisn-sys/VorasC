@@ -38,13 +38,12 @@ class DesktopGanttClicks(unittest.TestCase):
             "gantt_time_drag": SimpleNamespace(DROP_PREFIX="gantt_time_drop:"),
             "transfer_mode": False,
             "time_mode": False,
-            "wk_groups": self.groups,
         }
         exec(compile(ast.Module(body=functions, type_ignores=[]), str(PAGE), "exec"), self.env)
         self.prefix = prefix
 
     def click(self, safe_id, nonce):
-        self.env["handle_chart_click"](f"{self.prefix}{safe_id}:{nonce}", self.mapping)
+        self.env["handle_chart_click"](f"{self.prefix}{safe_id}:{nonce}", self.mapping, self.groups)
 
     def test_first_click_after_reset_keeps_the_selected_bar_open(self):
         self.env["clear_bar_selection"]()
@@ -83,6 +82,6 @@ class DesktopGanttClicks(unittest.TestCase):
     def test_legacy_grid_click_keeps_the_existing_selection_and_draft(self):
         self.state.clicked_key = "group-1"
         previous = dict(self.state)
-        self.env["handle_chart_click"]("gantt_grid_shift:2026-11-19:720:a", self.mapping)
+        self.env["handle_chart_click"]("gantt_grid_shift:2026-11-19:720:a", self.mapping, self.groups)
         self.assertEqual(self.state, previous)
         self.rerun.assert_not_called()
