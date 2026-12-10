@@ -37,7 +37,9 @@ class IncrementalSyncTests(unittest.TestCase):
                     value = responses.get(name, [])
                 if isinstance(value, Exception):
                     raise value
-                return SimpleNamespace(execute=lambda: SimpleNamespace(data=value[start:end + 1]))
+                return SimpleNamespace(execute=lambda: SimpleNamespace(
+                    data=[dict(row) for row in value[start:end + 1]],
+                ))
 
             query.select.return_value.gte.return_value.order.return_value.order.return_value.range.side_effect = page
             return query
@@ -75,7 +77,10 @@ class IncrementalSyncTests(unittest.TestCase):
         self.assertEqual(len(state.assignments), 3)
 
         changed.reset_mock()
+        later = "2026-11-20T11:00:45+00:00"
+        module.get_db_current_time = lambda: later
         module.sync_data_incremental(silent=True)
+        self.assertEqual(state.last_sync_time, later)
         changed.assert_not_called()
 
     def test_overlapping_reads_respect_deletion_and_later_reinsertion(self):
