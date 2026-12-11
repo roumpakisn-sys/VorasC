@@ -262,10 +262,14 @@ def count_visits(task, assignments, month):
     return _scheduled_visits(task, assignments, *bounds)
 
 
+def calendar_month_visits(task, assignments, month):
+    start = month.replace(day=1)
+    end = (start + timedelta(days=32)).replace(day=1)
+    return _scheduled_visits(task, assignments, start, end)
+
+
 def previous_month_visits(task, assignments, month):
-    month_start = month.replace(day=1)
-    previous_start = (month_start - timedelta(days=1)).replace(day=1)
-    return _scheduled_visits(task, assignments, previous_start, month_start)
+    return calendar_month_visits(task, assignments, month.replace(day=1) - timedelta(days=1))
 
 
 def remaining_visits(tasks, assignments, month):
@@ -617,6 +621,7 @@ def render_management(is_admin):
     import streamlit as st
     import utils
     from gantt_helpers import get_local_today
+    from periodic_email_export import render_download
 
     st.title('📌 Περιοδικές Εργασίες')
     today = get_local_today()
@@ -635,6 +640,7 @@ def render_management(is_admin):
             if is_admin:
                 render_month_plan(tasks, month, today, project_names, employee_names)
                 render_month_delete(tasks, month, today, project_names)
+                render_download(tasks, assignments, month, project_names, st.session_state.employees)
     render_deadlines(tasks, assignments, today, project_names, is_admin=is_admin)
     st.caption('Για κάθε εργασία εμφανίζεται η περίοδος που περιλαμβάνει τον μήνα αναφοράς. '
                'Μετρούν οι καταχωρισμένες επισκέψεις που δεν έχουν ακυρωθεί.')

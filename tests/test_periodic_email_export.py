@@ -1,0 +1,74 @@
+from datetime import date
+from io import BytesIO
+import unittest
+from uuid import uuid4
+
+from periodic_email_export import email_rows, workbook_bytes
+from periodic_visits import combine_notes
+
+
+class PeriodicEmailExportTests(unittest.TestCase):
+    def setUp(self):
+        self.month = date(2026, 12, 1)
+        self.task = {'id': str(uuid4()), 'project_id': 'project', 'name': 'Καθαρισμός υαλοπινάκων'}
+        self.link = {'task_id': self.task['id'], 'visit_id': str(uuid4()), 'name': self.task['name']}
+        self.staff = [
+            {'id': 'e1', 'name': 'Μαρία Δοκιμή', 'id_number': 'Α 00123456'},
+            {'id': 'e2', 'name': 'Άννα Δοκιμή', 'id_number': ''},
+        ]
+        self.assignment = {
+            'projectId': 'project', 'employeeId': 'e1', 'date': '2026-12-18',
+            'startTime': '14:30:00', 'arrivalTime': '14:00:00',
+            'notes': combine_notes('', self.link),
+        }
+
+    def drafts(self, rows):
+        return email_rows([self.task], rows, self.month, {'project': 'Δοκιμαστικό έργο'}, self.staff)
+
+    def test_one_draft_per_visit_with_the_first_work_start_and_unique_crew(self):
+        first = dict(self.assignment, startTime='16:00:00')
+        second = dict(self.assignment, employeeId='e2')
+        (subject, body), = self.drafts([first, second, first])
+        self.assertEqual(subject, 'Προγραμματισμός καθαριότητας υαλοπινάκων // Δοκιμαστικό έργο 18/12/2026')
+        self.assertEqual(
+            body, 'Θα θέλαμε να σας ενημερώσουμε ότι την Παρασκευή 18/12 έχουν προγραμματιστεί '
+            'εργασίες καθαριότητας υαλοπινάκων της εγκατάστασης με ώρα έναρξης 14:30.\n\n'
+            'Ομάδα Εργαζομένων:\n- Μαρία Δοκιμή με Α.Δ.Τ.: Α 00123456\n- Άννα Δοκιμή',
+        )
+
+    def test_only_confirmed_links_for_the_selected_calendar_month_are_exported(self):
+        other_visit = dict(self.link, visit_id=str(uuid4()))
+        rows = [
+            self.assignment,
+            dict(self.assignment, date='2026-12-01', notes=combine_notes('', other_visit)),
+            dict(self.assignment, date='2026-11-30'),
+            dict(self.assignment, date='2027-01-01'),
+            dict(self.assignment, date='2026-12-20', is_cancelled=True),
+            dict(self.assignment, date='2026-12-21', projectId='other-project'),
+            dict(self.assignment, date='2026-12-22', notes='Χωρίς σύνδεση'),
+        ]
+        self.assertEqual([subject.rsplit(' ', 1)[1] for subject, _ in self.drafts(rows)],
+                         ['1/12/2026', '18/12/2026'])
+
+    def test_other_types_of_work_and_unassigned_visits_keep_their_own_wording(self):
+        self.task['name'] = 'Καθαρισμός και έλεγχος φίλτρων'
+        row = dict(self.assignment, startTime=None, employeeId='')
+        subject, body = self.drafts([row])[0]
+        self.assertIn('Προγραμματισμός εργασίας «Καθαρισμός και έλεγχος φίλτρων»', subject)
+        self.assertIn('έχει προγραμματιστεί η εργασία «Καθαρισμός και έλεγχος φίλτρων»', body)
+        self.assertIn('Η ώρα έναρξης θα επιβεβαιωθεί.', body)
+        self.assertTrue(body.endswith('Ομάδα Εργαζομένων:\nΗ ομάδα θα επιβεβαιωθεί.'))
+
+    def test_workbook_has_two_text_columns_and_multiline_bodies(self):
+        try:
+            from openpyxl import load_workbook
+        except ImportError:
+            self.skipTest('openpyxl is unavailable')
+
+        rows = self.drafts([self.assignment])
+        book = load_workbook(BytesIO(workbook_bytes(rows)))
+        self.addCleanup(book.close)
+        sheet = book.active
+        self.assertEqual(list(sheet.values), [('Θέμα mail', 'Σώμα mail'), *rows])
+        self.assertEqual(sheet['B2'].data_type, 's')
+        self.assertTrue(sheet['B2'].alignment.wrap_text)
