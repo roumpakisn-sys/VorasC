@@ -4,6 +4,7 @@ from base64 import b64encode
 from io import BytesIO
 from math import ceil
 import re
+from unicodedata import combining, normalize
 
 from availability_rules import mins
 from gantt_email import day_with_article
@@ -37,14 +38,25 @@ def email_rows(tasks, assignments, month, project_names, employees):
         subject_work = work or f'εργασίας «{description}»'
         body_work = (f'έχουν προγραμματιστεί εργασίες {work} της εγκατάστασης' if work else
                      f'έχει προγραμματιστεί η εργασία «{description}» στην εγκατάστασή σας')
+        task_label = ''.join(char for char in normalize('NFD', description.upper()) if not combining(char))
+        is_glass = task_label in (
+            'ΥΑΛΟΠΙΝΑΚΕΣ', 'ΥΑΛΟΠΙΝΑΚΩΝ', 'ΚΑΘΑΡΙΣΜΟΣ ΥΑΛΟΠΙΝΑΚΩΝ', 'ΚΑΘΑΡΙΟΤΗΤΑ ΥΑΛΟΠΙΝΑΚΩΝ',
+            'ΕΡΓΑΣΙΕΣ ΚΑΘΑΡΙΣΜΟΥ ΥΑΛΟΠΙΝΑΚΩΝ', 'ΕΡΓΑΣΙΕΣ ΚΑΘΑΡΙΟΤΗΤΑΣ ΥΑΛΟΠΙΝΑΚΩΝ',
+        )
+        is_general = task_label in ('ΓΕΝΙΚΟΣ', 'ΓΕΝΙΚΟΣ ΚΑΘΑΡΙΣΜΟΣ', 'ΓΕΝΙΚΗ ΚΑΘΑΡΙΟΤΗΤΑ')
 
         for (day, _), crew_rows in calendar_month_visits(task, by_project.get(project_id, ()), month):
+            visit_work = body_work
+            if is_glass:
+                visit_work = 'έχει προγραμματιστεί καθαρισμός υαλοπινάκων στην εγκατάσταση'
+            elif is_general or any(row.get('is_general') for row in crew_rows):
+                visit_work = 'έχει προγραμματιστεί γενικός στην εγκατάσταση'
             start = min((value for row in crew_rows if (value := mins(row.get('startTime'))) is not None),
                         default=None)
             start_text = (f' με ώρα έναρξης {start // 60:02d}:{start % 60:02d}.' if start is not None else
                           '. Η ώρα έναρξης θα επιβεβαιωθεί.')
             subject = f'Προγραμματισμός {subject_work} // {project} {day.day}/{day.month}/{day.year}'
-            intro = f'Θα θέλαμε να σας ενημερώσουμε ότι {day_with_article(day)} {body_work}{start_text}'
+            intro = f'Θα θέλαμε να σας ενημερώσουμε ότι {day_with_article(day)} {visit_work}{start_text}'
             crew = []
             for employee_id in dict.fromkeys(row.get('employeeId') for row in crew_rows):
                 record = employee_by_id.get(employee_id, {})
