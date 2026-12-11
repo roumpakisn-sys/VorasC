@@ -1,9 +1,12 @@
 from datetime import date
 from io import BytesIO
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from periodic_email_export import email_rows, workbook_bytes
+from periodic_email_export import email_rows, render_download, workbook_bytes
 from periodic_visits import combine_notes
 
 
@@ -72,3 +75,19 @@ class PeriodicEmailExportTests(unittest.TestCase):
         self.assertEqual(list(sheet.values), [('Θέμα mail', 'Σώμα mail'), *rows])
         self.assertEqual(sheet['B2'].data_type, 's')
         self.assertTrue(sheet['B2'].alignment.wrap_text)
+
+    def test_download_contains_the_workbook_and_filename_in_the_page(self):
+        st = SimpleNamespace(html=Mock(), markdown=Mock(), button=Mock())
+        with patch.dict(sys.modules, streamlit=st), patch('periodic_email_export.workbook_bytes', return_value=b'PK'):
+            render_download([self.task], [self.assignment], self.month, {}, self.staff)
+        anchor = st.markdown.call_args.args[0]
+        self.assertIn('href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,UEs="', anchor)
+        self.assertIn('download="Περιοδικές_Εργασίες_Email_2026-12.xlsx"', anchor)
+        st.button.assert_not_called()
+
+    def test_empty_month_shows_a_disabled_control_without_a_file(self):
+        st = SimpleNamespace(markdown=Mock(), button=Mock())
+        with patch.dict(sys.modules, streamlit=st):
+            render_download([self.task], [], self.month, {}, self.staff)
+        st.button.assert_called_once_with('Εξαγωγή email σε Excel · 12/2026', key='periodic_email_export', disabled=True)
+        st.markdown.assert_not_called()

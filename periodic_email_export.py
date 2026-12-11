@@ -1,6 +1,6 @@
 """Download client email drafts for the periodic visits saved in a calendar month."""
 
-from functools import partial
+from base64 import b64encode
 from io import BytesIO
 from math import ceil
 import re
@@ -92,12 +92,42 @@ def render_download(tasks, assignments, month, project_names, employees):
     import streamlit as st
 
     rows = email_rows(tasks, assignments, month, project_names, employees)
-    st.download_button(
-        f'Εξαγωγή email σε Excel · {month:%m/%Y}',
-        data=partial(workbook_bytes, rows),
-        file_name=f'Περιοδικές_Εργασίες_Email_{month:%Y-%m}.xlsx',
-        mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        key='periodic_email_export',
-        disabled=not rows,
-        on_click='ignore',
+    label = f'Εξαγωγή email σε Excel · {month:%m/%Y}'
+    if not rows:
+        st.button(label, key='periodic_email_export', disabled=True)
+        return
+
+    # Send the small workbook with this page so downloading does not depend on a /media request.
+    payload = b64encode(workbook_bytes(rows)).decode('ascii')
+    mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    filename = f'Περιοδικές_Εργασίες_Email_{month:%Y-%m}.xlsx'
+    st.html('''<style>
+        .stMarkdown a.periodic-email-download {
+            display: inline-flex;
+            align-items: center;
+            min-height: 2.5rem;
+            padding: 0.25rem 0.75rem;
+            color: var(--staff-text, inherit);
+            background: var(--staff-surface-muted, #ECEAF5);
+            border: 1px solid var(--staff-line, #DCD8E9);
+            border-radius: var(--staff-control-radius, 999px);
+            box-shadow: var(--staff-control-raised, none);
+            text-decoration: none;
+        }
+        .stMarkdown a.periodic-email-download:hover {
+            color: var(--staff-nav-accent, #5D578F);
+            border-color: currentColor;
+        }
+        .stMarkdown a.periodic-email-download:focus-visible {
+            outline: 2px solid var(--staff-nav-accent, #5D578F);
+            outline-offset: 2px;
+        }
+        .stMarkdown a.periodic-email-download:active {
+            box-shadow: var(--staff-control-pressed, none);
+        }
+    </style>''')
+    st.markdown(
+        f'<a class="periodic-email-download" href="data:{mime};base64,{payload}" '
+        f'download="{filename}">{label}</a>',
+        unsafe_allow_html=True,
     )
