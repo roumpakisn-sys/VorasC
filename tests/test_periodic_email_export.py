@@ -39,17 +39,19 @@ class PeriodicEmailExportTests(unittest.TestCase):
             'Ομάδα Εργαζομένων:\n- Μαρία Δοκιμή με Α.Δ.Τ.: Α 00123456\n- Άννα Δοκιμή',
         )
 
-    def test_accentless_task_names_and_general_shift_flag_select_the_body_wording(self):
-        for task_name, general_flag, expected in (
-            ('ΥΑΛΟΠΙΝΑΚΕΣ', False, 'καθαρισμός υαλοπινάκων'),
-            ('ΓΕΝΙΚΟΣ', False, 'γενικός'),
-            ('Γενικός καθαρισμός', False, 'γενικός'),
-            ('Καθαρισμός εγκατάστασης', True, 'γενικός'),
+    def test_accentless_task_names_and_general_shift_flag_select_subject_and_body(self):
+        for task_name, general_flag, subject_work, body_work in (
+            ('ΥΑΛΟΠΙΝΑΚΕΣ', False, 'καθαριότητας υαλοπινάκων', 'καθαρισμός υαλοπινάκων'),
+            ('Υαλοπίνακες', True, 'καθαριότητας υαλοπινάκων', 'καθαρισμός υαλοπινάκων'),
+            ('ΓΕΝΙΚΟΣ', False, 'γενικού', 'γενικός'),
+            ('Γενικός καθαρισμός', False, 'γενικού', 'γενικός'),
+            ('Καθαρισμός εγκατάστασης', True, 'γενικού', 'γενικός'),
         ):
             with self.subTest(task=task_name, general_flag=general_flag):
                 self.task['name'] = task_name
-                _, body = self.drafts([dict(self.assignment, is_general=general_flag)])[0]
-                self.assertIn(f'έχει προγραμματιστεί {expected} στην εγκατάσταση με ώρα έναρξης 14:30.', body)
+                subject, body = self.drafts([dict(self.assignment, is_general=general_flag)])[0]
+                self.assertEqual(subject, f'Προγραμματισμός {subject_work} // Δοκιμαστικό έργο 18/12/2026')
+                self.assertIn(f'έχει προγραμματιστεί {body_work} στην εγκατάσταση με ώρα έναρξης 14:30.', body)
 
     def test_only_confirmed_links_for_the_selected_calendar_month_are_exported(self):
         other_visit = dict(self.link, visit_id=str(uuid4()))
