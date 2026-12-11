@@ -7,3 +7,7 @@ textColor = "#2D2943"
 backgroundColor = "#232032"
 secondaryBackgroundColor = "#302B45"
 textColor = "#F3F2F7"
+
+[server]
+# Keep a disconnected session available for reconnection after brief network or browser interruptions.
+disconnectedSessionTTL = 600
