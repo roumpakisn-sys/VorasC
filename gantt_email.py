@@ -18,6 +18,10 @@ class EmailBody(NamedTuple):
     html: str
 
 
+def day_with_article(day):
+    return f"{_WEEKDAYS[day.weekday()]} {day:%d/%m}"
+
+
 def _paragraph(text):
     return EmailBody(text, f"<p>{escape(text)}</p>" if text else "")
 
@@ -40,7 +44,7 @@ def drafts(group, employees_by_id):
     """Return plain and formatted email bodies for the status of the placement."""
     project = group["Project"]
     day = group["Date"]
-    when = f"{_WEEKDAYS[day.weekday()]} {day:%d/%m}"
+    when = day_with_article(day)
     start, end = group["StartTime"], group["EndTime"]
     slot = f"{when}, με ώρα έναρξης {start}"
     work = f"οι εργασίες καθαριότητας για το έργο «{project}»"
