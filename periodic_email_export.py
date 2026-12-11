@@ -29,9 +29,7 @@ def email_rows(tasks, assignments, month, project_names, employees):
         description = ' '.join(task['name'].split())
         project = ' '.join(project_names.get(project_id, 'Άγνωστο έργο').split())
         cleaning = _CLEANING_TASK.fullmatch(description)
-        if description.casefold() in ('υαλοπίνακες', 'υαλοπινάκων'):
-            work = 'καθαριότητας υαλοπινάκων'
-        elif cleaning and 'και' not in description.casefold().split():
+        if cleaning and 'και' not in description.casefold().split():
             work = 'καθαριότητας' + (f' {cleaning[1]}' if cleaning[1] else '')
         else:
             work = ''
@@ -46,16 +44,19 @@ def email_rows(tasks, assignments, month, project_names, employees):
         is_general = task_label in ('ΓΕΝΙΚΟΣ', 'ΓΕΝΙΚΟΣ ΚΑΘΑΡΙΣΜΟΣ', 'ΓΕΝΙΚΗ ΚΑΘΑΡΙΟΤΗΤΑ')
 
         for (day, _), crew_rows in calendar_month_visits(task, by_project.get(project_id, ()), month):
-            visit_work = body_work
             if is_glass:
+                visit_subject = 'καθαριότητας υαλοπινάκων'
                 visit_work = 'έχει προγραμματιστεί καθαρισμός υαλοπινάκων στην εγκατάσταση'
             elif is_general or any(row.get('is_general') for row in crew_rows):
+                visit_subject = 'γενικού'
                 visit_work = 'έχει προγραμματιστεί γενικός στην εγκατάσταση'
+            else:
+                visit_subject, visit_work = subject_work, body_work
             start = min((value for row in crew_rows if (value := mins(row.get('startTime'))) is not None),
                         default=None)
             start_text = (f' με ώρα έναρξης {start // 60:02d}:{start % 60:02d}.' if start is not None else
                           '. Η ώρα έναρξης θα επιβεβαιωθεί.')
-            subject = f'Προγραμματισμός {subject_work} // {project} {day.day}/{day.month}/{day.year}'
+            subject = f'Προγραμματισμός {visit_subject} // {project} {day.day}/{day.month}/{day.year}'
             intro = f'Θα θέλαμε να σας ενημερώσουμε ότι {day_with_article(day)} {visit_work}{start_text}'
             crew = []
             for employee_id in dict.fromkeys(row.get('employeeId') for row in crew_rows):
