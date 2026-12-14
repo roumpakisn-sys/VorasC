@@ -45,13 +45,13 @@
     --gantt-tool-color: var(--gantt-toolbar-ink, var(--gantt-tool-accent-dark));
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle),
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
     border: 1px solid var(--gantt-tool-border);
     border-radius: var(--gantt-toolbar-radius, 12px);
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary,
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"] {
     position: relative;
     min-height: var(--gantt-tool-height, 3rem);
@@ -61,7 +61,7 @@
     border-radius: 11px;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary::before,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary::before,
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"]::before {
     content: "";
     position: absolute;
@@ -80,19 +80,19 @@
     align-items: center;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary p,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary :is(p, .gantt-directory-label),
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
     color: var(--gantt-toolbar-ink, var(--staff-text-strong, #192e48));
     font-weight: 650;
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details[open] > summary,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle)[open] > summary,
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:checked) {
     border-inline-start-color: var(--gantt-toolbar-active-edge, var(--gantt-tool-color));
     background: var(--gantt-tool-highlight);
 }
 
-:is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary:focus-visible,
+:is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary:focus-visible,
 :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:focus-visible) {
     outline: 2px solid var(--gantt-toolbar-focus, var(--gantt-tool-color));
     outline-offset: 2px;
@@ -163,7 +163,7 @@
 }
 
 .st-key-gantt_tool_row :is(
-    :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+    :is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary,
     :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"],
     .st-key-gantt_current_week button
 ) {
@@ -178,7 +178,7 @@
 }
 
 .st-key-gantt_tool_row :is(
-    :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details[open] > summary,
+    :is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle)[open] > summary,
     :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"]:has(input:checked),
     .st-key-gantt_current_week button:active
 ) {
@@ -187,7 +187,7 @@
 
 @media (hover: hover) {
     .st-key-gantt_tool_row :is(
-        :is(.st-key-gantt_tool_search, .st-key-gantt_tool_directory, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details > summary,
+        :is(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details, .gantt-directory-toggle) > summary,
         :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"],
         .st-key-gantt_current_week button
     ):hover {
@@ -238,39 +238,59 @@
     flex: 0 0 var(--gantt-home-width) !important;
 }
 
-.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has([data-testid="stExpander"] > details[open]) {
+.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(:is(.st-key-gantt_tool_search, .st-key-gantt_tool_notes) [data-testid="stExpander"] > details[open]) {
     flex-grow: 3 !important;
 }
 
-.st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory [data-testid="stExpander"] > details[open]) {
-    flex-grow: 8 !important;
+/* Keep the directory mounted below the toolbar. Its trigger stays in its original column. */
+.st-key-gantt_tool_directory details.gantt-directory-toggle {
+    border-color: transparent;
 }
 
-@container gantt-tools (width < 46rem) {
-    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_search) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory [data-testid="stExpander"] > details[open]) {
-        flex-basis: 100% !important;
-    }
+.gantt-directory-toggle > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
 }
 
-@container gantt-tools (min-width: 46rem) {
-    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"] {
-        flex-basis: 7.25rem !important;
-    }
-
-    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"]:has(.st-key-gantt_tool_directory) {
-        flex-basis: calc(100% - var(--gantt-directory-reserved, 31rem)) !important;
-    }
-
-    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(.st-key-gantt_tool_time_group) {
-        --gantt-directory-reserved: 34.25rem;
-    }
-
-    .st-key-gantt_tool_row [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-gantt_tool_directory details[open]) > [data-testid="stColumn"]:has(.st-key-gantt_tool_time_group) {
-        flex-basis: 10.5rem !important;
-    }
+.gantt-directory-toggle > summary::-webkit-details-marker {
+    display: none;
 }
 
-.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary {
+.gantt-directory-toggle > summary::after {
+    content: "";
+    order: -1;
+    flex: none;
+    width: 0.36rem;
+    height: 0.36rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+}
+
+.gantt-directory-toggle[open] > summary::after {
+    transform: rotate(45deg);
+}
+
+.st-key-gantt_directory_panel {
+    box-sizing: border-box;
+    padding: 0.45rem;
+    border: 1px solid var(--staff-line, #DCD8E9);
+    border-radius: 12px;
+    background: var(--staff-surface, #F3F2F7);
+}
+
+[data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
+    display: none;
+}
+
+[data-testid="stLayoutWrapper"]:has(> .st-key-gantt_tool_row .gantt-directory-toggle[open])
+    + [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
+    display: flex;
+}
+
+.st-key-gantt_tool_row :is([data-testid="stExpander"] > details, .gantt-directory-toggle) > summary {
     min-height: calc(var(--gantt-tool-height) - 2px);
 }
 
@@ -280,7 +300,7 @@
     overscroll-behavior-y: contain;
 }
 
-.st-key-gantt_tool_row [data-testid="stExpander"] > details > summary p,
+.st-key-gantt_tool_row :is([data-testid="stExpander"] > details > summary p, .gantt-directory-label),
 .st-key-gantt_tool_row :is(.st-key-gantt_tool_transfer, .st-key-gantt_tool_bulk, .st-key-gantt_tool_time) [data-testid="stCheckbox"] p {
     font-family: var(--staff-ui-font, system-ui, sans-serif);
     font-size: 0.875rem;
@@ -294,7 +314,8 @@
         transition: flex-grow 100ms ease-out, flex-basis 100ms ease-out;
     }
 
-    .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"] {
+    .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"],
+    .st-key-gantt_directory_panel {
         animation: gantt-tool-reveal 220ms ease-out 80ms backwards;
     }
 }
