@@ -7,8 +7,9 @@ import json
 import config
 from assignment_policy import interval
 from availability_rules import mins
-from gantt_staff_transfer import plan_add_to_bar
+from gantt_staff_transfer import plan_add_to_bar, remove_from_bar
 from gantt_time_drag import START_MINUTE, END_MINUTE
+import placement_confirmation
 import placement_hours
 
 
@@ -117,8 +118,11 @@ def _hours(row, delta, start, end, arrival):
     return updates
 
 
-def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, note="", worker=None, replace=None):
+def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, note="",
+         worker=None, replace=None, remove=(), cancel_reason=None):
     """Transform copies of every slot. Do not flatten worker notes or unrelated bar metadata."""
+    if remove and (worker or replace):
+        raise ValueError("Επίλεξε μία ενέργεια προσωπικού.")
     note = note.strip()
     if "[" in note and ":" in note:
         raise ValueError("Γράψε την παρατήρηση χωρίς αγκύλες. Χρησιμοποιούνται για ειδικά πεδία.")
@@ -135,12 +139,18 @@ def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, n
             updates.update(colorName=color, colorHex=config.BASIC_COLORS[color])
         crew = {r.get("employeeId") for r in rows}
         proposed = [dict(row) for row in rows]
-        if worker and (not replace or replace in crew):
+        removed = {eid for eid in remove if eid and eid in crew}
+        stadium = group.get("IsStadium") or group.get("MatchOpponent")
+        if removed:
+            proposed = remove_from_bar(rows, removed)
+            if stadium and not any(r.get("employeeId") for r in proposed):
+                for row in proposed:
+                    row["notes"] = placement_hours.combine_notes(row.get("notes"), None)
+        elif worker and (not replace or replace in crew):
             if group.get("is_cancelled"):
                 raise ValueError(f"{label} · Δεν αλλάζει προσωπικό σε ακυρωμένη βάρδια.")
             if worker in crew:
                 raise ValueError(f"{label} · Ο εργαζόμενος υπάρχει ήδη στη μπάρα.")
-            stadium = group.get("IsStadium") or group.get("MatchOpponent")
             if replace:
                 if stadium:
                     raise ValueError(f"{label} · Άλλαξε το προσωπικό από τις παρουσίες του γηπέδου.")
@@ -155,6 +165,11 @@ def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, n
                             row["notes"] = placement_hours.combine_notes(row.get("notes"), None)
         for row in proposed:
             row.update(updates)
+            if cancel_reason is not None:
+                previous = row.get("cancel_reason") if row.get("is_cancelled") else ""
+                row.update(is_cancelled=True, cancel_reason=cancel_reason.strip() or previous or "")
+                if placement_confirmation.split_notes(row.get("notes"))[1] is not None:
+                    row["notes"] = placement_confirmation.combine_notes(row["notes"], None)
             if note:
                 row["notes"] = " | ".join(filter(None, (row.get("notes"), note)))
         result.append((group, rows, proposed))
@@ -163,7 +178,7 @@ def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, n
     return result
 
 
-def _preview(group, rows, proposed, names):
+def _preview(group, rows, proposed, names, note=""):
     def schedule(row):
         return f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}"
 
@@ -171,29 +186,38 @@ def _preview(group, rows, proposed, names):
         return ", ".join(names.get(r["employeeId"], str(r["employeeId"]))
                          for r in records if r.get("employeeId")) or "Χωρίς προσωπικό"
 
-    old, new = rows[0], proposed[0]
+    old = rows[0]
+    label = {
+        "Ημέρα": group["Date"].strftime("%d/%m"),
+        "Έργο": group.get("ProjectDisplay") or group["Project"],
+        "Ωράριο": schedule(old),
+        "Προσωπικό": crew(rows),
+    }
+    if not proposed:
+        return {**label, "Αλλαγές": "Οριστική διαγραφή μπάρας"}
+    new = proposed[0]
     changes = []
     if schedule(old) != schedule(new):
         changes.append(f"{schedule(old)} → {schedule(new)}")
     if mins(old.get("arrivalTime")) != mins(new.get("arrivalTime")):
         changes.append(f"Προσέλευση {str(new['arrivalTime'])[:5]}")
     if (old.get("colorName"), old.get("colorHex")) != (new.get("colorName"), new.get("colorHex")):
-        changes.append(f"Χρώμα {new['colorName']}")
+        changes.append(f"{old.get('colorName') or 'Προεπιλογή'} → {new['colorName']}")
     if [r.get("employeeId") for r in rows] != [r.get("employeeId") for r in proposed]:
         changes.append(f"Νέα ομάδα · {crew(proposed)}")
-    if old.get("notes") != new.get("notes"):
+    if new.get("is_cancelled") and (not old.get("is_cancelled") or old.get("cancel_reason") != new.get("cancel_reason")):
+        changes.append("Διαγράμμιση" + (f" · {new['cancel_reason']}" if new.get("cancel_reason") else ""))
+    if note:
         changes.append("Προσθήκη παρατήρησης")
-    return {
-        "Ημέρα": group["Date"].strftime("%d/%m"),
-        "Έργο": group.get("ProjectDisplay") or group["Project"],
-        "Ωράριο": schedule(old),
-        "Προσωπικό": crew(rows),
-        "Αλλαγές": " · ".join(changes) or "Καμία",
-    }
+    return {**label, "Αλλαγές": " · ".join(changes) or "Καμία"}
 
 
 def _inputs(st, selected, names, active, key):
-    options = st.pills("Πεδία για αλλαγή", ["Ωράριο", "Προσωπικό", "Χρώμα", "Παρατηρήσεις"],
+    mode = st.radio("Ενέργεια", ["Επεξεργασία", "Μαζική διαγραφή"], horizontal=True, key=f"{key}_action")
+    if mode == "Μαζική διαγραφή":
+        return {"delete_bars": True}, False
+    options = st.pills("Πεδία για αλλαγή",
+                       ["Ωράριο", "Προσωπικό", "Αλλαγή χρώματος", "Διαγράμμιση ως ακυρωμένη", "Παρατηρήσεις"],
                        selection_mode="multi", key=f"{key}_fields")
     values = {}
     if "Ωράριο" in options:
@@ -210,23 +234,36 @@ def _inputs(st, selected, names, active, key):
                     values[field] = value.strftime("%H:%M")
     if "Προσωπικό" in options:
         current = {r["employeeId"] for _, rows in selected for r in rows if r.get("employeeId")}
-        left, right = st.columns(2)
-        source = left.selectbox("Εργαζόμενος προς αντικατάσταση", [None, *sorted(current, key=lambda e: names.get(e, e))],
-                                format_func=lambda e: names.get(e, e) if e else "Προσθήκη σε όλες τις μπάρες",
-                                key=f"{key}_source")
-        values["replace"] = source
-        values["worker"] = right.selectbox("Νέος εργαζόμενος", [e for e in active if e != source],
-                                            format_func=names.get, index=None, placeholder="Επιλογή εργαζομένου",
-                                            key=f"{key}_worker")
-        if source:
-            st.caption("Η αντικατάσταση αφορά μόνο τις μπάρες όπου έχει τοποθετηθεί ο συγκεκριμένος εργαζόμενος.")
-    if "Χρώμα" in options:
+        action = st.radio("Ενέργεια προσωπικού", ["Προσθήκη ή αντικατάσταση", "Αφαίρεση προσωπικού"],
+                          horizontal=True, key=f"{key}_staff_action")
+        if action == "Αφαίρεση προσωπικού":
+            everyone = st.checkbox("Αφαίρεση όλου του προσωπικού", key=f"{key}_everyone")
+            values["remove"] = current if everyone else st.multiselect(
+                "Εργαζόμενοι για αφαίρεση", sorted(current, key=lambda e: names.get(e, e)),
+                format_func=lambda e: names.get(e, e), key=f"{key}_remove")
+            st.caption("Οι μπάρες παραμένουν στο Gantt, ακόμη κι αν μείνουν χωρίς προσωπικό.")
+        else:
+            left, right = st.columns(2)
+            source = left.selectbox("Εργαζόμενος προς αντικατάσταση", [None, *sorted(current, key=lambda e: names.get(e, e))],
+                                    format_func=lambda e: names.get(e, e) if e else "Προσθήκη σε όλες τις μπάρες",
+                                    key=f"{key}_source")
+            values["replace"] = source
+            values["worker"] = right.selectbox("Νέος εργαζόμενος", [e for e in active if e != source],
+                                                format_func=names.get, index=None, placeholder="Επιλογή εργαζομένου",
+                                                key=f"{key}_worker")
+            if source:
+                st.caption("Η αντικατάσταση αφορά μόνο τις μπάρες όπου έχει τοποθετηθεί ο συγκεκριμένος εργαζόμενος.")
+    if "Διαγράμμιση ως ακυρωμένη" in options:
+        values["cancel_reason"] = st.text_input("Αιτία ακύρωσης", key=f"{key}_reason",
+                                                placeholder="Προαιρετική · ισχύει για όλες τις επιλεγμένες μπάρες")
+        st.caption("Με κενή αιτία διατηρείται τυχόν προηγούμενη αιτία ακύρωσης.")
+    if "Αλλαγή χρώματος" in options:
         values["color"] = st.selectbox("Νέο χρώμα", list(config.BASIC_COLORS), index=None,
                                         placeholder="Επιλογή χρώματος", key=f"{key}_color")
     if "Παρατηρήσεις" in options:
         values["note"] = st.text_input("Προσθήκη στις υπάρχουσες παρατηρήσεις", key=f"{key}_note").strip()
-    incomplete = (("Προσωπικό" in options and not values["worker"])
-                  or ("Χρώμα" in options and not values["color"])
+    incomplete = (("Προσωπικό" in options and not (values.get("worker") or values.get("remove")))
+                  or ("Αλλαγή χρώματος" in options and not values["color"])
                   or ("Παρατηρήσεις" in options and not values["note"])
                   or ("Ωράριο" in options and not any(values.get(k) for k in ("start", "end", "arrival", "delta"))))
     return values, incomplete
@@ -263,25 +300,36 @@ def handle_event(event, token, mapping, groups, save, clear_selection):
             return
         st.caption(f"Επιλεγμένες μπάρες · {len(selected)}. Αλλάζουν μόνο τα πεδία που επιλέγεις.")
         values, incomplete = _inputs(st, selected, names, active, key)
+        deleting = values.get("delete_bars", False)
         try:
-            changes = plan(selected, **values)
+            changes = [(g, rows, []) for g, rows in selected] if deleting else plan(selected, **values)
         except ValueError as exc:
             st.error(str(exc))
             return
-        st.dataframe([_preview(*part, names) for part in changes], hide_index=True, width="stretch")
+        st.dataframe([_preview(*part, names, values.get("note")) for part in changes],
+                     hide_index=True, width="stretch")
         changed = [(old, new) for _, old, new in changes if old != new]
+        label = f"Επιβεβαίωση αλλαγών ({len(changed)})"
+        if deleting:
+            st.warning("Η διαγραφή αφαιρεί τις επιλεγμένες μπάρες μαζί με όλες τις τοποθετήσεις τους από το Gantt.")
+            incomplete = not st.checkbox("Επιβεβαιώνω την οριστική διαγραφή των επιλεγμένων μπαρών",
+                                         key=f"{key}_approve_delete")
+            label = f"Οριστική διαγραφή ({len(selected)})"
         cancel, confirm = st.columns(2)
         if cancel.button("Ακύρωση", width="stretch", key=f"{key}_cancel"):
             st.rerun()
             return
-        if not confirm.button(f"Επιβεβαίωση αλλαγών ({len(changed)})", type="primary", width="stretch",
-                              key=f"{key}_confirm", disabled=incomplete or not changed):
+        button_key = f"{key}_delete" if deleting else f"{key}_confirm"
+        confirmed = confirm.button(label, type="primary", width="stretch", key=button_key,
+                                   disabled=incomplete or not changed)
+        if not confirmed or incomplete or not changed:
             return
         before = [row for old, _ in changed for row in old]
         after = [row for _, new in changed for row in new]
-        if save(before, after) is not None:
+        result = save(before, [], delete_bars=True) if deleting else save(before, after)
+        if result is not None:
             clear_selection()
-            st.toast(f"Ενημερωμένες μπάρες · {len(changed)}")
+            st.toast(f"Διαγραμμένες μπάρες · {len(changed)}" if deleting else f"Ενημερωμένες μπάρες · {len(changed)}")
             st.rerun()
 
     review()
