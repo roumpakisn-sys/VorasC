@@ -106,3 +106,69 @@ class BulkEditTests(unittest.TestCase):
             bulk.handle_event(new_event, *args)
             save.assert_called_once()
             reset.assert_called_once()
+
+    def test_selective_and_full_staff_removal_keep_bars_and_preserve_remaining_notes(self):
+        first, second = bulk.plan(self.selected, remove=["e"])
+        self.assertEqual(first[2], [self.rows[1]])
+        self.assertEqual(second[2], [dict(self.rows[2], employeeId="")])
+        first, second = bulk.plan(self.selected, remove=["e", "f"])
+        self.assertEqual(first[2], [dict(self.rows[0], employeeId="")])
+        self.assertEqual(second[2], [dict(self.rows[2], employeeId="")])
+        self.assertEqual(self.selected[0][1], self.rows[:2])
+        self.assertEqual(bulk.plan(self.selected, remove=["g"])[0][2], self.rows[:2])
+
+    def test_cancel_with_reason_and_color_clears_only_pending_customer_status(self):
+        self.selected[0][1][0]["notes"] += " [Επιβεβαίωση πελάτη: αναμονή]"
+        first, second = bulk.plan(self.selected, cancel_reason=" Βροχή ", color="Κόκκινο")
+        changed = first[2] + second[2]
+        for old, new in zip(self.rows, changed):
+            self.assertEqual(new, dict(old, is_cancelled=True, cancel_reason="Βροχή",
+                                       colorName="Κόκκινο", colorHex="#e00000"))
+        previous = [(first[0], first[2])]
+        self.assertEqual(bulk.plan(previous, cancel_reason="")[0][2], first[2])
+        self.assertEqual(bulk.plan(previous, cancel_reason="Άλλος λόγος")[0][2][0]["cancel_reason"], "Άλλος λόγος")
+
+    def test_delete_is_separate_requires_confirmation_and_rechecks_snapshot(self):
+        state = State(current_user="Member", authenticated=True, gantt_bulk_mode=True,
+                      gantt_bulk_visible=self.picked, assignments=self.rows, employees=[])
+        ui = Mock(session_state=state, dialog=lambda *a, **k: lambda f: f)
+        cancel, confirm, save, reset = Mock(), Mock(), Mock(return_value=[]), Mock()
+        ui.columns.return_value = (cancel, confirm)
+        cancel.button.return_value = False
+        confirm.button.return_value = True
+        args = ("token", self.mapping, self.groups, save, reset)
+        with patch.dict("sys.modules", streamlit=ui), patch.object(bulk, "_inputs", return_value=({"delete_bars": True}, False)):
+            ui.checkbox.return_value = False
+            bulk.handle_event(self.event, *args)
+            save.assert_not_called()
+            ui.checkbox.return_value = True
+            state.gantt_bulk_visible = set()
+            bulk.handle_event(self.event.replace("nonce", "stale"), *args)
+            save.assert_not_called()
+            state.gantt_bulk_visible = self.picked
+            bulk.handle_event(self.event.replace("nonce", "confirmed"), *args)
+            save.assert_called_once_with(self.rows[:3], [], delete_bars=True)
+            reset.assert_called_once()
+
+    def test_deletion_requires_exact_receipt_and_never_retries_mutation(self):
+        client = Client(self.rows)
+        with self.assertRaises(AssignmentSaveError):
+            save_changes(client, self.rows[:3], [])
+        with self.assertRaises(AssignmentSaveError):
+            save_changes(client, self.rows[:3], self.rows[:2], delete_bars=True)
+        client.rpc = Mock()
+        def receipt(name, params):
+            if name == "delete_gantt_bars":
+                self.assertEqual(params["p_expected"], self.rows[:3])
+                raise TimeoutError
+            self.assertEqual(name, "assignment_write_result")
+            data = dict(request_id=params["p_request_id"], rows=[], deleted_ids=deleted)
+            return Mock(execute=lambda: SimpleNamespace(data=data))
+        client.rpc.side_effect = receipt
+        deleted = ["a", "b", "d"]
+        with self.assertRaises(AssignmentSaveError):
+            save_changes(client, self.rows[:3], [], delete_bars=True)
+        deleted = ["c", "a", "b"]
+        result = save_changes(client, self.rows[:3], [], delete_bars=True)
+        self.assertEqual(result["deleted_ids"], deleted)
+        self.assertEqual(client.rpc.call_count, 4)

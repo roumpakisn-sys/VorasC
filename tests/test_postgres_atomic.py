@@ -40,6 +40,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
+        cls.db.execute((root / 'sql/gantt_bulk_delete.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
@@ -79,6 +80,36 @@ class PostgresTests(unittest.TestCase):
         return conn.execute('select save_assignment_changes(%s::uuid,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb)',
                             (request or str(uuid.uuid4()), json.dumps(before), json.dumps(after),
                              json.dumps(project) if project else None, json.dumps(context) if context else None)).fetchone()[0]
+
+    def delete_gantt_bars(self, rows, request=None):
+        return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
+                               (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
+
+    def test_bulk_delete_only_reviewed_rows_with_single_receipt(self):
+        expected = self.expected()
+        request = str(uuid.uuid4())
+        self.db.execute("insert into assignments(id) values ('unselected')")
+        result = self.delete_gantt_bars(expected, request)
+        self.assertEqual(result, {"request_id": request, "deleted_ids": ["a", "b"], "rows": []})
+        self.assertEqual(self.delete_gantt_bars(expected, request), result)
+        self.assertEqual(self.db.execute("select id from assignments").fetchall(), [("unselected",)])
+        self.assertEqual(self.db.execute("select record_id from deleted_records order by 1").fetchall(), [("a",), ("b",)])
+        with self.assertRaisesRegex(self.pg.Error, 'reused'):
+            self.delete_gantt_bars(expected[:1], request)
+
+    def test_bulk_delete_rejects_stale_incomplete_and_duplicate_requests(self):
+        expected = self.expected()
+        self.db.execute("update assignments set notes='new' where id='b'")
+        for preview in (expected, [], [expected[0], expected[0]], [expected[0], {"id": "missing"}]):
+            with self.assertRaises(self.pg.Error):
+                self.delete_gantt_bars(preview)
+        self.assertEqual(self.db.execute("select id from assignments order by 1").fetchall(), [("a",), ("b",)])
+        self.assertEqual(self.db.execute("select count(*) from deleted_records").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 0)
+        for role in ("anon", "authenticated"):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s, 'public.delete_gantt_bars(uuid,jsonb)', 'execute')", (role,)
+            ).fetchone()[0])
 
     def periodic_month_rows(self):
         return [row[0] for row in self.db.execute(

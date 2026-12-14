@@ -71,7 +71,7 @@ def confirmed_result(result, request_id, proposed):
     return True
 
 
-def save_changes(client, before, proposed, project=None, *, extra_validation=None):
+def save_changes(client, before, proposed, project=None, *, extra_validation=None, delete_bars=False):
     """Validate fresh data, compare snapshots and commit the entire bar/batch.
 
     The RPC locks the relevant tables and rechecks the validation snapshot.
@@ -79,7 +79,9 @@ def save_changes(client, before, proposed, project=None, *, extra_validation=Non
     """
     if client is None:
         raise AssignmentSaveError('Δεν υπάρχει σύνδεση στη Supabase.')
-    if not proposed or len(proposed) > (80 if before else 5000) or len(before) > 80:
+    if delete_bars and (not before or proposed != [] or project is not None):
+        raise AssignmentSaveError('Η διαγραφή απαιτεί επιλογή μπαρών χωρίς άλλες αλλαγές.')
+    if (not proposed and not delete_bars) or len(proposed) > (80 if before else 5000) or len(before) > 80:
         raise AssignmentSaveError('Όριο: 80 εγγραφές ανά αλλαγή ή 5000 ανά νέα καταχώρηση.')
     if len({str(r['id']) for r in proposed}) != len(proposed) or len({str(r['id']) for r in before}) != len(before):
         raise AssignmentSaveError('Διπλά αναγνωριστικά βαρδιών.')
@@ -108,21 +110,32 @@ def save_changes(client, before, proposed, project=None, *, extra_validation=Non
         raise AssignmentSaveError('Αδυναμία ελέγχου πριν την αποθήκευση. Ελέγξτε ότι εφαρμόστηκε το sql/atomic_assignment_changes.sql.') from exc
 
     request_id = str(uuid.uuid4())
-    params = {
-        'p_request_id': request_id, 'p_expected': remote,
-        'p_records': [{k: serial(v) for k, v in r.items() if k in (*EDIT_FIELDS, 'id')} for r in proposed],
-        'p_project': serial(project), 'p_context': context if changed else None,
-    }
+    rpc = 'delete_gantt_bars' if delete_bars else 'save_assignment_changes'
+    params = {'p_request_id': request_id, 'p_expected': remote}
+    if not delete_bars:
+        params.update({
+            'p_records': [{k: serial(v) for k, v in r.items() if k in (*EDIT_FIELDS, 'id')} for r in proposed],
+            'p_project': serial(project), 'p_context': context if changed else None,
+        })
+
+    def confirmed(result):
+        if not confirmed_result(result, request_id, proposed):
+            return False
+        if not delete_bars:
+            return True
+        deleted = result.get('deleted_ids')
+        return isinstance(deleted, list) and len(deleted) == len(before) and set(deleted) == set(old_by_id)
+
     try:
-        result = client.rpc('save_assignment_changes', params).execute().data
-        if confirmed_result(result, request_id, proposed):
+        result = client.rpc(rpc, params).execute().data
+        if confirmed(result):
             return result
     except Exception:
         pass
     # The request may still be in flight: absence of a receipt is NOT failure proof.
     try:
         result = client.rpc('assignment_write_result', {'p_request_id': request_id}).execute().data
-        if confirmed_result(result, request_id, proposed):
+        if confirmed(result):
             return result
     except Exception:
         pass

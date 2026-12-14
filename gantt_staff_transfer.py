@@ -39,7 +39,7 @@ def apply_drop(value, state, safe_mapping, groups, assignments, save):
         result = "assigned"
     elif target is None:
         before = _rows(source, assignments)
-        after = _remove_from_bar(before, employee_ids)
+        after = remove_from_bar(before, employee_ids)
         result = "unassigned"
     else:
         before, after = plan_transfer(assignments, source, target, employee_ids)
@@ -76,7 +76,7 @@ def _add_to_bar(rows, employee_ids):
     return assigned + [dict(row) for row in vacancies[len(employee_ids):]]
 
 
-def _remove_from_bar(rows, employee_ids):
+def remove_from_bar(rows, employee_ids):
     if not employee_ids or not set(employee_ids) <= {row.get("employeeId") for row in rows}:
         raise ValueError("Επίλεξε εργαζομένους από την αρχική μπάρα.")
     remaining = [dict(row) for row in rows if row.get("employeeId") not in employee_ids]
@@ -95,7 +95,7 @@ def plan_transfer(assignments, source, target, employee_ids):
     if set(source["AssignmentIds"]) & set(target["AssignmentIds"]):
         raise ValueError("Επίλεξε διαφορετική μπάρα προορισμού.")
     selected = list(dict.fromkeys(eid for eid in employee_ids if eid))
-    remaining = _remove_from_bar(source_rows, selected)
+    remaining = remove_from_bar(source_rows, selected)
     destination = [row for row in _add_to_bar(target_rows, selected) if row.get("employeeId")]
     return source_rows + target_rows, remaining + destination
 
