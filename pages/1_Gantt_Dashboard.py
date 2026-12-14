@@ -32,6 +32,7 @@ if not st.session_state.get("authenticated"):
 import config
 import utils
 import gantt_bar_delete
+import gantt_bulk_edit
 import gantt_html
 import gantt_live_view
 import gantt_history
@@ -107,8 +108,14 @@ def select_bar_for_edit(bar_key):
     st.session_state.trigger_scroll = True
 
 
+def exit_bulk_selection():
+    st.session_state.gantt_bulk_mode = False
+    clear_bar_selection()
+
+
 def open_search_result(day, assignment_id):
     clear_bar_selection()
+    st.session_state.gantt_bulk_mode = False
     st.session_state.pop("edit_form_prefill", None)
     st.session_state.view_week_date = day
     st.session_state.date_picker = day
@@ -165,7 +172,7 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
 with st.container(key="gantt_tool_row"):
-    tool_count = 2 if presentation_mode else (5 if is_full_admin else 4)
+    tool_count = 2 if presentation_mode else (6 if is_full_admin else 4)
     tools = st.columns(tool_count, gap="small")
     home_column = tools[-1]
     with tools[0], st.container(key="gantt_tool_search"):
@@ -182,11 +189,13 @@ with st.container(key="gantt_tool_row"):
             )
         if is_full_admin:
             with tools[3], st.container(key="gantt_tool_transfer"):
-                transfer_mode = gantt_staff_transfer.render_mode(clear_bar_selection)
-            with tools[4], st.container(key="gantt_tool_time_group"):
+                transfer_mode = gantt_staff_transfer.render_mode(exit_bulk_selection)
+            with tools[4], st.container(key="gantt_tool_bulk"):
+                bulk_mode = gantt_bulk_edit.render_mode(clear_bar_selection)
+            with tools[5], st.container(key="gantt_tool_time_group"):
                 time_column, home_column = st.columns(2, gap="small", vertical_alignment="center")
             with time_column, st.container(key="gantt_tool_time"):
-                time_mode = gantt_time_drag.render_mode(clear_bar_selection)
+                time_mode = gantt_time_drag.render_mode(exit_bulk_selection)
     with home_column:
         gantt_controls.render_current_week_button(clear_bar_selection)
 
@@ -264,6 +273,12 @@ def handle_chart_click(event, safe_mapping, groups):
 
 
 
+bulk_token = None
+if bulk_mode:
+    seed = st.session_state.setdefault("gantt_bulk_seed", uuid.uuid4().hex)
+    bulk_token = f"{seed}_{st.session_state.detector_version}_{start_of_week}_{int(only_pending)}"
+    detector_key += "_bulk"
+
 staff_drag_token = None
 if transfer_mode:
     staff_drag_token = st.session_state.setdefault("gantt_staff_drag_token", uuid.uuid4().hex)
@@ -278,7 +293,7 @@ gantt_live_view.render(
     opening_search=opening_search_result, on_click=handle_chart_click,
     can_refresh=lambda: transfer_mode or time_mode or not st.session_state.get("clicked_key"),
     only_pending=only_pending, email_menu=True, staff_drag_token=staff_drag_token,
-    time_drag_token=time_drag_token, clear_selection=clear_bar_selection,
+    time_drag_token=time_drag_token, bulk_token=bulk_token, clear_selection=clear_bar_selection,
 )
 
 if st.session_state.get("clicked_key"):

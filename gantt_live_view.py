@@ -7,6 +7,7 @@ import streamlit as st
 from st_click_detector import click_detector
 
 import gantt_bar_delete
+import gantt_bulk_edit
 import gantt_engine
 import gantt_export
 import gantt_filters
@@ -80,7 +81,7 @@ def render_desktop_chart(html, detector_key):
 def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
            initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False,
-           email_menu=False, staff_drag_token=None, time_drag_token=None, clear_selection=None):
+           email_menu=False, staff_drag_token=None, time_drag_token=None, bulk_token=None, clear_selection=None):
     state = st.session_state
     id_prefix = "bar_" if desktop else "mobile_bar_"
     selected_key = "clicked_key" if desktop else "mobile_clicked_key"
@@ -102,7 +103,11 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         missing_result = first_render and opening_search and not focus
         if on_click is not None and state.get(selected_key) != focus:
             focus = None
-        ids = {key: id_prefix + hashlib.md5(key.encode("utf-8")).hexdigest() for key in visible_groups}
+        if bulk_token:
+            ids = gantt_bulk_edit.bar_ids(visible_groups, state.assignments, bulk_token)
+            state.gantt_bulk_visible = frozenset(ids.values())
+        else:
+            ids = {key: id_prefix + hashlib.md5(key.encode("utf-8")).hexdigest() for key in visible_groups}
         absences = stadium_absences(start_of_week)
         day_notes = gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None
         drag_data = gantt_time_drag.drag_metadata(visible_groups, state.assignments) if time_drag_token else None
@@ -124,6 +129,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             focus = transfer_focus()
         html = chart_html(focus, scroll_to_focus=first_render and opening_search)
         click_map = {value: key for key, value in ids.items()}
+        toolbar = gantt_bulk_edit.controls(bulk_token) if bulk_token else ""
 
         def draw_snapshot():
             nonlocal html, focus
@@ -133,13 +139,17 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
             if desktop:
-                clicked = render_desktop_chart(html, detector_key)
+                clicked = render_desktop_chart(toolbar + html, detector_key)
             else:
                 clicked = click_detector(html, key=detector_key)
             handled = gantt_history.handle_click(clicked, click_map, visible_groups) or gantt_bar_delete.handle_click(
                 clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
             )
-            if not handled and on_click is not None:
+            if not handled and bulk_token:
+                gantt_bulk_edit.handle_event(
+                    clicked, bulk_token, click_map, visible_groups, utils.save_assignment_batch, clear_selection,
+                )
+            elif not handled and on_click is not None:
                 on_click(clicked, click_map, groups)
             if desktop:
                 export_html = gantt_time_drag.without_controls(html) if time_drag_token else html
