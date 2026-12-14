@@ -3,6 +3,8 @@ from datetime import timedelta
 import hashlib
 from html import escape
 import json
+from pathlib import Path
+import re
 
 import config
 from assignment_policy import interval
@@ -13,6 +15,14 @@ import placement_confirmation
 import placement_hours
 
 
+DIALOG_CSS = Path(__file__).with_suffix(".css")
+FIELD_ICONS = {
+    "Ωράριο": "schedule",
+    "Προσωπικό": "group",
+    "Αλλαγή χρώματος": "palette",
+    "Διαγράμμιση ως ακυρωμένη": "format_strikethrough",
+    "Παρατηρήσεις": "notes",
+}
 PREFIX = "gantt_bulk:"
 STALE = "Η επιλογή έχει αλλάξει. Επίλεξε ξανά τις μπάρες στο Gantt."
 LIMIT = "Η μαζική αλλαγή χωρά έως 80 εγγραφές προσωπικού. Επίλεξε λιγότερες μπάρες."
@@ -178,46 +188,92 @@ def plan(selected, *, delta=0, start=None, end=None, arrival=None, color=None, n
     return result
 
 
+def _selection_html(selected):
+    days = [group["Date"] for group, _ in selected]
+    first, last = min(days), max(days)
+    dates = f"{last:%d/%m/%Y}" if first == last else f"{first:%d/%m} – {last:%d/%m/%Y}"
+    count = "1 επιλεγμένη μπάρα" if len(selected) == 1 else f"{len(selected)} επιλεγμένες μπάρες"
+    return (
+        '<header class="gb-selection">'
+        f'<strong>{count}</strong><span>{dates}</span></header>'
+    )
+
+
+def _swatch(color):
+    if not re.fullmatch(r"#[a-fA-F0-9]{6}", str(color)):
+        return ""
+    return f'<i class="gb-swatch" aria-hidden="true" style="background-color:{color}"></i>'
+
+
 def _preview(group, rows, proposed, names, note=""):
     def schedule(row):
-        return f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}"
+        return escape(f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}")
 
     def crew(records):
-        return ", ".join(names.get(r["employeeId"], str(r["employeeId"]))
-                         for r in records if r.get("employeeId")) or "Χωρίς προσωπικό"
+        members = [str(names.get(r["employeeId"], r["employeeId"])) for r in records if r.get("employeeId")]
+        return escape(", ".join(members) or "Χωρίς προσωπικό")
 
     old = rows[0]
-    label = {
-        "Ημέρα": group["Date"].strftime("%d/%m"),
-        "Έργο": group.get("ProjectDisplay") or group["Project"],
-        "Ωράριο": schedule(old),
-        "Προσωπικό": crew(rows),
-    }
-    if not proposed:
-        return {**label, "Αλλαγές": "Οριστική διαγραφή μπάρας"}
-    new = proposed[0]
+    day = group["Date"]
+    weekday = ("Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ")[day.weekday()]
+    project = escape(str(group.get("ProjectDisplay") or group["Project"]))
+    mark = _swatch(group.get("ColorHex") or old.get("colorHex"))
     changes = []
-    if schedule(old) != schedule(new):
-        changes.append(f"{schedule(old)} → {schedule(new)}")
-    if mins(old.get("arrivalTime")) != mins(new.get("arrivalTime")):
-        changes.append(f"Προσέλευση {str(new['arrivalTime'])[:5]}")
-    if (old.get("colorName"), old.get("colorHex")) != (new.get("colorName"), new.get("colorHex")):
-        changes.append(f"{old.get('colorName') or 'Προεπιλογή'} → {new['colorName']}")
-    if [r.get("employeeId") for r in rows] != [r.get("employeeId") for r in proposed]:
-        changes.append(f"Νέα ομάδα · {crew(proposed)}")
-    if new.get("is_cancelled") and (not old.get("is_cancelled") or old.get("cancel_reason") != new.get("cancel_reason")):
-        changes.append("Διαγράμμιση" + (f" · {new['cancel_reason']}" if new.get("cancel_reason") else ""))
-    if note:
-        changes.append("Προσθήκη παρατήρησης")
-    return {**label, "Αλλαγές": " · ".join(changes) or "Καμία"}
+    if not proposed:
+        changes.append("Οριστική διαγραφή μπάρας")
+    else:
+        new = proposed[0]
+        if schedule(old) != schedule(new):
+            changes.append(f"{schedule(old)} → {schedule(new)}")
+        if mins(old.get("arrivalTime")) != mins(new.get("arrivalTime")):
+            changes.append(f"Προσέλευση {escape(str(new['arrivalTime'])[:5])}")
+        if (old.get("colorName"), old.get("colorHex")) != (new.get("colorName"), new.get("colorHex")):
+            previous = escape(str(old.get("colorName") or "Προεπιλογή"))
+            color = escape(str(new.get("colorName") or "Προεπιλογή"))
+            changes.append(f'{previous} → {_swatch(new.get("colorHex"))}{color}')
+        if [r.get("employeeId") for r in rows] != [r.get("employeeId") for r in proposed]:
+            changes.append(f"Νέα ομάδα · {crew(proposed)}")
+        if new.get("is_cancelled") and (not old.get("is_cancelled") or old.get("cancel_reason") != new.get("cancel_reason")):
+            reason = escape(str(new.get("cancel_reason") or ""))
+            changes.append("Διαγράμμιση" + (f" · {reason}" if reason else ""))
+        if note:
+            changes.append(f"Παρατήρηση · {escape(note)}")
+    details = "".join(f"<li>{change}</li>" for change in changes)
+    status = f"<ul>{details}</ul>" if changes else '<span class="gb-muted">Καμία</span>'
+    return (
+        f'<tr><td data-label="Ημέρα"><time datetime="{day.isoformat()}">{weekday} {day:%d/%m}</time></td>'
+        f'<th scope="row" data-label="Έργο">{mark}{project}</th>'
+        f'<td data-label="Ωράριο">{schedule(old)}</td>'
+        f'<td data-label="Προσωπικό">{crew(rows)}</td>'
+        f'<td data-label="Αλλαγές">{status}</td></tr>'
+    )
+
+
+def _preview_html(changes, names, note, deleting):
+    count = sum(before != after for _, before, after in changes)
+    body = "".join(_preview(*part, names, note) for part in changes)
+    title = "Προεπισκόπηση διαγραφής" if deleting else "Προεπισκόπηση αλλαγών"
+    return (
+        f'<section class="gb-review{" gb-delete" if deleting else ""}">'
+        f'<header><strong>{title}</strong><span role="status">{count} από {len(changes)}</span></header>'
+        f'<div class="gb-scroll" tabindex="0" role="region" aria-label="{title}">'
+        '<table><thead><tr><th scope="col">Ημέρα</th><th scope="col">Έργο</th>'
+        '<th scope="col">Ωράριο</th><th scope="col">Προσωπικό</th>'
+        f'<th scope="col">Αλλαγές</th></tr></thead><tbody>{body}</tbody></table></div></section>'
+    )
 
 
 def _inputs(st, selected, names, active, key):
-    mode = st.radio("Ενέργεια", ["Επεξεργασία", "Μαζική διαγραφή"], horizontal=True, key=f"{key}_action")
+    actions, summary = st.columns(2, vertical_alignment="center")
+    mode = actions.radio("Ενέργεια", ["Επεξεργασία", "Μαζική διαγραφή"], horizontal=True,
+                         label_visibility="collapsed", key=f"{key}_action")
+    summary.html(_selection_html(selected))
     if mode == "Μαζική διαγραφή":
         return {"delete_bars": True}, False
-    options = st.pills("Πεδία για αλλαγή",
-                       ["Ωράριο", "Προσωπικό", "Αλλαγή χρώματος", "Διαγράμμιση ως ακυρωμένη", "Παρατηρήσεις"],
+    st.html('<div class="gb-fields"><strong>Πεδία για αλλαγή</strong>'
+            '<span>Μπορείς να επιλέξεις περισσότερα από ένα.</span></div>')
+    options = st.pills("Πεδία για αλλαγή", list(FIELD_ICONS), label_visibility="collapsed",
+                       format_func=lambda field: f":material/{FIELD_ICONS[field]}: {field}",
                        selection_mode="multi", key=f"{key}_fields")
     values = {}
     if "Ωράριο" in options:
@@ -298,7 +354,7 @@ def handle_event(event, token, mapping, groups, save, clear_selection):
         if not allowed() or not picked.issubset(state.get("gantt_bulk_visible", ())):
             st.warning(STALE)
             return
-        st.caption(f"Επιλεγμένες μπάρες · {len(selected)}. Αλλάζουν μόνο τα πεδία που επιλέγεις.")
+        st.html(DIALOG_CSS)
         values, incomplete = _inputs(st, selected, names, active, key)
         deleting = values.get("delete_bars", False)
         try:
@@ -306,12 +362,12 @@ def handle_event(event, token, mapping, groups, save, clear_selection):
         except ValueError as exc:
             st.error(str(exc))
             return
-        st.dataframe([_preview(*part, names, values.get("note")) for part in changes],
-                     hide_index=True, width="stretch")
+        st.html(_preview_html(changes, names, values.get("note"), deleting))
         changed = [(old, new) for _, old, new in changes if old != new]
         label = f"Επιβεβαίωση αλλαγών ({len(changed)})"
         if deleting:
-            st.warning("Η διαγραφή αφαιρεί τις επιλεγμένες μπάρες μαζί με όλες τις τοποθετήσεις τους από το Gantt.")
+            st.html('<aside class="gb-warning" role="alert">Η διαγραφή αφαιρεί τις επιλεγμένες μπάρες '
+                    'μαζί με όλες τις τοποθετήσεις τους από το Gantt.</aside>')
             incomplete = not st.checkbox("Επιβεβαιώνω την οριστική διαγραφή των επιλεγμένων μπαρών",
                                          key=f"{key}_approve_delete")
             label = f"Οριστική διαγραφή ({len(selected)})"
@@ -321,6 +377,7 @@ def handle_event(event, token, mapping, groups, save, clear_selection):
             return
         button_key = f"{key}_delete" if deleting else f"{key}_confirm"
         confirmed = confirm.button(label, type="primary", width="stretch", key=button_key,
+                                   icon=":material/delete:" if deleting else ":material/check:",
                                    disabled=incomplete or not changed)
         if not confirmed or incomplete or not changed:
             return
