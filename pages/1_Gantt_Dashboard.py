@@ -171,41 +171,42 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
     on_change=clear_bar_selection,
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
-with st.container(key="gantt_tool_row"):
-    tool_count = 2 if presentation_mode else (6 if is_full_admin else 4)
-    tools = st.columns(tool_count, gap="small")
-    home_column = tools[-1]
-    with tools[0], st.container(key="gantt_tool_search"):
-        gantt_search.render_schedule_search(
-            st.session_state, get_local_today(), open_search_result,
-            key="desktop_search", label="Αναζήτηση σε όλο το πρόγραμμα",
-        )
-    if not presentation_mode:
-        with tools[1], st.container(key="gantt_tool_directory"):
-            st.html(
-                '<details class="gantt-directory-toggle"><summary>'
-                '<span class="gantt-directory-label">Ευρετήριο υπαλλήλων</span>'
-                '</summary></details>'
+with st.container(key="gantt_tools"):
+    with st.container(key="gantt_tool_row"):
+        tool_count = 2 if presentation_mode else (6 if is_full_admin else 4)
+        tools = st.columns(tool_count, gap="small")
+        home_column = tools[-1]
+        with tools[0], st.container(key="gantt_tool_search"):
+            gantt_search.render_schedule_search(
+                st.session_state, get_local_today(), open_search_result,
+                key="desktop_search", label="Αναζήτηση σε όλο το πρόγραμμα",
             )
-        with tools[2]:
-            gantt_notes.render(
-                utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin,
-            )
-        if is_full_admin:
-            with tools[3], st.container(key="gantt_tool_transfer"):
-                transfer_mode = gantt_staff_transfer.render_mode(exit_bulk_selection)
-            with tools[4], st.container(key="gantt_tool_bulk"):
-                bulk_mode = gantt_bulk_edit.render_mode(clear_bar_selection)
-            with tools[5], st.container(key="gantt_tool_time_group"):
-                time_column, home_column = st.columns(2, gap="small", vertical_alignment="center")
-            with time_column, st.container(key="gantt_tool_time"):
-                time_mode = gantt_time_drag.render_mode(exit_bulk_selection)
-    with home_column:
-        gantt_controls.render_current_week_button(clear_bar_selection)
+        if not presentation_mode:
+            with tools[1], st.container(key="gantt_tool_directory"):
+                st.html(
+                    '<details class="gantt-directory-toggle"><summary>'
+                    '<span class="gantt-directory-label">Ευρετήριο υπαλλήλων</span>'
+                    '</summary></details>'
+                )
+            with tools[2]:
+                gantt_notes.render(
+                    utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin,
+                )
+            if is_full_admin:
+                with tools[3], st.container(key="gantt_tool_transfer"):
+                    transfer_mode = gantt_staff_transfer.render_mode(exit_bulk_selection)
+                with tools[4], st.container(key="gantt_tool_bulk"):
+                    bulk_mode = gantt_bulk_edit.render_mode(clear_bar_selection)
+                with tools[5], st.container(key="gantt_tool_time_group"):
+                    time_column, home_column = st.columns(2, gap="small", vertical_alignment="center")
+                with time_column, st.container(key="gantt_tool_time"):
+                    time_mode = gantt_time_drag.render_mode(exit_bulk_selection)
+        with home_column:
+            gantt_controls.render_current_week_button(clear_bar_selection)
 
-if not presentation_mode:
-    with st.container(key="gantt_directory_panel"):
-        employee_directory.render(st.session_state.employees)
+    if not presentation_mode:
+        with st.container(key="gantt_directory_panel"):
+            employee_directory.render(st.session_state.employees)
 
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(
@@ -353,7 +354,7 @@ def _scroll_to_placement_form(heading_id):
             const parent = window.parent;
             const heading = parent.document.getElementById({heading_id!r});
             if (!heading) return;
-            const toolbar = parent.document.querySelector('.st-key-gantt_tool_row');
+            const toolbar = parent.document.querySelector('.st-key-gantt_tools');
             if (toolbar) {{
                 const top = parseFloat(parent.getComputedStyle(toolbar.parentElement).top) || 0;
                 heading.style.scrollMarginBlockStart = (top + toolbar.offsetHeight + 8) + 'px';
