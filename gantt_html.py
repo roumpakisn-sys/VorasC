@@ -866,7 +866,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
         today_attr = " data-today" if is_today else ""
         html += (
-            f"<div class='gantt-calendar-row'{today_attr} style='--gantt-row-bg: {bg_color_row}; min-height: {row_height}px;'>"
+            f"<div class='gantt-calendar-row' data-gantt-day='{curr_date.isoformat()}'{today_attr} "
+            f"style='--gantt-row-bg: {bg_color_row}; min-height: {row_height}px;'>"
             f"<div class='gantt-calendar-side'{unassign_attr}>{label_html}</div>"
             "<div class='gantt-timeline-row'>"
         )
@@ -1177,8 +1178,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         window.ganttDragCleanup = null;
       }
 
-      var savedScrollLeft = sessionStorage.getItem('ganttScrollLeft');
-      var savedScrollTop = sessionStorage.getItem('ganttScrollTop');
+      var savedScrollLeft = null;
+      var savedScrollTop = null;
+      var savedDay = null;
+      try {
+        savedScrollLeft = sessionStorage.getItem('ganttScrollLeft');
+        savedScrollTop = sessionStorage.getItem('ganttScrollTop');
+        savedDay = JSON.parse(sessionStorage.getItem('ganttStaffScrollDay') || 'null');
+      } catch (e) {
+        // The chart can still render when browser storage is unavailable.
+      }
 
       var target = s.querySelector('[data-gantt-search-target]');
       if (target) {
@@ -1192,8 +1201,15 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           s.scrollLeft = s.scrollWidth * 0.10;
       }
 
-      if (!target && savedScrollTop !== null) {
+      if (!target) {
+        var savedRow = s.dataset.staffDragToken && savedDay &&
+          /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(savedDay.date) && Number.isFinite(savedDay.offset)
+          ? s.querySelector('[data-gantt-day="' + savedDay.date + '"]') : null;
+        if (savedRow) {
+          s.scrollTop += savedRow.getBoundingClientRect().top - s.getBoundingClientRect().top + savedDay.offset;
+        } else if (savedScrollTop !== null) {
           s.scrollTop = parseFloat(savedScrollTop);
+        }
       }
 
       var isDown = false;
@@ -1259,12 +1275,34 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         paintPicks();
       }
 
+      function saveScroll(day) {
+        clearTimeout(onScroll._t);
+        if (s.isConnected === false) return;
+        var anchor = day && {
+          date: day.dataset.ganttDay,
+          offset: s.getBoundingClientRect().top - day.getBoundingClientRect().top
+        };
+        try {
+          sessionStorage.setItem('ganttScrollLeft', String(s.scrollLeft));
+          sessionStorage.setItem('ganttScrollTop', String(s.scrollTop));
+          sessionStorage.setItem('ganttStaffScrollDay', JSON.stringify(anchor || null));
+        } catch (e) {
+          // Scrolling and dragging still work without browser storage.
+        }
+      }
+
       function onScroll() {
         hideBarActions();
         clearTimeout(onScroll._t);
         onScroll._t = setTimeout(function() {
-          sessionStorage.setItem('ganttScrollLeft', String(s.scrollLeft));
-          sessionStorage.setItem('ganttScrollTop', String(s.scrollTop));
+          var day = null;
+          if (s.dataset.staffDragToken) {
+            var top = s.getBoundingClientRect().top;
+            day = Array.from(s.querySelectorAll('[data-gantt-day]')).find(function(row) {
+              return row.getBoundingClientRect().bottom > top;
+            });
+          }
+          saveScroll(day);
         }, 100);
       }
 
@@ -1416,6 +1454,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         e.stopPropagation();
         var eventLink = document.querySelector('[data-staff-drop-event]');
         if (eventLink) {
+          // Send the viewport to the next render before the component is replaced.
+          saveScroll(e.target.closest('[data-gantt-day]'));
           eventLink.id = 'gantt_staff_drop:' + encodeURIComponent(JSON.stringify({
             token: s.dataset.staffDragToken, source: staffDrag.source,
             target: destination.id || null, employee: staffDrag.employee,
@@ -1829,6 +1869,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (barClickEvent && barClickEvent.onclick) {
           e.preventDefault();
           e.stopPropagation();
+          if (s.dataset.staffDragToken) saveScroll(link.closest('[data-gantt-day]'));
           var nonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
           barClickEvent.id = barClickEvent.dataset.ganttBarClickEvent + link.id + ':' + nonce;
           barClickEvent.click();
@@ -1900,6 +1941,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       window.ganttDragCleanup = function () {
         if (themeObserver) themeObserver.disconnect();
+        clearTimeout(onScroll._t);
         hideBarActions();
         s.removeEventListener('scroll', onScroll);
         s.removeEventListener('pointerdown', hidePreview, true);

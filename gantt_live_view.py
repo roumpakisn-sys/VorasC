@@ -85,11 +85,11 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
     state = st.session_state
     id_prefix = "bar_" if desktop else "mobile_bar_"
     selected_key = "clicked_key" if desktop else "mobile_clicked_key"
-    search_target = state.get(f"{search_prefix}_search_target")
     if opening_search is None:
         opening_search = state.pop(f"{search_prefix}_search_pending", False)
 
     def build(*, first_render):
+        search_target = state.get(f"{search_prefix}_search_target")
         delete_menu = on_click is not None and not presentation_mode and gantt_bar_delete.can_delete(state)
         if first_render and initial_week is not None:
             _, groups, export_data = initial_week
@@ -155,8 +155,12 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 export_html = gantt_time_drag.without_controls(html) if time_drag_token else html
                 gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
             if staff_drag_token:
+                def reset_transfer():
+                    clear_selection()
+                    utils.rebuild_schedule_indexes()
+
                 gantt_staff_transfer.render_transfer(
-                    groups, state.assignments, state.employees, utils.save_assignment_batch, clear_selection,
+                    groups, state.assignments, state.employees, utils.save_assignment_batch, reset_transfer,
                 )
 
         return draw_snapshot
@@ -166,4 +170,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             state.pop("gantt_stadium_absences", None)
             state.pop(gantt_notes.CACHE_KEY, None)
 
-    gantt_live_sync.render_live_view(utils.supabase, build=build, refresh=refresh, can_refresh=can_refresh)
+    gantt_live_sync.render_live_view(
+        utils.supabase, build=build, refresh=refresh, can_refresh=can_refresh,
+        local_revision=(lambda: state.get("local_gantt_version", 0)) if staff_drag_token else None,
+    )

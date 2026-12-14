@@ -130,6 +130,17 @@ def render_mode(clear_selection):
     )
 
 
+def rerun_chart():
+    import streamlit as st
+    from streamlit.errors import StreamlitAPIException
+
+    try:
+        st.rerun(scope="fragment")
+    except StreamlitAPIException:
+        # A retained widget event can also arrive during a full page run.
+        st.rerun()
+
+
 def render_transfer(groups, assignments, employees, save, clear_selection):
     import streamlit as st
 
@@ -202,4 +213,4 @@ def render_transfer(groups, assignments, employees, save, clear_selection):
         state["gantt_transfer_reset"] = True
         clear_selection()
         st.toast(f"Μεταφέρθηκαν {len(selected)} εργαζόμενοι.")
-        st.rerun()
+        rerun_chart()

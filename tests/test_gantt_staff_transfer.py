@@ -316,6 +316,7 @@ const displayClasses = () => {
 };
 const source = {id:'bar-0'};
 const target = {id:'bar-1', classList:displayClasses()};
+const day = {dataset:{ganttDay:'2026-11-18'},getBoundingClientRect(){return {top:37};}};
 const chip = {dataset:{employee:'e'},classList:displayClasses(),closest(){return source;}};
 let reported;
 const link = {click(){reported = this.id;}};
@@ -324,7 +325,8 @@ const surface = {
   querySelector(){return null;},contains(el){return el === source;},getBoundingClientRect(){return {left:0,right:600,top:0,bottom:500};},
   addEventListener(type,fn){handlers[type] = fn;},removeEventListener(){}
 };
-global.sessionStorage = {getItem(){return null;},setItem(){}};
+const scrollStorage = {};
+global.sessionStorage = {getItem(key){return scrollStorage[key] || null;},setItem(key,value){scrollStorage[key] = value;}};
 global.window = {addEventListener(){},removeEventListener(){}};
 global.document = {
   body:{style:{}},getElementById(id){return id === 'gantt-master-container' ? surface : null;},
@@ -344,10 +346,17 @@ handlers.dragstart(e);
 assert.strictEqual(prevented,false);
 assert.strictEqual(e.dataTransfer.effectAllowed,'move');
 assert.ok(chip.classList.contains('gantt-drag-origin'));
-const dest = {...e,target:{closest(){return target;}},clientX:300,clientY:250};
+const dest = {...e,target:{closest(selector){
+  return selector === '[data-gantt-day]' ? day : target;
+}},clientX:300,clientY:250};
 handlers.dragover(dest);
 assert.ok(target.classList.contains('gantt-drop-hover'));
+surface.scrollTop = 850;
+surface.scrollLeft = 240;
 handlers.drop(dest);
+assert.strictEqual(scrollStorage.ganttScrollTop, '850');
+assert.strictEqual(scrollStorage.ganttScrollLeft, '240');
+assert.deepStrictEqual(JSON.parse(scrollStorage.ganttStaffScrollDay), {date:'2026-11-18',offset:-37});
 assert.ok(!target.classList.contains('gantt-drop-hover'));
 assert.ok(!chip.classList.contains('gantt-drag-origin'));
 assert.ok(reported.startsWith('gantt_staff_drop:'));

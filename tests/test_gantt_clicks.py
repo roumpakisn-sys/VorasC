@@ -28,13 +28,16 @@ class DesktopGanttClicks(unittest.TestCase):
         )
         self.state = State(detector_version=0, edit_form_prefill={"notes": "Old draft"})
         self.rerun = Mock()
+        self.rerun_chart = Mock()
         self.pick = Mock()
         self.groups = {"group-1": {}, "group-2": {}}
         self.mapping = {"bar_1": "group-1", "bar_2": "group-2"}
         self.env = {
             "st": SimpleNamespace(session_state=self.state, rerun=self.rerun),
             "gantt_html": SimpleNamespace(BAR_CLICK_PREFIX=prefix),
-            "gantt_staff_transfer": SimpleNamespace(DROP_PREFIX="gantt_staff_drop:", pick_bar=self.pick),
+            "gantt_staff_transfer": SimpleNamespace(
+                DROP_PREFIX="gantt_staff_drop:", pick_bar=self.pick, rerun_chart=self.rerun_chart,
+            ),
             "gantt_time_drag": SimpleNamespace(DROP_PREFIX="gantt_time_drop:"),
             "transfer_mode": False,
             "time_mode": False,
@@ -72,6 +75,8 @@ class DesktopGanttClicks(unittest.TestCase):
         self.env["transfer_mode"] = True
         self.click("bar_2", "first")
         self.pick.assert_called_once_with(self.state, "group-2", self.groups)
+        self.rerun_chart.assert_called_once()
+        self.rerun.assert_not_called()
         self.assertNotIn("edit_bar_select_widget", self.state)
 
     def test_click_for_a_bar_outside_the_snapshot_is_ignored(self):
