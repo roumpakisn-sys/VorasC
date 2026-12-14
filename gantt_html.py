@@ -1217,6 +1217,48 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var previewAnchor = null;
       var previewTimer;
 
+      // Pick locally so clicking several bars never reruns Streamlit.
+      var bulk = document.getElementById('gantt-bulk-tools');
+      if (bulk) {
+        var scope = bulk.dataset.ganttBulk;
+        var edit = bulk.querySelector('[data-edit]');
+        var clear = bulk.querySelector('[data-clear]');
+        var count = bulk.querySelector('output');
+        var bulkEvent = bulk.querySelector('a');
+        var picked = window.ganttPicks;
+        if (!picked || picked.scope !== scope) {
+          picked = window.ganttPicks = {scope: scope, ids: new Set(), stale: false};
+        }
+        var bars = new Map();
+        s.querySelectorAll('a.mygantt-bar').forEach(function(bar) {
+          bars.set(bar.id, bar);
+          bar.setAttribute('role', 'button');
+        });
+        if (Array.from(picked.ids).some(function(id) { return !bars.has(id); })) {
+          picked.ids.clear();
+          picked.stale = true;
+        }
+        var paintPicks = function() {
+          count.textContent = String(picked.ids.size);
+          edit.disabled = clear.disabled = !picked.ids.size;
+          bulk.querySelector('[data-stale]').hidden = !picked.stale;
+          bars.forEach(function(bar, id) {
+            bar.setAttribute('aria-pressed', String(picked.ids.has(id)));
+          });
+        };
+        clear.onclick = function() {
+          picked.ids.clear();
+          paintPicks();
+        };
+        edit.onclick = function() {
+          if (!picked.ids.size || !bulkEvent.onclick) return;
+          var stamp = Date.now().toString(36) + Math.random().toString(36).slice(2);
+          bulkEvent.id = scope + ':' + stamp + ':' + Array.from(picked.ids).join(',');
+          bulkEvent.click();
+        };
+        paintPicks();
+      }
+
       function onScroll() {
         hideBarActions();
         clearTimeout(onScroll._t);
@@ -1693,6 +1735,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onMenuKeyDown(e) {
+        if (bulk && e.key === ' ' && findActionBar(e.target)) {
+          e.preventDefault();
+          if (!e.repeat) findActionBar(e.target).click();
+          return;
+        }
         if (!menu) {
           if (e.key === 'Escape' && previewAnchor) hidePreview();
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onBarContextMenu(e);
@@ -1768,6 +1815,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if (e.detail && (window.gIsDragging || moved || Date.now() < blockBarClickUntil)) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+        if (bulk) {
+          e.preventDefault();
+          e.stopPropagation();
+          picked.stale = false;
+          if (!picked.ids.delete(link.id)) picked.ids.add(link.id);
+          paintPicks();
           return;
         }
         // Keep the bar ID stable for drag and search, and let the detector send a new event per click.
