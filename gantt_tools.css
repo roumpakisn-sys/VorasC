@@ -275,6 +275,8 @@
 
 .st-key-gantt_directory_panel {
     box-sizing: border-box;
+    min-block-size: 0;
+    align-self: start;
     padding: 0.45rem;
     border: 1px solid var(--staff-line, #DCD8E9);
     border-radius: 12px;
@@ -283,11 +285,13 @@
 
 [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
     display: none;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: clip;
 }
 
 [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_tool_row .gantt-directory-toggle[open])
     + [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
-    display: flex;
+    display: grid;
 }
 
 .st-key-gantt_tool_row :is([data-testid="stExpander"] > details, .gantt-directory-toggle) > summary {
@@ -314,10 +318,19 @@
         transition: flex-grow 100ms ease-out, flex-basis 100ms ease-out;
     }
 
-    .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"],
-    .st-key-gantt_directory_panel {
+    .st-key-gantt_tool_row [data-testid="stExpander"] > details[open] > [data-testid="stExpanderDetails"] {
         animation: gantt-tool-reveal 220ms ease-out 80ms backwards;
     }
+
+    [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_tool_row .gantt-directory-toggle[open])
+        + [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
+        animation: gantt-directory-expand 340ms ease-out;
+    }
+}
+
+@keyframes gantt-directory-expand {
+    from { grid-template-rows: minmax(0, 0fr); }
+    to { grid-template-rows: minmax(0, 1fr); }
 }
 
 @keyframes gantt-tool-reveal {
