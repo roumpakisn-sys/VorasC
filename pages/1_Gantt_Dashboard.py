@@ -182,7 +182,11 @@ with st.container(key="gantt_tool_row"):
         )
     if not presentation_mode:
         with tools[1], st.container(key="gantt_tool_directory"):
-            employee_directory.render(st.session_state.employees)
+            st.html(
+                '<details class="gantt-directory-toggle"><summary>'
+                '<span class="gantt-directory-label">Ευρετήριο υπαλλήλων</span>'
+                '</summary></details>'
+            )
         with tools[2]:
             gantt_notes.render(
                 utils.supabase, start_of_week, st.session_state.view_week_date, "gantt", editable=is_full_admin,
@@ -198,6 +202,10 @@ with st.container(key="gantt_tool_row"):
                 time_mode = gantt_time_drag.render_mode(exit_bulk_selection)
     with home_column:
         gantt_controls.render_current_week_button(clear_bar_selection)
+
+if not presentation_mode:
+    with st.container(key="gantt_directory_panel"):
+        employee_directory.render(st.session_state.employees)
 
 if presentation_mode or not is_full_admin:
     gantt_live_view.render(

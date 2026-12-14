@@ -186,14 +186,13 @@ def _component():
 def render(employees):
     import streamlit as st
 
-    with st.expander("Ευρετήριο υπαλλήλων"):
-        _component()(
-            key=_COMPONENT_KEY,
-            data={
-                "employees": directory_rows(employees),
-                "positions": _POSITIONS,
-                "statuses": _STATUSES,
-                "response": st.session_state.pop(_RESPONSE_KEY, None),
-            },
-            on_save_change=_on_save,
-        )
+    _component()(
+        key=_COMPONENT_KEY,
+        data={
+            "employees": directory_rows(employees),
+            "positions": _POSITIONS,
+            "statuses": _STATUSES,
+            "response": st.session_state.pop(_RESPONSE_KEY, None),
+        },
+        on_save_change=_on_save,
+    )
