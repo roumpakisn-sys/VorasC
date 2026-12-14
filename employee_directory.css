@@ -32,7 +32,16 @@
 * { box-sizing: border-box; }
 .directory {
   container: employee-directory / inline-size;
-  margin: 0; padding: 3px; color: var(--ink); font: 14px/1.45 var(--staff-ui-font, system-ui, sans-serif);
+  margin: 0;
+  padding: calc(0.45rem + 3px);
+  border: 1px solid var(--staff-line, #DCD8E9);
+  border-radius: 12px;
+  background: var(--staff-surface, #F3F2F7);
+  color: var(--ink);
+  font: 14px/1.45 var(--staff-ui-font, system-ui, sans-serif);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .directory { transition: display var(--gantt-directory-motion, 0ms) allow-discrete; }
 }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
