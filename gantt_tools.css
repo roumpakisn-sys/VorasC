@@ -274,16 +274,12 @@
 }
 
 .st-key-gantt_directory_panel {
-    box-sizing: border-box;
     min-block-size: 0;
     align-self: start;
-    padding: 0.45rem;
-    border: 1px solid var(--staff-line, #DCD8E9);
-    border-radius: 12px;
-    background: var(--staff-surface, #F3F2F7);
 }
 
 [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
+    --gantt-directory-motion: 340ms;
     display: none;
     grid-template-rows: minmax(0, 0fr);
     overflow: clip;
@@ -291,6 +287,8 @@
 
 [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_tool_row .gantt-directory-toggle[open])
     + [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
+    /* The directory defaults to hidden even if this stylesheet is remounted. */
+    --gantt-directory-content-display: block;
     display: grid;
     grid-template-rows: minmax(0, 1fr);
 }
@@ -324,7 +322,8 @@
     }
 
     [data-testid="stLayoutWrapper"]:has(> .st-key-gantt_directory_panel) {
-        transition: grid-template-rows 340ms ease-out, display 340ms allow-discrete;
+        transition: grid-template-rows var(--gantt-directory-motion) ease-out,
+            display var(--gantt-directory-motion) allow-discrete;
     }
 
     @starting-style {
