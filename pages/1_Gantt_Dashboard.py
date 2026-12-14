@@ -249,12 +249,13 @@ def handle_chart_click(event, safe_mapping, groups):
         else:
             if result:
                 clear_bar_selection()
+                utils.rebuild_schedule_indexes()
                 st.toast({
                     "assigned": "Ο εργαζόμενος προστέθηκε στη μπάρα.",
                     "unassigned": "Ο εργαζόμενος αφαιρέθηκε από τη βάρδια.",
                     "moved": "Ο εργαζόμενος μεταφέρθηκε.",
                 }[result])
-                st.rerun()
+                gantt_staff_transfer.rerun_chart()
     elif time_mode and event.startswith(gantt_time_drag.DROP_PREFIX):
         try:
             gantt_time_drag.open_preview(
@@ -275,9 +276,10 @@ def handle_chart_click(event, safe_mapping, groups):
         st.session_state.last_gantt_bar_event = event
         if transfer_mode:
             gantt_staff_transfer.pick_bar(st.session_state, real_clicked_key, groups)
-        else:
-            st.session_state.pop("edit_form_prefill", None)
-            select_bar_for_edit(real_clicked_key)
+            return gantt_staff_transfer.rerun_chart()
+
+        st.session_state.pop("edit_form_prefill", None)
+        select_bar_for_edit(real_clicked_key)
         st.session_state.skip_remote_sync_once = True
         st.rerun()
 

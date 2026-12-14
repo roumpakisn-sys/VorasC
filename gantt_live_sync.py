@@ -150,18 +150,19 @@ def refresh_schedule():
     return refreshed
 
 
-def render_live_view(client, *, build, refresh, can_refresh=None):
+def render_live_view(client, *, build, refresh, can_refresh=None, local_revision=None):
     """Refresh a schedule view or report without starting an app rerun."""
     import streamlit as st
 
     snapshot = build(first_render=True)
+    snapshot_revision = local_revision() if local_revision else None
     attempted_revision = None
     retry_after = 0
     initial_render = True
 
     @st.fragment(run_every=CHECK_SECONDS if client is not None else None)
     def view():
-        nonlocal snapshot, attempted_revision, retry_after, initial_render
+        nonlocal snapshot, snapshot_revision, attempted_revision, retry_after, initial_render
         state = st.session_state
         revision = pending_revision(client, state.get("last_sync_time"))
         if initial_render:
@@ -170,6 +171,7 @@ def render_live_view(client, *, build, refresh, can_refresh=None):
             initial_render = False
             snapshot()
             return
+        refreshed = False
         if (
             revision
             and (can_refresh is None or can_refresh())
@@ -180,9 +182,13 @@ def render_live_view(client, *, build, refresh, can_refresh=None):
             refresh()
             synced = _parse_timestamp(state.get("last_sync_time"))
             if synced is not None and synced >= revision:
-                snapshot = build(first_render=False)
+                refreshed = True
                 revision = None
 
+        current_revision = local_revision() if local_revision else None
+        if refreshed or current_revision != snapshot_revision:
+            snapshot = build(first_render=False)
+            snapshot_revision = current_revision
         snapshot()
         if revision:
             _render_refresh(st)
