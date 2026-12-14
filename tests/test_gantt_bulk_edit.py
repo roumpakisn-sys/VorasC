@@ -24,6 +24,33 @@ class BulkEditTests(unittest.TestCase):
         self.event = bulk.PREFIX + "token:nonce:" + ",".join(self.mapping)
         self.picked, self.selected = bulk.selection(self.event, "token", self.mapping, self.groups, self.rows)
 
+    def test_preview_escapes_text_and_only_accepts_hex_swatches(self):
+        self.selected[0][0]["ProjectDisplay"] = "<img src=x>"
+        self.selected[0][1][0]["colorHex"] = "red;background:url(x)"
+        note = "<b>Αλλαγή</b>"
+        changes = bulk.plan(self.selected, delta=30, color="Μπλε", note=note, cancel_reason="<Αέρας>")
+        html = bulk._preview_html(changes, {"e": "Α & <Β>"}, note, False)
+        for expected in ("<table>", "2 από 2", "&lt;img src=x&gt;", "Α &amp; &lt;Β&gt;",
+                         "&lt;b&gt;Αλλαγή&lt;/b&gt;", "&lt;Αέρας&gt;", "09:00–12:00 → 09:30–12:30",
+                         "background-color:#4a86e8"):
+            self.assertIn(expected, html)
+        for unexpected in ("<img", "url(x)", note):
+            self.assertNotIn(unexpected, html)
+
+    def test_preview_distinguishes_selected_changed_and_deleted_bars(self):
+        self.assertIn("14/12 – 15/12/2026", bulk._selection_html(self.selected))
+        self.assertIn("1 επιλεγμένη μπάρα", bulk._selection_html(self.selected[:1]))
+        changes = bulk.plan(self.selected, worker="g", replace="f")
+        html = bulk._preview_html(changes, {}, None, False)
+        self.assertIn("1 από 2", html)
+        self.assertIn("Καμία", html)
+        self.assertNotIn("gb-delete", html)
+        deleted = [(group, rows, []) for group, rows in self.selected]
+        html = bulk._preview_html(deleted, {}, None, True)
+        self.assertIn("gb-delete", html)
+        self.assertIn("2 από 2", html)
+        self.assertEqual(html.count("Οριστική διαγραφή μπάρας"), 2)
+
     def test_move_uses_each_schedule_preserves_metadata_and_skips_unselected(self):
         original = deepcopy(self.rows)
         first, second = bulk.plan(self.selected, delta=-30, color="Μπλε", note="έλεγχος")
@@ -91,7 +118,7 @@ class BulkEditTests(unittest.TestCase):
         cancel.button.return_value = False
         confirm.button.return_value = True
         ui = SimpleNamespace(session_state=state, dialog=lambda *a, **k: lambda f: f, caption=Mock(),
-                             dataframe=Mock(), columns=lambda n: (cancel, confirm), toast=Mock(), rerun=Mock())
+                             html=Mock(), columns=lambda n: (cancel, confirm), toast=Mock(), rerun=Mock())
         args = ("token", self.mapping, self.groups, save, reset)
         with patch.dict("sys.modules", streamlit=ui), patch.object(bulk, "_inputs", return_value=({"delta": 30}, False)):
             bulk.handle_event(self.event, *args)
