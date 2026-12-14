@@ -52,6 +52,7 @@ import placement_hours
 import placement_text
 from gantt_helpers import get_local_today, normalize_id_list, clean_conflict_leave_notes
 from periodic_visits_runtime import load_periodic_visits
+from ui_styles import install_stylesheet
 
 periodic_visits = load_periodic_visits()
 
@@ -156,9 +157,9 @@ def preserve_context_notes(original_notes, edited_notes):
 # Το πάνω control panel του Gantt μεταφέρθηκε στο gantt_controls.py.
 # Επιστρέφει τις ίδιες τιμές που υπολογίζονταν πριν μέσα στη σελίδα.
 tools_css = (Path(__file__).resolve().parents[1] / "gantt_tools.css").read_text(encoding="utf-8")
-st.html(f"<style>{tools_css}</style>")
+install_stylesheet("gantt", tools_css)
 start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gantt_controls.render_gantt_controls(clear_bar_selection)
-st.html(f"<style>.st-key-gantt_chart_frame {{ --gantt-chart-height: {gantt_height_px}px; }}</style>")
+install_stylesheet("gantt-height", f".st-key-gantt_chart_frame {{ --gantt-chart-height: {gantt_height_px}px; }}")
 delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
 gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
 
