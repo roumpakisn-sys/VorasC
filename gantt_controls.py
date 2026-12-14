@@ -46,30 +46,6 @@ def render_gantt_controls(clear_bar_selection):
         st.session_state.date_picker = new_date
         clear_bar_selection()
 
-    # --- ΣΥΜΠΙΕΣΗ ΤΟΥ ΠΑΝΩ ΜΕΡΟΥΣ ΣΕ ΜΙΑ ΣΥΜΠΑΓΗ ΓΡΑΜΜΗ (Compact UI) ---
-    st.html(
-        """
-    <style>
-    .block-container, [data-testid="block-container"] {
-        max-width: 98% !important;
-        padding-top: 3.75rem !important;
-        padding-bottom: 0.5rem !important;
-        padding-left: 1rem !important;
-        padding-right: 1rem !important;
-    }
-    div[data-testid="stNotification"], .stAlert {
-        padding: 2px 10px !important;
-        margin-top: 0px !important;
-        margin-bottom: 2px !important;
-    }
-    div[data-testid="stNotification"] p, .stAlert p {
-        margin: 0 !important;
-        font-size: 13px !important;
-    }
-    </style>
-    """,
-    )
-
     with st.container(key="gantt_overview"):
         st.html("""
             <header class="gantt-overview-heading">

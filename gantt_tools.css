@@ -1,3 +1,19 @@
+:is(.block-container, [data-testid="block-container"]):has(.st-key-gantt_overview) {
+    max-width: 98% !important;
+    padding: 3.75rem 1rem 0.5rem !important;
+}
+
+:where(:root:has(.st-key-gantt_overview)) :is(div[data-testid="stNotification"], .stAlert) {
+    padding: 2px 10px !important;
+    margin-top: 0 !important;
+    margin-bottom: 2px !important;
+}
+
+:where(:root:has(.st-key-gantt_overview)) :is(div[data-testid="stNotification"], .stAlert) p {
+    margin: 0 !important;
+    font-size: 13px !important;
+}
+
 .st-key-gantt_tool_search {
     --gantt-tool-accent: #1d5eb5;
     --gantt-tool-accent-dark: #91baff;
@@ -448,7 +464,7 @@
 .st-key-gantt_overview [data-testid="stElementContainer"][data-stale="true"],
 .st-key-gantt_tool_row [data-testid="stElementContainer"][data-stale="true"],
 .st-key-gantt_chart_frame [data-testid="stElementContainer"][data-stale="true"],
-[data-testid="stSidebar"] [data-testid="stElementContainer"][data-stale="true"] {
+:root:has(.st-key-gantt_overview) [data-testid="stSidebar"] [data-testid="stElementContainer"][data-stale="true"] {
     opacity: 1;
     transition: none;
 }

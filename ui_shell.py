@@ -7,6 +7,8 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
+from ui_styles import install_stylesheet
+
 
 _ARIS_BADGE = b64encode((Path(__file__).parent / "assets" / "aris_badge.png").read_bytes()).decode("ascii")
 _TRUEWORK_LOGO = b64encode((Path(__file__).parent / "assets" / "truework_logo.webp").read_bytes()).decode("ascii")
@@ -194,7 +196,7 @@ def render_aris_stadium_header():
 
 
 def install_control_style():
-    st.html(Path(__file__).with_name("staff_controls.css"))
+    install_stylesheet("controls", Path(__file__).with_name("staff_controls.css").read_text(encoding="utf-8"))
 
 
 def setup_shared_ui(show_menu=False, menu_options=None):
@@ -203,8 +205,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     from app_progress import install_progress
     install_control_style()
 
-    st.markdown("""
-    <style>
+    install_stylesheet("sidebar", """
     /* =========================================================
        STAFF.PRO sidebar HTML/CSS skin
        Αλλάζει μόνο εμφάνιση. Δεν αλλάζει καθόλου λειτουργικότητα.
@@ -487,14 +488,12 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     .hidden-btn-container {
         display: none !important;
     }
-    </style>
     """.replace("__ARIS_BADGE_PNG__", _ARIS_BADGE)
         .replace("__TRUEWORK_LOGO_WEBP__", _TRUEWORK_LOGO)
         .replace("__SIDEBAR_BACKGROUND_WEBP__", _SIDEBAR_BACKGROUND)
         .replace("__ARIS_LINK__", _ARIS_LINK)
         .replace("__TRUEWORK_LINK__", _TRUEWORK_LINK)
         .replace("__SIDEBAR_ICONS__", _sidebar_icon_styles(menu_options if show_menu else None)),
-        unsafe_allow_html=True,
     )
     
     components.html("""
