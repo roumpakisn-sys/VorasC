@@ -60,3 +60,19 @@ class GlobeFormTests(unittest.TestCase):
         data = gantt_dee.prefill({**self.bar, "Project": project}, self.people, gantt_dee.GENERAL)
         self.assertEqual(data["fields"]["shop-name"], project)
         self.assertEqual(data["fields"]["shop-code"], "")
+
+    def test_manifest_has_a_landscape_register_and_preserves_the_full_crew(self):
+        project = "FRONERI"
+        people = {str(i): {"name": f"Δοκιμαστικός Εργαζόμενος {i}"} for i in range(8)}
+        group = {**self.bar, "Project": project, "EmployeeIds": list(people)}
+        page = gantt_dee.editor_html(group, people, gantt_dee.MANIFEST)
+        self.assertIn("<h1>ΔΕΕ MANIFEST</h1>", page)
+        self.assertIn('class="dee-green"', page)
+        self.assertIn("@page { size: A4 landscape;", page)
+        self.assertEqual(page.count('<section class="sheet '), 1)
+        self.assertIn("Πελάτης, γραμμή 10", page)
+        data = gantt_dee.prefill(group, people, gantt_dee.MANIFEST)
+        self.assertEqual(data["fields"]["customer"], project)
+        self.assertEqual(data["fields"]["manifest-time"], "06:45")
+        self.assertEqual(data["fields"]["manifest-supervisor"], "Δοκιμή Επόπτη")
+        self.assertIn(people["7"]["name"], data["fields"]["crew"])

@@ -22,6 +22,13 @@ body.dee-orange {
     --editor-background: #faf0e7;
     --header-background: #733719;
 }
+body.dee-green {
+    --accent: #216247;
+    --edit: #f0f8f2;
+    --line: #c5dbcc;
+    --editor-background: #edf5ef;
+    --header-background: #183e2f;
+}
 .app-header {
     background: var(--header-background); color: white; padding: 18px max(20px, calc((100vw - 1200px) / 2));
 }
@@ -112,6 +119,13 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .general-dee :is(.roster,.signatures) thead { background: #dedede; print-color-adjust: exact; }
 .general-dee .roster tfoot :is(th,td) { border: 0; }
 .general-dee .roster tfoot td { border-bottom: 0.2mm dotted #777; }
+.manifest-sheet { width: 297mm; height: 209.9mm; }
+.manifest-heading { font-weight: 700; font-size: 13pt; line-height: 1.35; }
+.manifest-register { border-collapse: collapse; table-layout: fixed; font-size: 9.5pt; }
+.manifest-register :is(th,td) { border: .25mm solid #555; text-align: center; }
+.manifest-register th { height: 10.5mm; padding: 1mm; }
+.manifest-register td { height: 7.6mm; padding: 0; }
+.manifest-register .entry { height: 7.3mm; }
 @media (max-width: 1080px) {
     .workspace { grid-template-columns: minmax(0,1fr); gap: 14px; }
     .tools { position: static; }
@@ -120,7 +134,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .continuation { position: absolute; top: 89mm; right: 19mm; font-size: 8pt; font-weight: 700; }
 .general-dee .continuation { top: 96mm; }
 .gantt-context { margin: 0 0 14px; padding: 8px; background: var(--edit); border-radius: 6px; }
-@page { size: A4 portrait; margin: 0; }
+@page { size: A4 {{orientation}}; margin: 0; }
 @media print {
     html, body { margin: 0; background: white; }
     .app-header, .tools { display: none !important; }
@@ -157,150 +171,8 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
   </aside>
   <div class="preview">
 <div class="pages">
-<section class="sheet sheet-1" id="sheet-1" data-print="true" aria-label="Φύλλο 1 · Επιβεβαίωση εργασίας">
-<img class="placed" style="left:32.467mm;top:23.484mm;width:25.905mm;" src="data:image/png;base64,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" alt="Globe Williams International">
-<p class="placed title" style="left:95.674mm;top:33.844mm;width:104.309mm;">Δελτίο Επιβεβαίωσης Εργασίας</p>
-<p class="placed field-label" style="left:32.812mm;top:71.833mm;width:46.628mm;">Πελάτης</p>
-<div class="placed " style="left:77.714mm;top:70.797mm;width:115.016mm;height:7.598mm;">
-<span class="entry entry-line">
-<input aria-label="Πελάτης" data-bind="customer" type="text">
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.812mm;top:82.193mm;width:46.628mm;">Έργο - Σημείο Πελάτη</p>
-<div class="placed " style="left:77.714mm;top:81.157mm;width:115.016mm;height:7.598mm;">
-<span class="entry entry-line">
-<input aria-label="Έργο - Σημείο Πελάτη" data-bind="site" type="text">
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.812mm;top:94.626mm;width:46.628mm;">Διενεργήθηκε από:</p>
-<div class="placed " style="left:77.714mm;top:93.590mm;width:115.016mm;height:10.360mm;">
-<span class="entry entry-line">
-<textarea aria-label="Διενεργήθηκε από" data-bind="crew" rows="2">
-</textarea>
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.812mm;top:107.058mm;width:46.628mm;">Ημερομηνία Εργασίας</p>
-<div class="placed " style="left:77.714mm;top:106.022mm;width:115.016mm;height:7.598mm;">
-<span class="entry entry-line">
-<input aria-label="Ημερομηνία Εργασίας" data-bind="date" placeholder="ΗΗ/ΜΜ/ΕΕΕΕ" inputmode="numeric" type="text">
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.812mm;top:118.800mm;width:46.628mm;">Περιγραφή Εργασίας</p>
-<div class="placed " style="left:77.714mm;top:117.764mm;width:115.016mm;height:10.360mm;">
-<span class="entry entry-line">
-<textarea aria-label="Περιγραφή Εργασίας" data-bind="description" rows="2">
-</textarea>
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.812mm;top:130.542mm;width:46.628mm;">SOS#</p>
-<div class="placed " style="left:77.714mm;top:129.506mm;width:115.016mm;height:7.598mm;">
-<span class="entry entry-line">
-<input aria-label="SOS#" data-bind="sos" type="text">
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:32.467mm;top:149.536mm;width:67.352mm;">Κατάσταση Εργασίας</p>
-<div class="placed choices" style="left:138.503mm;top:139.866mm;width:59.062mm;">
-<label class="choice">
-<span class="option-text">Ολοκληρώθηκε</span>
-<input type="radio" name="status">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Ακυρώθηκε</span>
-<input type="radio" name="status">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Σε Εξέλιξη</span>
-<input type="radio" name="status">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Νέος Προγραμματισμός</span>
-<input type="radio" name="status">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-</div>
-<p class="placed field-label" style="left:32.122mm;top:190.287mm;width:56.990mm;">Τύπος Εργασίας</p>
-<div class="placed choices" style="left:137.812mm;top:178.200mm;width:59.753mm;">
-<label class="choice">
-<span class="option-text">Υπηρεσίες Τεχνικής Συντήρησης</span>
-<input type="radio" name="work-type">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Υπηρεσίες Καθαρισμού</span>
-<input type="radio" name="work-type">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Υπηρεσίες Pest Control</span>
-<input type="radio" name="work-type">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Υπηρεσίες Πρασίνου</span>
-<input type="radio" name="work-type">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-<label class="choice">
-<span class="option-text">Άλλο</span>
-<input type="radio" name="work-type">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-</div>
-<div class="placed choices" style="left:31.776mm;top:216.534mm;width:165.789mm;">
-<label class="choice">
-<span class="option-text">Βεβαιώνω ότι χρησιμοποιήθηκαν τα κατάλληλα ΜΑΠ</span>
-<input type="checkbox" name="ppe-check">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-</div>
-<div class="placed choices" style="left:31.776mm;top:227.240mm;width:165.789mm;">
-<label class="choice">
-<span class="option-text">Βεβαιώνω ότι οι εργασίες πραγματοποιήθηκαν σύμφωνα με τους κανονισμούς υγιεινής και ασφάλειας</span>
-<input type="checkbox" name="safety-check">
-<span class="option-mark" aria-hidden="true">
-</span>
-</label>
-</div>
-<p class="placed field-label" style="left:31.776mm;top:248.306mm;width:73.569mm;">Υπεύθυνος Εκτέλεσης Εργασίας</p>
-<div class="placed " style="left:104.309mm;top:245.543mm;width:88.076mm;height:8.288mm;">
-<span class="entry entry-line">
-<input aria-label="Υπεύθυνος εκτέλεσης εργασίας" type="text">
-<span class="ink" aria-hidden="true">
-</span>
-</span>
-</div>
-<p class="placed field-label" style="left:31.776mm;top:261.084mm;width:71.497mm;">Υπογραφή Πελάτη</p>
-<div class="placed sign-line" style="left:82.549mm;top:258.666mm;width:109.836mm;height:8.634mm;">
-</div>
-<p class="placed legal" style="left:31.086mm;top:280.078mm;width:53.536mm;">Private &amp; confidential</p>
-<p class="placed legal" style="left:171.316mm;top:280.078mm;width:23.487mm;">1/1</p>
-</section>
-{{extra-sheets}}
+{{sheets}}
+
 </div>
 </div>
 </main>
@@ -312,7 +184,7 @@ const firstRosterPage = document.querySelector("[data-roster]");
 const workers = preset.workers;
 let previous = firstRosterPage;
 // Continue the roster sheet after every six workers.
-for (let start = 6; start < workers.length; start += 6) {
+for (let start = 6; firstRosterPage && start < workers.length; start += 6) {
     const continuation = firstRosterPage.cloneNode(true);
     const number = 1 + start / 6;
     continuation.id = firstRosterPage.id + "-" + number;
@@ -340,8 +212,10 @@ for (const [pageIndex, page] of [...document.querySelectorAll("[data-roster]")].
 for (const input of document.querySelectorAll("[data-bind]")) {
     input.value = preset.fields[input.dataset.bind] || "";
 }
-document.querySelector('.sheet-1 [aria-label="Υπεύθυνος εκτέλεσης εργασίας"]').value = preset.supervisor;
-if (preset.cancelled) document.querySelectorAll('[name="status"]')[1].checked = true;
+const supervisor = document.querySelector('.sheet-1 [aria-label="Υπεύθυνος εκτέλεσης εργασίας"]');
+if (supervisor) supervisor.value = preset.supervisor;
+const cancelledOption = document.querySelectorAll('[name="status"]')[1];
+if (preset.cancelled && cancelledOption) cancelledOption.checked = true;
 const context = document.querySelector("#gantt-context");
 context.textContent = preset.context;
 context.hidden = false;

@@ -1,4 +1,4 @@
-"""Prepare a printable Globe work confirmation from a scheduled Gantt bar."""
+"""Prepare printable work confirmations from a scheduled Gantt bar."""
 
 import json
 from functools import lru_cache
@@ -10,10 +10,12 @@ import unicodedata
 EVENT_PREFIX = "gantt_bar_dee:"
 MASOUTIS = "masoutis"
 GENERAL = "general"
-TITLES = {MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ", GENERAL: "ΔΕΕ GLOBE"}
+MANIFEST = "manifest"
+TITLES = {MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ", GENERAL: "ΔΕΕ GLOBE", MANIFEST: "ΔΕΕ MANIFEST"}
 SHEETS = {
     MASOUTIS: ("Επιβεβαίωση εργασίας", "Γενικός καθαρισμός", "Ομάδα και ώρες"),
     GENERAL: ("Επιβεβαίωση εργασίας", "Κατάστημα / κτίριο και ομάδα"),
+    MANIFEST: ("Δελτίο εργασίας",),
 }
 BUTTONS = "".join(
     f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
@@ -27,10 +29,15 @@ _TEMPLATE = Path(__file__).with_name("assets") / "dee_globe.html"
 _STORE_CODE = re.compile(r"^(?P<name>.+?)\s*\((?P<code>[0-9]+)\)\s*$")
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _template(variant):
     title = TITLES[variant]
-    extra = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
+    if variant == MANIFEST:
+        sheets = _TEMPLATE.with_name("dee_manifest.html").read_text(encoding="utf-8")
+    else:
+        first = _TEMPLATE.with_name("dee_globe_first.html").read_text(encoding="utf-8")
+        remaining = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
+        sheets = first + remaining
     selectors = "".join(
         f'<div class="sheet-choice"><label><input type="checkbox" checked value="{number}">'
         f'<span>Φύλλο {number}</span></label><a href="#sheet-{number}">{label}</a></div>'
@@ -38,8 +45,9 @@ def _template(variant):
     )
     return (_TEMPLATE.read_text(encoding="utf-8")
             .replace("{{title}}", title)
-            .replace("{{theme}}", "dee-orange" if variant == GENERAL else "")
-            .replace("{{extra-sheets}}", extra)
+            .replace("{{theme}}", {GENERAL: "dee-orange", MANIFEST: "dee-green"}.get(variant, ""))
+            .replace("{{orientation}}", "landscape" if variant == MANIFEST else "portrait")
+            .replace("{{sheets}}", sheets)
             .replace("{{sheet-selector}}", selectors))
 
 
@@ -68,7 +76,7 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
         if employee_id and (employee := employees_by_id.get(employee_id)) and employee.get("name")
     ]
     crew = ", ".join(staff)
-    if len(crew) > 125:
+    if variant != MANIFEST and len(crew) > 125:
         crew = f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
     cancelled = bool(group.get("is_cancelled"))
     arrival = group.get("ArrivalTime") or group["StartTime"]
@@ -79,21 +87,30 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     if cancelled:
         workers = [[name, day, "", "", ""] for name in staff]
 
+    supervisor = (group.get("SupportRoles") or {}).get("supervisor", "")
+    fields = {
+        "customer": project,
+        "site": address or project,
+        "crew": crew,
+        "date": day,
+        "description": _work_description(group),
+        "shop-code": store["code"] if store else "",
+        "shop-name": store["name"].strip() if store else project,
+        "shop-address": address,
+    }
+    if variant == MANIFEST:
+        fields.update({
+            "manifest-time": "" if cancelled else arrival,
+            "manifest-supervisor": supervisor,
+        })
     return {
-        "fields": {
-            "customer": project,
-            "site": address or project,
-            "crew": crew,
-            "date": day,
-            "description": _work_description(group),
-            "shop-code": store["code"] if store else "",
-            "shop-name": store["name"].strip() if store else project,
-            "shop-address": address,
-        },
-        "supervisor": (group.get("SupportRoles") or {}).get("supervisor", ""),
+        "fields": fields,
+        "supervisor": supervisor,
         "workers": workers,
         "cancelled": cancelled,
-        "context": f"{project} · {day}. Έλεγξε τα στοιχεία και τις ώρες πριν από την εκτύπωση.",
+        "context": f"{project} · {day}. "
+                   + ("Η βάρδια είναι ακυρωμένη. " if cancelled else "")
+                   + "Έλεγξε τα στοιχεία και τις ώρες πριν από την εκτύπωση.",
     }
 
 
