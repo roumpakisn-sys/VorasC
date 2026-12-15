@@ -8,7 +8,8 @@ import unicodedata
 
 
 EVENT_PREFIX = "gantt_bar_dee:"
-BUTTON = "<button type='button' data-gantt-dee>ΔΕΕ GLOBE</button>"
+TITLE = "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ"
+BUTTON = f"<button type='button' data-gantt-dee>{TITLE}</button>"
 LINK = (
     "<a href='javascript:void(0);' id='gantt-dee-event' "
     f"data-gantt-dee-event='{EVENT_PREFIX}' hidden></a>"
@@ -102,7 +103,7 @@ def handle_click(event, safe_mapping, groups, *, enabled):
 
     from streamlit.components.v1 import html
 
-    @st.dialog("ΔΕΕ GLOBE", width="large")
+    @st.dialog(TITLE, width="large")
     def show_dee():
         html(editor_html(group, state.get("emp_map", {})), height=680, scrolling=True)
 

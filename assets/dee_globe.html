@@ -3,22 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ΔΕΕ GLOBE | Επιλογή και εκτύπωση φύλλων</title>
+<title>GLOBE ΔΕΕ ΜΑΣΟΥΤΗ</title>
 <style>:root {
     font-family: Arial, "Liberation Sans", sans-serif;
-    color: #172522;
-    background: #edf2f0;
-    --accent: #18594d;
-    --edit: #f0f7f5;
-    --line: #c5d6d1;
+    color: #172b43;
+    background: #edf3fa;
+    --accent: #1f5694;
+    --edit: #eff6fd;
+    --line: #c6d9ee;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 .app-header {
-    background: #14332d; color: white; padding: 18px max(20px, calc((100vw - 1200px) / 2));
+    background: #15385e; color: white; padding: 18px max(20px, calc((100vw - 1200px) / 2));
 }
-.app-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.app-title > span { font-size: .75rem; font-weight: 700; letter-spacing: .13em; color: #aecec4; }
 h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .workspace {
     display: grid; grid-template-columns: minmax(222px, 270px) minmax(0, 1fr);
@@ -29,8 +27,8 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
     border: 1px solid var(--line); background: white; padding: 17px; border-radius: 12px;
 }
 .tools h2 { margin: 0 0 10px; font-size: 1.06rem; }
-.tools p { font-size: .86rem; color: #465e56; line-height: 1.48; margin: 0 0 14px; }
-.sheet-choice { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #e3ebe8; }
+.tools p { font-size: .86rem; color: #425f7b; line-height: 1.48; margin: 0 0 14px; }
+.sheet-choice { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #e2ebf6; }
 .sheet-choice label { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
 .sheet-choice input { accent-color: var(--accent); inline-size: 16px; block-size: 16px; margin: 0; }
 .sheet-choice a { margin-left: 24px; color: var(--accent); text-decoration: underline; font-size: .83rem; }
@@ -38,13 +36,13 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
     display: block; width: 100%; margin: 12px 0 8px; background: var(--accent); color: white;
     padding: 11px 9px; font: inherit; font-weight: 700; border: 0; border-radius: 8px; cursor: pointer;
 }
-#print-button:disabled { background: #61736e; cursor: default; }
+#print-button:disabled { background: #5e7389; cursor: default; }
 .tools #print-status { margin: 0; }
 .preview { overflow-x: auto; padding: 2px 6px 12px; }
 .pages { display: grid; gap: 22px; justify-items: start; width: max-content; }
 .sheet {
     position: relative; width: 210mm; height: 296.9mm; overflow: hidden;
-    background: white; color: #151515; box-shadow: 0 3px 14px #253c3624;
+    background: white; color: #151515; box-shadow: 0 3px 14px #173a6224;
     font: 9.8pt/1.26 Arial, "Liberation Sans", sans-serif;
     scroll-margin-top: 10px;
 }
@@ -67,7 +65,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 }
 .entry input, .entry textarea { background: var(--edit); }
 .entry textarea { resize: none; }
-.entry input::placeholder, .entry textarea::placeholder { color: #5b776d; font-weight: 400; }
+.entry input::placeholder, .entry textarea::placeholder { color: #54708e; font-weight: 400; }
 .entry input:focus, .entry textarea:focus { outline: 1.5px solid var(--accent); outline-offset: -1.5px; background: white; }
 .ink {
     position: absolute; inset: 0; visibility: hidden; pointer-events: none;
@@ -129,10 +127,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 </head>
 <body>
 <header class="app-header">
-<div class="app-title">
-<span>GLOBE</span>
-<h1>Δελτία επιβεβαίωσης εργασίας</h1>
-</div>
+<h1>GLOBE ΔΕΕ ΜΑΣΟΥΤΗ</h1>
 </header>
 <main class="workspace">
   <aside class="tools" aria-label="Επιλογές εκτύπωσης">
