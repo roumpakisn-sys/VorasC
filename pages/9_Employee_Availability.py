@@ -8,7 +8,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Διαθεσιμότητα Προσωπικού | STAFF.PRO", page_icon="🗓️", layout="wide")
 import utils
-from availability_rules import TABLE, fetch_rules, save_rule, delete_rule
+from availability_rules import TABLE, fetch_rules
 
 if not st.session_state.get("authenticated", False):
     st.switch_page("streamlit_app.py")
@@ -21,8 +21,7 @@ utils.setup_shared_ui()
 
 st.title("🗓️ Προσωπικό ημερολόγιο διαθεσιμότητας")
 st.caption(
-    "Ξεχωριστό από τις επίσημες άδειες. Οι μη διαθέσιμες ώρες αποκλείουν "
-    "προτάσεις αντικατάστασης· οι προτιμώμενες ώρες δίνουν μόνο προτεραιότητα."
+    "Ρύθμισε τους περιορισμούς ωραρίου και τις προτιμώμενες ώρες κάθε εργαζομένου."
 )
 if not utils.supabase:
     st.error("Απαιτείται Supabase για να αποθηκεύονται οι κανόνες.")
