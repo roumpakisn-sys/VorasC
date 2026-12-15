@@ -104,12 +104,14 @@ class GlobeFormTests(unittest.TestCase):
         cancelled = gantt_dee.prefill({**group, "is_cancelled": True}, self.people, gantt_dee.NEXT_STEP)
         self.assertEqual(cancelled["workers"][0][2:], ["", "", ""])
 
-    def test_masoutis_shares_the_bar_address_across_its_three_sheets(self):
-        page = gantt_dee.editor_html(self.bar, self.people, gantt_dee.MASOUTIS)
-        self.assertIn('aria-label="Έργο - Σημείο Πελάτη" data-bind="shop-address"', page)
-        self.assertEqual(page.count('data-bind="shop-address"'), 3)
-        data = gantt_dee.prefill({**self.bar, "ProjectDetails": {}}, self.people)
-        self.assertEqual(data["fields"]["shop-address"], "")
+    def test_globe_templates_share_the_bar_address_across_sheets(self):
+        for variant, sheet_count in ((gantt_dee.MASOUTIS, 3), (gantt_dee.GENERAL, 2)):
+            with self.subTest(variant=variant):
+                page = gantt_dee.editor_html(self.bar, self.people, variant)
+                self.assertIn('aria-label="Έργο - Σημείο Πελάτη" data-bind="shop-address"', page)
+                self.assertEqual(page.count('data-bind="shop-address"'), sheet_count)
+                data = gantt_dee.prefill({**self.bar, "ProjectDetails": {}}, self.people, variant)
+                self.assertEqual(data["fields"]["shop-address"], "")
 
     def test_dee_suggestions_include_only_active_employees(self):
         people = {**self.people, "inactive": {"name": "Παλαιός", "status": "Ανενεργός"},
