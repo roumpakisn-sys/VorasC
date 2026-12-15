@@ -161,11 +161,19 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .general-dee .continuation { top: 96mm; }
 .manifest-sheet .continuation { top: 173mm; right: 40mm; }
 .nextstep-sheet .continuation { top: 109mm; right: 26mm; }
+#staff-suggestions {
+    position: fixed; z-index: 20; width: min(280px, calc(100vw - 8px));
+    max-height: min(240px, 42vh); overflow: auto; padding: 4px;
+    background: white; border: 1px solid var(--line); border-radius: 6px;
+    box-shadow: 0 3px 14px #173a6224; font-size: .86rem;
+}
+#staff-suggestions [role=option] { padding: 6px 9px; border-radius: 4px; cursor: pointer; }
+#staff-suggestions [role=option]:hover, #staff-suggestions [aria-selected=true] { background: var(--edit); }
 .gantt-context { margin: 0 0 14px; padding: 8px; background: var(--edit); border-radius: 6px; }
 @page { size: A4 {{orientation}}; margin: 0; }
 @media print {
     html, body { margin: 0; background: white; }
-    .app-header, .tools { display: none !important; }
+    .app-header, .tools, #staff-suggestions { display: none !important; }
     .workspace, .preview, .pages { display: block; margin: 0; padding: 0; width: auto; max-width: none; overflow: visible; }
     .sheet { box-shadow: none; break-inside: avoid; break-after: page; }
     .sheet[data-print="false"] { display: none; }
@@ -204,45 +212,54 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 </div>
 </div>
 </main>
+<div id="staff-suggestions" role="listbox" aria-label="Ενεργοί εργαζόμενοι" hidden></div>
 <script type="application/json" id="dee-prefill">
 <!-- DEE_PREFILL -->
 </script>
 <script>const preset = JSON.parse(document.querySelector("#dee-prefill").textContent);
 const firstRosterPage = document.querySelector("[data-roster]");
-const workers = preset.workers;
 const nextstepRow = document.querySelector("#nextstep-worker-row");
 if (nextstepRow) {
     const body = firstRosterPage.querySelector("tbody");
     for (let index = 0; index < 9; index++) body.append(nextstepRow.content.cloneNode(true));
 }
-const namesOnly = firstRosterPage?.dataset.roster === "names";
+const namesOnly = firstRosterPage.dataset.roster === "names";
 const rowSelector = namesOnly ? "[data-worker-row]" : ".roster tbody tr";
-const rowsPerSheet = firstRosterPage?.querySelectorAll(rowSelector).length || workers.length;
-let previous = firstRosterPage;
-// Continue on the next sheet when the available roster rows are full.
-for (let start = rowsPerSheet; start < workers.length; start += rowsPerSheet) {
-    const continuation = firstRosterPage.cloneNode(true);
-    const number = 1 + start / rowsPerSheet;
-    continuation.id = firstRosterPage.id + "-" + number;
-    continuation.setAttribute("aria-label", firstRosterPage.getAttribute("aria-label") + " · Συνέχεια " + number);
-    const label = document.createElement("span");
-    label.className = "continuation";
-    label.textContent = "Συνέχεια " + number + "/" + Math.ceil(workers.length / rowsPerSheet);
-    continuation.append(label);
-    previous.after(continuation);
-    previous = continuation;
-}
+const rowsPerSheet = firstRosterPage.querySelectorAll(rowSelector).length;
+const rosterPages = [firstRosterPage];
+const entryFields = (root = document) => [...root.querySelectorAll(".entry input, .entry textarea")];
+const rosterFields = () => rosterPages.flatMap(page => [...page.querySelectorAll(rowSelector)].map(entryFields));
+const crewInput = document.querySelector("[data-bind=crew]");
+const crewNames = () => crewInput.value.split(/[,\n]/).map(name => name.trim()).filter(Boolean);
 
-for (const [pageIndex, page] of [...document.querySelectorAll("[data-roster]")].entries()) {
-    for (const [index, row] of [...page.querySelectorAll(rowSelector)].entries()) {
-        const rowIndex = pageIndex * rowsPerSheet + index;
-        if (!namesOnly && page.dataset.roster !== "unnumbered") {
-            row.cells[0].textContent = String(rowIndex + 1);
+function writeRoster(workers) {
+    const pageCount = Math.max(1, Math.ceil(workers.length / rowsPerSheet));
+    while (rosterPages.length > pageCount) rosterPages.pop().remove();
+    while (rosterPages.length < pageCount) {
+        const continuation = firstRosterPage.cloneNode(true);
+        const number = rosterPages.length + 1;
+        continuation.id = firstRosterPage.id + "-" + number;
+        continuation.setAttribute("aria-label", firstRosterPage.getAttribute("aria-label") + " · Συνέχεια " + number);
+        const label = document.createElement("span");
+        label.className = "continuation";
+        continuation.append(label);
+        for (const input of continuation.querySelectorAll("[data-bind]")) {
+            input.value = firstRosterPage.querySelector('[data-bind="' + input.dataset.bind + '"]').value;
         }
-        const worker = workers[rowIndex];
-        if (!worker) continue;
-        for (const [index, field] of [...row.querySelectorAll("input, textarea")].entries()) {
-            field.value = worker[index];
+        rosterPages.at(-1).after(continuation);
+        rosterPages.push(continuation);
+    }
+    for (const [index, page] of rosterPages.slice(1).entries()) {
+        page.querySelector(".continuation").textContent = "Συνέχεια " + (index + 2) + "/" + pageCount;
+    }
+    for (const [index, fields] of rosterFields().entries()) {
+        fields[0].setAttribute("data-worker-name", "");
+        if (!namesOnly && firstRosterPage.dataset.roster !== "unnumbered") {
+            fields[0].closest("tr").cells[0].textContent = String(index + 1);
+        }
+        for (const [column, field] of fields.entries()) {
+            field.value = workers[index]?.[column] ?? "";
+            updateInk(field);
         }
     }
 }
@@ -258,12 +275,41 @@ const context = document.querySelector("#gantt-context");
 context.textContent = preset.context;
 context.hidden = false;
 
-const sheets = [...document.querySelectorAll(".sheet")];
 const printButton = document.querySelector("#print-button");
 const printStatus = document.querySelector("#print-status");
 const picks = [...document.querySelectorAll("#print-selection input")];
-const inputs = [...document.querySelectorAll(".entry input, .entry textarea")];
-const boundFields = new Map();
+writeRoster(preset.workers);
+
+if (crewInput) {
+    const savedRows = new Map();
+    crewInput.title = "Χώρισε τα ονόματα με κόμμα ή νέα γραμμή.";
+    crewInput.addEventListener("input", () => {
+        const currentRows = new Map();
+        for (const fields of rosterFields()) {
+            const values = fields.map(field => field.value);
+            if (!values[0].trim()) continue;
+            const key = values[0].trim();
+            const rows = currentRows.get(key) || [];
+            rows.push(values);
+            currentRows.set(key, rows);
+        }
+        for (const [name, rows] of currentRows) savedRows.set(name, rows);
+        const names = crewNames();
+        const counts = new Map();
+        const workers = names.map(name => {
+            const index = counts.get(name) || 0;
+            counts.set(name, index + 1);
+            return savedRows.get(name)?.[index] || [name];
+        });
+        writeRoster(workers);
+        updatePrintSelection();
+    });
+    document.addEventListener("change", event => {
+        if (!event.target.matches("[data-worker-name]")) return;
+        crewInput.value = rosterFields().map(fields => fields[0].value.trim()).filter(Boolean).join(", ");
+        updateInk(crewInput);
+    });
+}
 
 for (const sheet of document.querySelectorAll(".nextstep-sheet")) {
     const hoursFields = [...sheet.querySelectorAll(".roster td:last-child input")];
@@ -279,29 +325,29 @@ for (const sheet of document.querySelectorAll(".nextstep-sheet")) {
     updateTotal();
 }
 
-for (const input of inputs) {
-    if (!input.dataset.bind) continue;
-    const group = boundFields.get(input.dataset.bind) || [];
-    group.push(input);
-    boundFields.set(input.dataset.bind, group);
-}
-
 function updateInk(input) {
     const ink = input.nextElementSibling;
-    ink.textContent = input.value;
+    ink.textContent = input === crewInput ? crewNames().join(", ") : input.value;
     ink.style.fontSize = "";
     let size = parseFloat(getComputedStyle(ink).fontSize);
     while (ink.scrollHeight > ink.clientHeight + 1 && size > 9.5) {
         size -= 0.35;
         ink.style.fontSize = size + "px";
     }
-    return ink.scrollHeight <= ink.clientHeight + 1;
+    if (ink.scrollHeight <= ink.clientHeight + 1) return true;
+    const rosterNumber = firstRosterPage.id.replace("sheet-", "");
+    if (input === crewInput && firstRosterPage.dataset.print === "true") {
+        ink.textContent = "Βλ. φύλλο " + rosterNumber + " · " + crewNames().length + " εργαζόμενοι";
+        ink.style.fontSize = "";
+        return true;
+    }
+    return false;
 }
 
 function updatePrintSelection() {
     let count = 0;
     for (const pick of picks) {
-        for (const sheet of sheets.filter(sheet => sheet.classList.contains("sheet-" + pick.value))) {
+        for (const sheet of document.querySelectorAll(".sheet-" + pick.value)) {
             sheet.dataset.print = String(pick.checked);
         }
         if (pick.checked) count++;
@@ -310,23 +356,24 @@ function updatePrintSelection() {
     printStatus.textContent = count === 1 ? "1 φύλλο επιλεγμένο" : count + " φύλλα επιλεγμένα";
 }
 
-for (const input of inputs) {
-    input.addEventListener("input", () => {
-        for (const related of boundFields.get(input.dataset.bind) || [input]) {
-            if (related !== input) related.value = input.value;
-            updateInk(related);
-        }
-    });
-}
+document.addEventListener("input", event => {
+    const input = event.target;
+    if (!input.matches(".entry input, .entry textarea")) return;
+    const related = input.dataset.bind ? document.querySelectorAll('[data-bind="' + input.dataset.bind + '"]') : [input];
+    for (const field of related) {
+        if (field !== input) field.value = input.value;
+        updateInk(field);
+    }
+});
 for (const pick of picks) pick.addEventListener("change", updatePrintSelection);
 
 window.addEventListener("beforeprint", () => {
     updatePrintSelection();
-    inputs.forEach(updateInk);
+    entryFields().forEach(updateInk);
 });
 
 printButton.addEventListener("click", () => {
-    for (const input of inputs) {
+    for (const input of entryFields()) {
         if (input.closest(".sheet").dataset.print !== "true") continue;
         if (!updateInk(input)) {
             printStatus.textContent = "Το πεδίο «" + input.getAttribute("aria-label") + "» χρειάζεται συντομότερο κείμενο.";
@@ -338,8 +385,9 @@ printButton.addEventListener("click", () => {
     window.print();
 });
 
-inputs.forEach(updateInk);
+entryFields().forEach(updateInk);
 updatePrintSelection();
+{{staff-script}}
 </script>
 </body>
 </html>

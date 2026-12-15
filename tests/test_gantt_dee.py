@@ -103,3 +103,20 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["workers"][0][2:], ["22:30", "", "3,5"])
         cancelled = gantt_dee.prefill({**group, "is_cancelled": True}, self.people, gantt_dee.NEXT_STEP)
         self.assertEqual(cancelled["workers"][0][2:], ["", "", ""])
+
+    def test_masoutis_shares_the_bar_address_across_its_three_sheets(self):
+        page = gantt_dee.editor_html(self.bar, self.people, gantt_dee.MASOUTIS)
+        self.assertIn('aria-label="Έργο - Σημείο Πελάτη" data-bind="shop-address"', page)
+        self.assertEqual(page.count('data-bind="shop-address"'), 3)
+        data = gantt_dee.prefill({**self.bar, "ProjectDetails": {}}, self.people)
+        self.assertEqual(data["fields"]["shop-address"], "")
+
+    def test_dee_suggestions_include_only_active_employees(self):
+        people = {**self.people, "inactive": {"name": "Παλαιός", "status": "Ανενεργός"},
+                  "active": {"name": "Νέος", "status": "Ενεργός"}}
+        group = {**self.bar, "EmployeeIds": ["e1", "inactive"]}
+        for variant in gantt_dee.TITLES:
+            with self.subTest(variant=variant):
+                data = gantt_dee.prefill(group, people, variant)
+                self.assertEqual(set(data["activeNames"]), {"Δοκιμή Α", "Δοκιμή Β", "Νέος"})
+                self.assertEqual([row[0] for row in data["workers"]], ["Δοκιμή Α", "Παλαιός"])
