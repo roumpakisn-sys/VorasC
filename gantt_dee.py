@@ -48,8 +48,6 @@ def _template(variant):
                   .replace("{{logo}}", b64encode(logo).decode("ascii")))
     else:
         first = _TEMPLATE.with_name("dee_globe_first.html").read_text(encoding="utf-8")
-        if variant == MASOUTIS:
-            first = first.replace('data-bind="site"', 'data-bind="shop-address"')
         remaining = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
         sheets = first + remaining
     selectors = "".join(
@@ -108,7 +106,6 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     supervisor = (group.get("SupportRoles") or {}).get("supervisor", "")
     fields = {
         "customer": project,
-        "site": address or project,
         "date": day,
         "description": _work_description(group),
         "shop-code": store["code"] if store else "",
