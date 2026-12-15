@@ -47,4 +47,16 @@ class GlobeFormTests(unittest.TestCase):
         payload = re.search(r'<script type="application/json" id="dee-prefill">(.*?)</script>', page, re.S)
         self.assertEqual(json.loads(payload[1])["fields"]["customer"], project)
         self.assertNotIn(project, page)
-        self.assertEqual(gantt_dee.without_dee_menu(gantt_dee.BUTTON + gantt_dee.LINK + "chart"), "chart")
+        self.assertEqual(gantt_dee.without_dee_menu(gantt_dee.BUTTONS + gantt_dee.LINK + "chart"), "chart")
+
+    def test_general_has_its_own_two_sheets_and_preserves_the_full_project_name(self):
+        project = "JTI (101)"
+        page = gantt_dee.editor_html({**self.bar, "Project": project}, self.people, gantt_dee.GENERAL)
+        self.assertIn("<h1>ΔΕΕ GLOBE</h1>", page)
+        self.assertIn('class="dee-orange"', page)
+        self.assertIn("Κατάστημα/Κτίριο:", page)
+        self.assertNotIn('id="sheet-3"', page)
+        self.assertEqual(page.count('<section class="sheet '), 2)
+        data = gantt_dee.prefill({**self.bar, "Project": project}, self.people, gantt_dee.GENERAL)
+        self.assertEqual(data["fields"]["shop-name"], project)
+        self.assertEqual(data["fields"]["shop-code"], "")

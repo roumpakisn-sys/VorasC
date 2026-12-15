@@ -548,11 +548,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-bar-menu button:hover, .gantt-bar-menu button:focus-visible {
           background:var(--gantt-menu-active, #e0e7ff); outline:2px solid var(--gantt-menu-focus, #6366f1); outline-offset:-2px;
       }
-      .gantt-bar-menu button[data-gantt-dee] {
+      .gantt-bar-menu button[data-gantt-dee='masoutis'] {
           background:#e4effc; color:#194a7e; font-weight:700;
       }
-      .gantt-bar-menu button[data-gantt-dee]:is(:hover, :focus-visible) {
+      .gantt-bar-menu button[data-gantt-dee='masoutis']:is(:hover, :focus-visible) {
           background:#1f5694; color:#fff; outline-color:#194a7e;
+      }
+      .gantt-bar-menu button[data-gantt-dee='general'] {
+          background:#ffeddc; color:#873513; font-weight:700;
+      }
+      .gantt-bar-menu button[data-gantt-dee='general']:is(:hover, :focus-visible) {
+          background:#a7441b; color:#fff; outline-color:#873513;
       }
       .gantt-bar-menu > button + .gantt-email-options {
           margin-top:4px; padding-top:4px; border-top:1px solid var(--gantt-line, #e2e8f0);
@@ -1107,11 +1113,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             )
             email_options = gantt_email.menu_html(g, employee_details_by_id) if email_menu else ""
             history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
-            dee_option = gantt_dee.BUTTON if dee_menu else ""
+            dee_options = gantt_dee.BUTTONS if dee_menu else ""
             delete_option = gantt_bar_delete.DELETE_BUTTON if delete_menu else ""
             preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
             actions = (
-                f"<template class='gantt-action-options'>{buttons}{preview_option}{dee_option}{history_option}"
+                f"<template class='gantt-action-options'>{buttons}{preview_option}{dee_options}{history_option}"
                 f"{email_options}{delete_option}</template>"
             )
             preview_status = ""
@@ -1844,7 +1850,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             } else if (option.hasAttribute('data-gantt-dee')) {
               if (deeEvent && deeEvent.onclick && actionBar) {
                 var deeNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
-                deeEvent.id = deeEvent.dataset.ganttDeeEvent + actionBar.id + ':' + deeNonce;
+                deeEvent.id = deeEvent.dataset.ganttDeeEvent + actionBar.id + ':' + option.dataset.ganttDee + ':' + deeNonce;
                 deeEvent.click();
               }
             } else if (option.getAttribute('data-gantt-history') === 'true') {

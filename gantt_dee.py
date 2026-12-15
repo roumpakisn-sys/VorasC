@@ -8,8 +8,17 @@ import unicodedata
 
 
 EVENT_PREFIX = "gantt_bar_dee:"
-TITLE = "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ"
-BUTTON = f"<button type='button' data-gantt-dee>{TITLE}</button>"
+MASOUTIS = "masoutis"
+GENERAL = "general"
+TITLES = {MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ", GENERAL: "ΔΕΕ GLOBE"}
+SHEETS = {
+    MASOUTIS: ("Επιβεβαίωση εργασίας", "Γενικός καθαρισμός", "Ομάδα και ώρες"),
+    GENERAL: ("Επιβεβαίωση εργασίας", "Κατάστημα / κτίριο και ομάδα"),
+}
+BUTTONS = "".join(
+    f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
+    for variant, title in TITLES.items()
+)
 LINK = (
     "<a href='javascript:void(0);' id='gantt-dee-event' "
     f"data-gantt-dee-event='{EVENT_PREFIX}' hidden></a>"
@@ -18,9 +27,20 @@ _TEMPLATE = Path(__file__).with_name("assets") / "dee_globe.html"
 _STORE_CODE = re.compile(r"^(?P<name>.+?)\s*\((?P<code>[0-9]+)\)\s*$")
 
 
-@lru_cache(maxsize=1)
-def _template():
-    return _TEMPLATE.read_text(encoding="utf-8")
+@lru_cache(maxsize=2)
+def _template(variant):
+    title = TITLES[variant]
+    extra = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
+    selectors = "".join(
+        f'<div class="sheet-choice"><label><input type="checkbox" checked value="{number}">'
+        f'<span>Φύλλο {number}</span></label><a href="#sheet-{number}">{label}</a></div>'
+        for number, label in enumerate(SHEETS[variant], start=1)
+    )
+    return (_TEMPLATE.read_text(encoding="utf-8")
+            .replace("{{title}}", title)
+            .replace("{{theme}}", "dee-orange" if variant == GENERAL else "")
+            .replace("{{extra-sheets}}", extra)
+            .replace("{{sheet-selector}}", selectors))
 
 
 def _work_description(group):
@@ -37,9 +57,9 @@ def _work_description(group):
     return name
 
 
-def prefill(group, employees_by_id):
+def prefill(group, employees_by_id, variant=MASOUTIS):
     project = group["Project"]
-    store = _STORE_CODE.fullmatch(project)
+    store = _STORE_CODE.fullmatch(project) if variant == MASOUTIS else None
     address = (group.get("ProjectDetails") or {}).get("address", "")
     day = group["Date"].strftime("%d/%m/%Y")
     staff = [
@@ -49,7 +69,7 @@ def prefill(group, employees_by_id):
     ]
     crew = ", ".join(staff)
     if len(crew) > 125:
-        crew = f"Βλ. φύλλο 3 · {len(staff)} εργαζόμενοι"
+        crew = f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
     cancelled = bool(group.get("is_cancelled"))
     arrival = group.get("ArrivalTime") or group["StartTime"]
     departure = group["EndTime"]
@@ -77,13 +97,13 @@ def prefill(group, employees_by_id):
     }
 
 
-def editor_html(group, employees_by_id):
-    data = json.dumps(prefill(group, employees_by_id)).replace("<", "\\u003c")
-    return _template().replace("<!-- DEE_PREFILL -->", data, 1)
+def editor_html(group, employees_by_id, variant=MASOUTIS):
+    data = json.dumps(prefill(group, employees_by_id, variant)).replace("<", "\\u003c")
+    return _template(variant).replace("<!-- DEE_PREFILL -->", data, 1)
 
 
 def without_dee_menu(chart_html):
-    return chart_html.replace(BUTTON, "").replace(LINK, "")
+    return chart_html.replace(BUTTONS, "").replace(LINK, "")
 
 
 def handle_click(event, safe_mapping, groups, *, enabled):
@@ -96,16 +116,19 @@ def handle_click(event, safe_mapping, groups, *, enabled):
     if not enabled or event == state.get("gantt_last_dee_event"):
         return True
     state.gantt_last_dee_event = event
-    safe_id, _, nonce = event.removeprefix(EVENT_PREFIX).partition(":")
-    group = groups.get(safe_mapping.get(safe_id)) if nonce else None
+    safe_id, _, action = event.removeprefix(EVENT_PREFIX).partition(":")
+    variant, separator, nonce = action.partition(":")
+    if not separator:
+        variant, nonce = MASOUTIS, action
+    group = groups.get(safe_mapping.get(safe_id)) if nonce and variant in TITLES else None
     if not group:
         return True
 
     from streamlit.components.v1 import html
 
-    @st.dialog(TITLE, width="large")
+    @st.dialog(TITLES[variant], width="large")
     def show_dee():
-        html(editor_html(group, state.get("emp_map", {})), height=680, scrolling=True)
+        html(editor_html(group, state.get("emp_map", {}), variant), height=680, scrolling=True)
 
     show_dee()
     return True
