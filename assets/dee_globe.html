@@ -127,6 +127,31 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .manifest-register td { height: 7.6mm; padding: 0; }
 .manifest-register .entry { height: 7.3mm; }
 .manifest-register [data-worker-row] :is(textarea,.ink) { text-align: left; }
+.nextstep-logo {
+    top: 5mm; left: 50%; width: 66mm; transform: translateX(-50%); filter: grayscale(1);
+}
+.nextstep-details { top: 48mm; left: 32mm; width: 141mm; }
+.nextstep-details h2 { font-size: 10.1pt; text-decoration: underline; margin: 0 0 2mm; }
+.nextstep-field { display: flex; align-items: baseline; gap: 1mm; margin-bottom: 1mm; }
+.nextstep-field > span:first-child { flex: none; }
+.nextstep-field .entry { flex: 1; min-width: 0; height: 6mm; }
+.nextstep-description { display: block; margin-top: 9mm; }
+.nextstep-description .entry { height: 16mm; }
+.nextstep-workers { top: 113mm; left: 24mm; width: 160mm; }
+.nextstep-workers > p:first-child { margin: 0 0 3mm 8mm; font-weight: 700; }
+.nextstep-workers .roster { width: 100%; font-size: 9pt; }
+.nextstep-workers .roster th { height: 7mm; font-size: 9pt; font-style: italic; }
+.nextstep-workers .roster td { height: 7.1mm; }
+.nextstep-workers .roster .entry { height: 6.8mm; }
+.nextstep-workers .roster td:first-child .entry :is(textarea,.ink) { text-align: left; }
+.nextstep-hours { text-align: right; margin: 7mm 0 0; }
+.nextstep-hours output { display: inline-block; min-width: 12mm; font-weight: 700; }
+.nextstep-signatures {
+    top: 218mm; left: 31mm; width: 147mm; display: flex; justify-content: space-between;
+}
+.nextstep-signatures > div { width: 63mm; }
+.nextstep-signatures p { min-height: 12mm; margin: 0; text-align: center; font-weight: 700; }
+.nextstep-signatures .entry { height: 6mm; }
 @media (max-width: 1080px) {
     .workspace { grid-template-columns: minmax(0,1fr); gap: 14px; }
     .tools { position: static; }
@@ -135,6 +160,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .continuation { position: absolute; top: 89mm; right: 19mm; font-size: 8pt; font-weight: 700; }
 .general-dee .continuation { top: 96mm; }
 .manifest-sheet .continuation { top: 173mm; right: 40mm; }
+.nextstep-sheet .continuation { top: 109mm; right: 26mm; }
 .gantt-context { margin: 0 0 14px; padding: 8px; background: var(--edit); border-radius: 6px; }
 @page { size: A4 {{orientation}}; margin: 0; }
 @media print {
@@ -184,6 +210,11 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 <script>const preset = JSON.parse(document.querySelector("#dee-prefill").textContent);
 const firstRosterPage = document.querySelector("[data-roster]");
 const workers = preset.workers;
+const nextstepRow = document.querySelector("#nextstep-worker-row");
+if (nextstepRow) {
+    const body = firstRosterPage.querySelector("tbody");
+    for (let index = 0; index < 9; index++) body.append(nextstepRow.content.cloneNode(true));
+}
 const namesOnly = firstRosterPage?.dataset.roster === "names";
 const rowSelector = namesOnly ? "[data-worker-row]" : ".roster tbody tr";
 const rowsPerSheet = firstRosterPage?.querySelectorAll(rowSelector).length || workers.length;
@@ -205,7 +236,9 @@ for (let start = rowsPerSheet; start < workers.length; start += rowsPerSheet) {
 for (const [pageIndex, page] of [...document.querySelectorAll("[data-roster]")].entries()) {
     for (const [index, row] of [...page.querySelectorAll(rowSelector)].entries()) {
         const rowIndex = pageIndex * rowsPerSheet + index;
-        if (!namesOnly) row.cells[0].textContent = String(rowIndex + 1);
+        if (!namesOnly && page.dataset.roster !== "unnumbered") {
+            row.cells[0].textContent = String(rowIndex + 1);
+        }
         const worker = workers[rowIndex];
         if (!worker) continue;
         for (const [index, field] of [...row.querySelectorAll("input, textarea")].entries()) {
@@ -231,6 +264,20 @@ const printStatus = document.querySelector("#print-status");
 const picks = [...document.querySelectorAll("#print-selection input")];
 const inputs = [...document.querySelectorAll(".entry input, .entry textarea")];
 const boundFields = new Map();
+
+for (const sheet of document.querySelectorAll(".nextstep-sheet")) {
+    const hoursFields = [...sheet.querySelectorAll(".roster td:last-child input")];
+    const total = sheet.querySelector(".nextstep-hours output");
+    const format = new Intl.NumberFormat("el-GR", {maximumFractionDigits: 2});
+    const updateTotal = () => {
+        const entered = hoursFields.map(field => field.value.trim().replace(",", ".")).filter(Boolean);
+        const hours = entered.map(Number);
+        total.value = hours.length && hours.every(value => Number.isFinite(value) && value >= 0)
+            ? format.format(hours.reduce((sum, value) => sum + value, 0)) : "";
+    };
+    hoursFields.forEach(field => field.addEventListener("input", updateTotal));
+    updateTotal();
+}
 
 for (const input of inputs) {
     if (!input.dataset.bind) continue;
