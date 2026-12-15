@@ -48,6 +48,8 @@ def _template(variant):
                   .replace("{{logo}}", b64encode(logo).decode("ascii")))
     else:
         first = _TEMPLATE.with_name("dee_globe_first.html").read_text(encoding="utf-8")
+        if variant == MASOUTIS:
+            first = first.replace('data-bind="site"', 'data-bind="shop-address"')
         remaining = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
         sheets = first + remaining
     selectors = "".join(
@@ -59,6 +61,7 @@ def _template(variant):
             .replace("{{title}}", title)
             .replace("{{theme}}", {GENERAL: "dee-orange", MANIFEST: "dee-green"}.get(variant, ""))
             .replace("{{orientation}}", "landscape" if variant == MANIFEST else "portrait")
+            .replace("{{staff-script}}", _TEMPLATE.with_name("dee_staff.js").read_text(encoding="utf-8"))
             .replace("{{sheets}}", sheets)
             .replace("{{sheet-selector}}", selectors))
 
@@ -120,12 +123,17 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     elif variant == NEXT_STEP:
         fields["nextstep-supervisor"] = supervisor
     else:
-        crew = ", ".join(staff)
-        fields["crew"] = crew if len(crew) <= 125 else f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
+        fields["crew"] = ", ".join(staff)
+    active_names = {
+        employee["name"]
+        for employee in employees_by_id.values()
+        if employee.get("status", "Ενεργός") == "Ενεργός" and employee.get("name")
+    }
     return {
         "fields": fields,
         "supervisor": supervisor,
         "workers": workers,
+        "activeNames": sorted(active_names, key=str.casefold),
         "cancelled": cancelled,
         "context": f"{project} · {day}. "
                    + ("Η βάρδια είναι ακυρωμένη. " if cancelled else "")
