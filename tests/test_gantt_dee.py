@@ -79,3 +79,26 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["fields"]["manifest-time"], "06:45")
         self.assertEqual(data["fields"]["manifest-supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual([row[0] for row in data["workers"]], [person["name"] for person in people.values()])
+
+    def test_nextstep_has_a_distinct_portrait_work_confirmation(self):
+        group = {**self.bar, "Project": "Δοκιμαστικό έργο"}
+        page = gantt_dee.editor_html(group, self.people, gantt_dee.NEXT_STEP)
+        self.assertIn("data-gantt-dee='nextstep'>ΔΕΕ NEXT STEP", gantt_dee.BUTTONS)
+        self.assertEqual(page.count('<section class="sheet '), 1)
+        self.assertIn("<h1>ΔΕΕ NEXT STEP</h1>", page)
+        self.assertIn("@page { size: A4 portrait;", page)
+        self.assertIn('src="data:image/webp;base64,', page)
+        self.assertIn("filter: grayscale(1)", page)
+        self.assertIn("ΕΠΙΒΕΒΑΙΩΣΗ ΕΡΓΑΣΙΩΝ", page)
+        self.assertNotIn("{{logo}}", page)
+        data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
+        self.assertEqual(data["fields"]["customer"], "Δοκιμαστικό έργο")
+        self.assertEqual(data["fields"]["nextstep-supervisor"], "Δοκιμή Επόπτη")
+        self.assertEqual(data["workers"][0], ["Δοκιμή Α", "14/12/2026", "07:00", "09:30", "2,5"])
+
+    def test_nextstep_prefills_scheduled_hours_when_actual_hours_are_missing(self):
+        group = {**self.bar, "StartTime": "22:30", "EndTime": "02:00", "ActualHours": None}
+        data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
+        self.assertEqual(data["workers"][0][2:], ["22:30", "02:00", "3,5"])
+        cancelled = gantt_dee.prefill({**group, "is_cancelled": True}, self.people, gantt_dee.NEXT_STEP)
+        self.assertEqual(cancelled["workers"][0][2:], ["", "", ""])

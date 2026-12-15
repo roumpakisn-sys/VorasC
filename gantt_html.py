@@ -566,6 +566,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-bar-menu button[data-gantt-dee='manifest']:is(:hover, :focus-visible) {
           background:#216247; color:#fff; outline-color:#205c42;
       }
+      .gantt-bar-menu button[data-gantt-dee='nextstep'] {
+          background:#e9edf0; color:#283742; font-weight:700;
+      }
+      .gantt-bar-menu button[data-gantt-dee='nextstep']:is(:hover, :focus-visible) {
+          background:#3c4c58; color:#fff; outline-color:#283742;
+      }
       .gantt-bar-menu > button + .gantt-email-options {
           margin-top:4px; padding-top:4px; border-top:1px solid var(--gantt-line, #e2e8f0);
       }

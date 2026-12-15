@@ -1,0 +1,73 @@
+<section class="sheet sheet-1 nextstep-sheet" id="sheet-1" data-print="true"
+         data-roster="unnumbered" aria-label="Φύλλο 1 · ΔΕΕ NEXT STEP">
+    <img class="placed nextstep-logo" src="data:image/webp;base64,{{logo}}" alt="The Next Step">
+
+    <div class="placed nextstep-details">
+        <h2>ΕΠΙΒΕΒΑΙΩΣΗ ΕΡΓΑΣΙΩΝ</h2>
+        <label class="nextstep-field">
+            <span>Επωνυμία επιχείρησης / κτιρίου:</span>
+            <span class="entry entry-line">
+                <input data-bind="customer" aria-label="Επωνυμία επιχείρησης / κτιρίου" type="text">
+                <span class="ink" aria-hidden="true"></span>
+            </span>
+        </label>
+        <label class="nextstep-field">
+            <span>Διεύθυνση:</span>
+            <span class="entry entry-line">
+                <input data-bind="shop-address" aria-label="Διεύθυνση" type="text">
+                <span class="ink" aria-hidden="true"></span>
+            </span>
+        </label>
+        <label class="nextstep-description">
+            <span>Περιγραφή εργασιών:</span>
+            <span class="entry entry-line">
+                <textarea data-bind="description" aria-label="Περιγραφή εργασιών" rows="3"></textarea>
+                <span class="ink" aria-hidden="true"></span>
+            </span>
+        </label>
+    </div>
+
+    <div class="placed nextstep-workers">
+        <p>Οι εργασίες πραγματοποιήθηκαν από τους εργαζομένους:</p>
+        <table class="roster">
+            <colgroup><col style="width:32%"><col style="width:17%"><col style="width:16%"><col style="width:15%"><col style="width:20%"></colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">Ονοματεπώνυμο</th>
+                    <th scope="col">Ημερομηνία</th>
+                    <th scope="col">Ώρα έναρξης</th>
+                    <th scope="col">Ώρα λήξης</th>
+                    <th scope="col">Ώρες εργασίας</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        <p class="nextstep-hours">Σύνολο ωρών: <output></output></p>
+    </div>
+
+    <div class="placed nextstep-signatures">
+        <div>
+            <p>Υπεύθυνος εκτέλεσης εργασιών</p>
+            <span class="entry entry-line">
+                <input data-bind="nextstep-supervisor" type="text" aria-label="Υπεύθυνος εκτέλεσης εργασιών">
+                <span class="ink" aria-hidden="true"></span>
+            </span>
+        </div>
+        <div>
+            <p>Ονοματεπώνυμο και υπογραφή<br>υπευθύνου επιχείρησης / κτιρίου</p>
+            <span class="entry entry-line">
+                <input type="text" aria-label="Ονοματεπώνυμο υπευθύνου επιχείρησης / κτιρίου">
+                <span class="ink" aria-hidden="true"></span>
+            </span>
+        </div>
+    </div>
+</section>
+<template id="nextstep-worker-row">
+    <tr>
+        <td><span class="entry"><textarea rows="2" aria-label="Ονοματεπώνυμο εργαζομένου"></textarea><span class="ink" aria-hidden="true"></span></span></td>
+        <td><span class="entry"><input type="text" aria-label="Ημερομηνία"><span class="ink" aria-hidden="true"></span></span></td>
+        <td><span class="entry"><input type="text" aria-label="Ώρα έναρξης"><span class="ink" aria-hidden="true"></span></span></td>
+        <td><span class="entry"><input type="text" aria-label="Ώρα λήξης"><span class="ink" aria-hidden="true"></span></span></td>
+        <td><span class="entry"><input type="text" inputmode="decimal" aria-label="Ώρες εργασίας"><span class="ink" aria-hidden="true"></span></span></td>
+    </tr>
+</template>

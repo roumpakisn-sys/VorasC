@@ -1,5 +1,6 @@
 """Prepare printable work confirmations from a scheduled Gantt bar."""
 
+from base64 import b64encode
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -11,11 +12,18 @@ EVENT_PREFIX = "gantt_bar_dee:"
 MASOUTIS = "masoutis"
 GENERAL = "general"
 MANIFEST = "manifest"
-TITLES = {MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ", GENERAL: "ΔΕΕ GLOBE", MANIFEST: "ΔΕΕ MANIFEST"}
+NEXT_STEP = "nextstep"
+TITLES = {
+    MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ",
+    GENERAL: "ΔΕΕ GLOBE",
+    MANIFEST: "ΔΕΕ MANIFEST",
+    NEXT_STEP: "ΔΕΕ NEXT STEP",
+}
 SHEETS = {
     MASOUTIS: ("Επιβεβαίωση εργασίας", "Γενικός καθαρισμός", "Ομάδα και ώρες"),
     GENERAL: ("Επιβεβαίωση εργασίας", "Κατάστημα / κτίριο και ομάδα"),
     MANIFEST: ("Δελτίο εργασίας",),
+    NEXT_STEP: ("Επιβεβαίωση εργασιών",),
 }
 BUTTONS = "".join(
     f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
@@ -29,11 +37,15 @@ _TEMPLATE = Path(__file__).with_name("assets") / "dee_globe.html"
 _STORE_CODE = re.compile(r"^(?P<name>.+?)\s*\((?P<code>[0-9]+)\)\s*$")
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=len(TITLES))
 def _template(variant):
     title = TITLES[variant]
     if variant == MANIFEST:
         sheets = _TEMPLATE.with_name("dee_manifest.html").read_text(encoding="utf-8")
+    elif variant == NEXT_STEP:
+        logo = _TEMPLATE.with_name("dee_nextstep_logo.webp").read_bytes()
+        sheets = (_TEMPLATE.with_name("dee_nextstep.html").read_text(encoding="utf-8")
+                  .replace("{{logo}}", b64encode(logo).decode("ascii")))
     else:
         first = _TEMPLATE.with_name("dee_globe_first.html").read_text(encoding="utf-8")
         remaining = _TEMPLATE.with_name(f"dee_globe_{variant}.html").read_text(encoding="utf-8")
@@ -79,6 +91,12 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     arrival = group.get("ArrivalTime") or group["StartTime"]
     departure = group["EndTime"]
     actual = group.get("ActualHours")
+    if variant == NEXT_STEP:
+        from placement_hours import counted_hours
+
+        arrival = group["StartTime"]
+        if actual is None and arrival and departure:
+            actual = counted_hours({"startTime": arrival, "endTime": departure})
     hours = f"{actual:g}".replace(".", ",") if actual is not None else ""
     workers = [[name, day, arrival, departure, hours] for name in staff]
     if cancelled:
@@ -99,6 +117,8 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
             "manifest-time": "" if cancelled else arrival,
             "manifest-supervisor": supervisor,
         })
+    elif variant == NEXT_STEP:
+        fields["nextstep-supervisor"] = supervisor
     else:
         crew = ", ".join(staff)
         fields["crew"] = crew if len(crew) <= 125 else f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
