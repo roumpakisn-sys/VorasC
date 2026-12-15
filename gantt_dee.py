@@ -75,9 +75,6 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
         for employee_id in dict.fromkeys(group.get("EmployeeIds", ()))
         if employee_id and (employee := employees_by_id.get(employee_id)) and employee.get("name")
     ]
-    crew = ", ".join(staff)
-    if variant != MANIFEST and len(crew) > 125:
-        crew = f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
     cancelled = bool(group.get("is_cancelled"))
     arrival = group.get("ArrivalTime") or group["StartTime"]
     departure = group["EndTime"]
@@ -91,7 +88,6 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     fields = {
         "customer": project,
         "site": address or project,
-        "crew": crew,
         "date": day,
         "description": _work_description(group),
         "shop-code": store["code"] if store else "",
@@ -103,6 +99,9 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
             "manifest-time": "" if cancelled else arrival,
             "manifest-supervisor": supervisor,
         })
+    else:
+        crew = ", ".join(staff)
+        fields["crew"] = crew if len(crew) <= 125 else f"Βλ. φύλλο {len(SHEETS[variant])} · {len(staff)} εργαζόμενοι"
     return {
         "fields": fields,
         "supervisor": supervisor,

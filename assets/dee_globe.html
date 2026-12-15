@@ -126,6 +126,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .manifest-register th { height: 10.5mm; padding: 1mm; }
 .manifest-register td { height: 7.6mm; padding: 0; }
 .manifest-register .entry { height: 7.3mm; }
+.manifest-register [data-worker-row] :is(textarea,.ink) { text-align: left; }
 @media (max-width: 1080px) {
     .workspace { grid-template-columns: minmax(0,1fr); gap: 14px; }
     .tools { position: static; }
@@ -133,6 +134,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 
 .continuation { position: absolute; top: 89mm; right: 19mm; font-size: 8pt; font-weight: 700; }
 .general-dee .continuation { top: 96mm; }
+.manifest-sheet .continuation { top: 173mm; right: 40mm; }
 .gantt-context { margin: 0 0 14px; padding: 8px; background: var(--edit); border-radius: 6px; }
 @page { size: A4 {{orientation}}; margin: 0; }
 @media print {
@@ -182,25 +184,28 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 <script>const preset = JSON.parse(document.querySelector("#dee-prefill").textContent);
 const firstRosterPage = document.querySelector("[data-roster]");
 const workers = preset.workers;
+const namesOnly = firstRosterPage?.dataset.roster === "names";
+const rowSelector = namesOnly ? "[data-worker-row]" : ".roster tbody tr";
+const rowsPerSheet = firstRosterPage?.querySelectorAll(rowSelector).length || workers.length;
 let previous = firstRosterPage;
-// Continue the roster sheet after every six workers.
-for (let start = 6; firstRosterPage && start < workers.length; start += 6) {
+// Continue on the next sheet when the available roster rows are full.
+for (let start = rowsPerSheet; start < workers.length; start += rowsPerSheet) {
     const continuation = firstRosterPage.cloneNode(true);
-    const number = 1 + start / 6;
+    const number = 1 + start / rowsPerSheet;
     continuation.id = firstRosterPage.id + "-" + number;
     continuation.setAttribute("aria-label", firstRosterPage.getAttribute("aria-label") + " · Συνέχεια " + number);
     const label = document.createElement("span");
     label.className = "continuation";
-    label.textContent = "Συνέχεια " + number + "/" + Math.ceil(workers.length / 6);
+    label.textContent = "Συνέχεια " + number + "/" + Math.ceil(workers.length / rowsPerSheet);
     continuation.append(label);
     previous.after(continuation);
     previous = continuation;
 }
 
 for (const [pageIndex, page] of [...document.querySelectorAll("[data-roster]")].entries()) {
-    for (const [index, row] of [...page.querySelectorAll(".roster tbody tr")].entries()) {
-        const rowIndex = pageIndex * 6 + index;
-        row.cells[0].textContent = String(rowIndex + 1);
+    for (const [index, row] of [...page.querySelectorAll(rowSelector)].entries()) {
+        const rowIndex = pageIndex * rowsPerSheet + index;
+        if (!namesOnly) row.cells[0].textContent = String(rowIndex + 1);
         const worker = workers[rowIndex];
         if (!worker) continue;
         for (const [index, field] of [...row.querySelectorAll("input, textarea")].entries()) {
