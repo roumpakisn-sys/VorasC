@@ -42,6 +42,7 @@ _PAGE_ICONS = {
     "Management": "management",
     "Viber_Export": "message",
     "Employee_Hours": "hours",
+    "Employee_Availability": "people",
 }
 _MANAGEMENT_ICONS = {
     "Διαχείριση Έργων": "projects",
@@ -297,7 +298,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         box-shadow: var(--staff-control-pressed);
     }
 
-    /* These native links follow Employee Hours in Streamlit's page order. */
+    /* These native links follow the scheduling pages in Streamlit's page order. */
     [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
         --staff-text-strong: var(--staff-text);
         gap: 0.6rem;
