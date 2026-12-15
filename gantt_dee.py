@@ -89,16 +89,16 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     ]
     cancelled = bool(group.get("is_cancelled"))
     arrival = group.get("ArrivalTime") or group["StartTime"]
-    departure = group["EndTime"]
     actual = group.get("ActualHours")
     if variant == NEXT_STEP:
         from placement_hours import counted_hours
 
         arrival = group["StartTime"]
-        if actual is None and arrival and departure:
-            actual = counted_hours({"startTime": arrival, "endTime": departure})
+        scheduled_end = group["EndTime"]
+        if actual is None and arrival and scheduled_end:
+            actual = counted_hours({"startTime": arrival, "endTime": scheduled_end})
     hours = f"{actual:g}".replace(".", ",") if actual is not None else ""
-    workers = [[name, day, arrival, departure, hours] for name in staff]
+    workers = [[name, day, arrival, "", hours] for name in staff]
     if cancelled:
         workers = [[name, day, "", "", ""] for name in staff]
 

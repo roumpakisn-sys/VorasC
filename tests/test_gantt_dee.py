@@ -30,8 +30,8 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["fields"]["description"], "Γενικός καθαρισμός")
         self.assertEqual(data["supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual(data["workers"], [
-            ["Δοκιμή Α", "14/12/2026", "06:45", "09:30", "2,5"],
-            ["Δοκιμή Β", "14/12/2026", "06:45", "09:30", "2,5"],
+            ["Δοκιμή Α", "14/12/2026", "06:45", "", "2,5"],
+            ["Δοκιμή Β", "14/12/2026", "06:45", "", "2,5"],
         ])
         self.assertFalse(data["cancelled"])
         self.assertNotIn("sos", data["fields"])
@@ -60,6 +60,7 @@ class GlobeFormTests(unittest.TestCase):
         data = gantt_dee.prefill({**self.bar, "Project": project}, self.people, gantt_dee.GENERAL)
         self.assertEqual(data["fields"]["shop-name"], project)
         self.assertEqual(data["fields"]["shop-code"], "")
+        self.assertTrue(all(worker[3] == "" for worker in data["workers"]))
 
     def test_manifest_has_a_landscape_register_and_preserves_the_full_crew(self):
         project = "FRONERI"
@@ -94,11 +95,11 @@ class GlobeFormTests(unittest.TestCase):
         data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
         self.assertEqual(data["fields"]["customer"], "Δοκιμαστικό έργο")
         self.assertEqual(data["fields"]["nextstep-supervisor"], "Δοκιμή Επόπτη")
-        self.assertEqual(data["workers"][0], ["Δοκιμή Α", "14/12/2026", "07:00", "09:30", "2,5"])
+        self.assertEqual(data["workers"][0], ["Δοκιμή Α", "14/12/2026", "07:00", "", "2,5"])
 
     def test_nextstep_prefills_scheduled_hours_when_actual_hours_are_missing(self):
         group = {**self.bar, "StartTime": "22:30", "EndTime": "02:00", "ActualHours": None}
         data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
-        self.assertEqual(data["workers"][0][2:], ["22:30", "02:00", "3,5"])
+        self.assertEqual(data["workers"][0][2:], ["22:30", "", "3,5"])
         cancelled = gantt_dee.prefill({**group, "is_cancelled": True}, self.people, gantt_dee.NEXT_STEP)
         self.assertEqual(cancelled["workers"][0][2:], ["", "", ""])
