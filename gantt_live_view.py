@@ -8,6 +8,7 @@ from st_click_detector import click_detector
 
 import gantt_bar_delete
 import gantt_bulk_edit
+import gantt_dee
 import gantt_engine
 import gantt_export
 import gantt_filters
@@ -83,6 +84,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False,
            email_menu=False, staff_drag_token=None, time_drag_token=None, bulk_token=None, clear_selection=None):
     state = st.session_state
+    dee_menu = desktop and email_menu
     id_prefix = "bar_" if desktop else "mobile_bar_"
     selected_key = "clicked_key" if desktop else "mobile_clicked_key"
     if opening_search is None:
@@ -117,7 +119,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 visible_groups, start_of_week, zoom_factor, ids, height,
                 focused_key=focused, scroll_to_focus=scroll_to_focus, email_menu=email_menu,
                 bar_click_events=desktop and on_click is not None,
-                history_menu=gantt_history.can_view(state), delete_menu=delete_menu,
+                history_menu=gantt_history.can_view(state), delete_menu=delete_menu, dee_menu=dee_menu,
                 stadium_absences=absences, day_notes_html=day_notes,
                 staff_drag_token=staff_drag_token, time_drag_token=time_drag_token, time_drag_data=drag_data,
             )
@@ -142,8 +144,12 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 clicked = render_desktop_chart(toolbar + html, detector_key)
             else:
                 clicked = click_detector(html, key=detector_key)
-            handled = gantt_history.handle_click(clicked, click_map, visible_groups) or gantt_bar_delete.handle_click(
-                clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
+            handled = (
+                gantt_dee.handle_click(clicked, click_map, visible_groups, enabled=dee_menu)
+                or gantt_history.handle_click(clicked, click_map, visible_groups)
+                or gantt_bar_delete.handle_click(
+                    clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
+                )
             )
             if not handled and bulk_token:
                 gantt_bulk_edit.handle_event(

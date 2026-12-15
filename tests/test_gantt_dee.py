@@ -1,0 +1,50 @@
+from datetime import date
+import json
+import re
+import unittest
+
+import gantt_dee
+
+
+class GlobeFormTests(unittest.TestCase):
+    def setUp(self):
+        self.bar = {
+            "Project": "ΜΑΣΟΥΤΗΣ (259)",
+            "ProjectDetails": {"address": "Αγίου Δημητρίου 13"},
+            "Date": date(2026, 12, 14),
+            "EmployeeIds": ["e1", "", "e1", "unknown", "e2"],
+            "StartTime": "07:00",
+            "EndTime": "09:30",
+            "ArrivalTime": "06:45",
+            "ActualHours": 2.5,
+            "SupportRoles": {"supervisor": "Δοκιμή Επόπτη"},
+            "IsGeneral": True,
+        }
+        self.people = {"e1": {"name": "Δοκιμή Α"}, "e2": {"name": "Δοκιμή Β"}}
+
+    def test_prefill_leaves_safety_fields_for_confirmation(self):
+        data = gantt_dee.prefill(self.bar, self.people)
+        self.assertEqual(data["fields"]["shop-code"], "259")
+        self.assertEqual(data["fields"]["shop-name"], "ΜΑΣΟΥΤΗΣ")
+        self.assertEqual(data["fields"]["shop-address"], "Αγίου Δημητρίου 13")
+        self.assertEqual(data["fields"]["description"], "Γενικός καθαρισμός")
+        self.assertEqual(data["supervisor"], "Δοκιμή Επόπτη")
+        self.assertEqual(data["workers"], [
+            ["Δοκιμή Α", "14/12/2026", "06:45", "09:30", "2,5"],
+            ["Δοκιμή Β", "14/12/2026", "06:45", "09:30", "2,5"],
+        ])
+        self.assertFalse(data["cancelled"])
+        self.assertNotIn("sos", data["fields"])
+
+    def test_cancelled_bar_carries_no_worked_time(self):
+        data = gantt_dee.prefill({**self.bar, "is_cancelled": True}, self.people)
+        self.assertTrue(data["cancelled"])
+        self.assertTrue(all(worker[2:] == ["", "", ""] for worker in data["workers"]))
+
+    def test_editor_escapes_text_that_could_end_the_json_script(self):
+        project = "Έργο </script><script>void(0)</script>"
+        page = gantt_dee.editor_html({**self.bar, "Project": project}, self.people)
+        payload = re.search(r'<script type="application/json" id="dee-prefill">(.*?)</script>', page, re.S)
+        self.assertEqual(json.loads(payload[1])["fields"]["customer"], project)
+        self.assertNotIn(project, page)
+        self.assertEqual(gantt_dee.without_dee_menu(gantt_dee.BUTTON + gantt_dee.LINK + "chart"), "chart")
