@@ -25,9 +25,14 @@ SHEETS = {
     MANIFEST: ("Δελτίο εργασίας",),
     NEXT_STEP: ("Επιβεβαίωση εργασιών",),
 }
-BUTTONS = "".join(
-    f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
-    for variant, title in TITLES.items()
+MENU = (
+    "<details class='gantt-dee-options'><summary>ΔΕΕ</summary>"
+    "<div class='gantt-dee-templates' role='group' aria-label='Πρότυπα ΔΕΕ'>"
+    + "".join(
+        f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
+        for variant, title in TITLES.items()
+    )
+    + "</div></details>"
 )
 LINK = (
     "<a href='javascript:void(0);' id='gantt-dee-event' "
@@ -144,7 +149,7 @@ def editor_html(group, employees_by_id, variant=MASOUTIS):
 
 
 def without_dee_menu(chart_html):
-    return chart_html.replace(BUTTONS, "").replace(LINK, "")
+    return chart_html.replace(MENU, "").replace(LINK, "")
 
 
 def handle_click(event, safe_mapping, groups, *, enabled):
