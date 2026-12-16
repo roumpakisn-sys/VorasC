@@ -284,3 +284,31 @@ class ViberPageTests(unittest.TestCase):
                 self.assertEqual("📍" in header, bool(site.get("address")))
                 self.assertEqual("Τηλ. υπευθύνου:" in header, bool(site.get("contact_phone")))
                 self.assertNotIn("📝 Σημείωση:", app.code[0].value)
+
+    def test_change_message_updates_after_a_staff_replacement_and_can_be_acknowledged(self):
+        app = self.app()
+        app.button(key="viber_sent_full").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.session_state.fixture_publications), 1)
+        self.assertEqual(len(app.code), 1)
+
+        rows = app.session_state.assignments
+        app.session_state["assignments"] = [rows[0], {**rows[1], "employeeId": "e3"}]
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertIn("Προσωπικό: *Άννα* → *Ελένη*", app.code[1].value)
+        app.button(key="viber_sent_changes").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.code), 1)
+
+    def test_checkbox_filters_do_not_create_false_cancellations_and_week_can_show_updates(self):
+        app = self.app()
+        app.button(key="viber_sent_full").click().run()
+        app.checkbox(key="chk_proj_p1").set_value(False).run()
+        self.assertEqual(len(app.code), 1)
+        rows = app.session_state.assignments
+        app.session_state["assignments"] = [{**row, "startTime": "10:00"} for row in rows]
+        app.checkbox(key="viber_weekly_changes").set_value(True).run()
+        self.assertFalse(app.exception)
+        self.assertIn("Ωράριο: *09:00 - 12:00* → *10:00 - 12:00*", app.code[1].value)
+        self.assertTrue(app.button(key="viber_sent_changes").disabled)

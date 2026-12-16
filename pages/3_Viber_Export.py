@@ -1,11 +1,13 @@
 import streamlit as st
-import pandas as pd
+import json
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
+from zoneinfo import ZoneInfo
 import utils
 import placement_roles
 import placement_confirmation
 import placement_details
+import viber_changes
 
 
 # --- INITIALIZATION & ΑΣΠΙΔΑ ΑΣΦΑΛΕΙΑΣ ---
@@ -181,9 +183,12 @@ def _group_viber_assignments(assignments, day_assignments):
         group = groups.setdefault(key, {
             "project": _project_name(project_id), "start": start, "end": end,
             "arrival": arrival, "employees": [], "notes": [],
+            "slot": key, "project_id": str(project_id), "assignment_ids": [],
             "project_details": details,
             "support_roles": {key: [] for key in placement_roles.LABELS},
         })
+        if assignment.get("id"):
+            group["assignment_ids"].append(str(assignment["id"]))
         employee = _employee_viber_label(assignment, shifts_by_employee)
         if employee and employee != "Χωρίς Προσωπικό" and employee not in group["employees"]:
             group["employees"].append(employee)
@@ -318,3 +323,118 @@ st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
 st.info("Το παρακάτω μήνυμα παράγεται αυτόματα και ανανεώνεται μόλις ξε-τικάρεις ένα έργο. Είναι έτοιμο για αντιγραφή.")
 st.code(viber_msg, language="markdown")
 
+
+
+def _publication_snapshot(groups, day_leaves, scope):
+    shifts = {}
+    for group in groups:
+        fields = {
+            "Ωράριο": f"*{group['start']} - {group['end']}*",
+            "Προσωπικό": _format_viber_employees(sorted(group["employees"], key=str.casefold)),
+        }
+        if group["arrival"]:
+            fields["Προσέλευση"] = f"*{group['arrival']}*"
+        for role, names in group["support_roles"].items():
+            if names:
+                fields[placement_roles.LABELS[role]] = ", ".join(sorted(names, key=str.casefold))
+        if group["notes"]:
+            fields["Σημείωση"] = " | ".join(sorted(group["notes"], key=str.casefold))
+        shifts[json.dumps(group["slot"], ensure_ascii=False)] = {
+            "project_id": group["project_id"],
+            "ids": group["assignment_ids"],
+            "label": placement_details.project_label(group["project"], group["project_details"]),
+            "fields": fields,
+        }
+
+    leaves = {}
+    if scope["include_leaves"]:
+        for row in day_leaves:
+            employee = _employee_name(row.get("employeeId"))
+            substitute = _employee_name(row["substituteId"]) if row.get("substituteId") else ""
+            label = f"{employee} (Αντικαταστάτης: {substitute})" if substitute else employee
+            leaves.setdefault(str(row.get("employeeId")), set()).add(label)
+    return {"scope": scope, "shifts": shifts, "leaves": {key: sorted(names) for key, names in leaves.items()}}
+
+
+def _snapshot_for_scope(day, scope):
+    rows = sorted(
+        (row for row in st.session_state.assignments if row.get("date") == day
+         and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
+        key=lambda row: str(row.get("startTime") or ""),
+    )
+    selected = set(scope["project_ids"])
+    included = [row for row in rows if scope["all_projects"] or str(row.get("projectId")) in selected]
+    leaves = [row for row in st.session_state.leaves if row["startDate"] <= day <= row["endDate"]]
+    return _publication_snapshot(_group_viber_assignments(included, rows), leaves, scope)
+
+
+def _save_viber_snapshot(client, owner, day, snapshot, previous):
+    try:
+        saved = viber_changes.save_publication(client, owner, day, snapshot, previous)
+    except Exception:
+        saved = False
+    st.session_state["viber_publication_saved"] = saved
+
+
+def _render_publication_changes():
+    client = getattr(utils, "supabase", None)
+    owner = st.session_state.get("current_user")
+    if client is None or not owner:
+        return
+
+    with st.expander("Τι άλλαξε από το τελευταίο Viber"):
+        saved = st.session_state.pop("viber_publication_saved", None)
+        if saved is True:
+            st.success("Η κοινοποίηση καταχωρίστηκε.")
+        elif saved is False:
+            st.error("Η κοινοποίηση δεν αποθηκεύτηκε. Δοκίμασε ξανά με το τρέχον μήνυμα.")
+        weekly = st.checkbox("Σύγκριση για όλη την εβδομάδα", key="viber_weekly_changes")
+        start = target_date - timedelta(days=target_date.weekday()) if weekly else target_date
+        end = start + timedelta(days=6) if weekly else target_date
+        try:
+            publications = viber_changes.load_publications(client, owner, start, end)
+        except Exception:
+            st.warning("Δεν φορτώθηκε η τελευταία κοινοποίηση Viber.")
+            return
+
+        previous = publications.get(target_date.isoformat())
+        current = None
+        changes = []
+        for iso_day, publication in sorted(publications.items()):
+            day = date.fromisoformat(iso_day)
+            baseline = publication["snapshot"]
+            checked = _snapshot_for_scope(day, baseline["scope"])
+            blocks = viber_changes.message_blocks(baseline, checked)
+            if day == target_date:
+                current = checked
+            if blocks:
+                changes.append(f"📅 *{weekday_names[day.weekday()]} {day:%d/%m/%Y}*\n\n" + "\n\n".join(blocks))
+
+        if previous and not weekly:
+            sent_at = datetime.fromisoformat(previous["sent_at"]).astimezone(ZoneInfo("Europe/Athens"))
+            st.caption(f"Τελευταία κοινοποίηση · {sent_at:%d/%m/%Y, %H:%M}")
+        if weekly:
+            st.caption("Η εβδομαδιαία προβολή συγκρίνει τις ημέρες που έχεις ήδη σημειώσει ως κοινοποιημένες.")
+
+        if changes:
+            st.code("📱 *Αλλαγές προγράμματος*\n\n" + "\n\n".join(changes), language="markdown")
+        elif publications:
+            st.info("Το πρόγραμμα συμφωνεί με την τελευταία καταχωρισμένη κοινοποίηση.")
+        else:
+            st.info("Όταν κοινοποιήσεις το πρόγραμμα, σημείωσέ το εδώ για την επόμενη σύγκριση.")
+
+        scope = {
+            "all_projects": len(selected_project_ids) == len(unique_projects),
+            "project_ids": sorted(str(pid) for pid in selected_project_ids),
+            "include_leaves": include_leaves,
+        }
+        outgoing = _publication_snapshot(groups, day_leaves, scope)
+        full, corrections = st.columns(2)
+        full.button("Σημείωσε το πλήρες μήνυμα ως κοινοποιημένο", key="viber_sent_full",
+                    on_click=_save_viber_snapshot, args=(client, owner, target_date, outgoing, previous))
+        corrections.button("Σημείωσε τις διορθώσεις ως κοινοποιημένες", key="viber_sent_changes",
+                           disabled=weekly or not changes,
+                           on_click=_save_viber_snapshot, args=(client, owner, target_date, current, previous))
+
+
+_render_publication_changes()
