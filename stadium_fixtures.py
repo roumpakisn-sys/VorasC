@@ -1,7 +1,7 @@
 """Published Aris football fixtures from the official club and EPO schedules."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from html.parser import HTMLParser
 from http.client import HTTPException
@@ -157,13 +157,17 @@ def _read_document(url):
 
 def fetch_schedule(url):
     if url == SOURCES["Κύπελλο"]:
-        from stadium_cup import fetch_cup_schedule
+        from stadium_cup import cup_backup, fetch_cup_schedule
 
         try:
             return fetch_cup_schedule(_read_document)
         except ValueError:
-            _, html = _read_document("https://arisfc.com.gr/el/season/kypello-ellados.html")
-            return replace(parse_schedule(html, home_only=True), from_backup=True)
+            try:
+                _, html = _read_document("https://arisfc.com.gr/el/season/kypello-ellados.html")
+                club_schedule = parse_schedule(html, home_only=True)
+            except (OSError, HTTPException, ValueError, LookupError):
+                return cup_backup()
+            return cup_backup(club_schedule)
     _, html = _read_document(url)
     return parse_schedule(html)
 

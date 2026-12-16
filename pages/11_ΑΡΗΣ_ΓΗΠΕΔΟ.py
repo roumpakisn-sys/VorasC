@@ -65,12 +65,12 @@ summary_tab, attendance_tab, matches_tab = st.tabs(["Σύνοψη", "Παρου�
 
 
 @st.cache_resource(show_spinner=False)
-def fixture_cache():
+def stadium_calendar_cache():
     return fixtures.ScheduleCache()
 
 
 refresh = matches_tab.button("Ανανέωση από ΠΑΕ ΑΡΗΣ")
-schedules, sources_failed = fixture_cache().get(refresh=refresh)
+schedules, sources_failed = stadium_calendar_cache().get(refresh=refresh)
 month_matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
 
 

@@ -1,6 +1,6 @@
 """Read the EPO cup cards and the federation's phase announcements."""
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from html.parser import HTMLParser
 from http.client import HTTPException
@@ -14,6 +14,9 @@ from stadium_tracking import _normalized_label
 TABLE_URL = "https://www.epo.gr/el/competition/5/matches"
 NEWS_URL = "https://www.epo.gr/el/news"
 VENUE = "ΚΛΕΑΝΘΗΣ ΒΙΚΕΛΙΔΗΣ"
+PLAYOFF_NOTICE_2026 = (
+    "https://www.epo.gr/el/arthra/superbet-kypello-elladas-programma-ton-play-offs"
+)
 CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d"
 NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b")
 PHASE_PATH = re.compile(r"/el/competition/5/stage/\d+/group/\d+/matches")
@@ -32,6 +35,30 @@ class CupMatch:
     away: str
     venue: str
     phase: str
+
+
+# Published by the EPO on 9 December 2026. A dated snapshot remains available
+# when the phase is absent from the live index or the EPO cannot be reached.
+CONFIRMED_PLAYOFF_2026 = CupMatch(
+    date(2026, 12, 23), "15:00", "Άρης", "Νίκη Βόλου", VENUE, "Play offs",
+)
+
+
+def cup_backup(club_schedule=None):
+    confirmed = CONFIRMED_PLAYOFF_2026
+    season = season_for(confirmed.day)
+    if club_schedule and club_schedule.season > season:
+        return replace(club_schedule, from_backup=True)
+
+    dated = Fixture(confirmed.day, confirmed.kickoff, confirmed.away, confirmed.phase)
+    fixtures = [dated]
+    if club_schedule and club_schedule.season == season:
+        fixtures.extend(
+            fixture for fixture in club_schedule.fixtures
+            if _team_key(fixture.opponent) != _team_key(confirmed.away)
+            or (fixture.date != confirmed.day and _phase(fixture.round) != confirmed.phase)
+        )
+    return Schedule(season, tuple(fixtures), from_backup=True)
 
 
 class EpoPage(HTMLParser):
@@ -193,16 +220,22 @@ def _same_match(first, second):
 def merge_cup_schedule(matches):
     """Prefer newer notices to cards for the same fixture in the active season."""
     season = max((season_for(match.day) for match in matches if match.day), default=None)
-    if season is None:
+    if season is None or season < season_for(CONFIRMED_PLAYOFF_2026.day):
         raise ValueError("Το πρόγραμμα Κυπέλλου της ΕΠΟ δεν αναγνωρίστηκε.")
     current = []
-    for match in matches:
+    for match in (*matches, CONFIRMED_PLAYOFF_2026):
         if match.day and season_for(match.day) != season:
             continue
         if _normalized_label(match.home) not in TEAM_NAMES:
             continue
-        if not any(_same_match(match, earlier) for earlier in current):
+        duplicate = next((index for index, earlier in enumerate(current) if _same_match(match, earlier)), None)
+        if duplicate is None:
             current.append(match)
+            continue
+        earlier = current[duplicate]
+        if match.day and match.day == earlier.day:
+            current[duplicate] = replace(earlier, venue=earlier.venue or match.venue,
+                                         kickoff=earlier.kickoff or match.kickoff)
     kept = [Fixture(match.day, match.kickoff, match.away, match.phase)
             for match in current if VENUE in _normalized_label(match.venue)]
     return Schedule(season, tuple(sorted(kept, key=lambda match: (match.date or date.max, match.kickoff, match.opponent))))
@@ -210,7 +243,7 @@ def merge_cup_schedule(matches):
 
 def _read_pages(fetch, urls):
     result = {}
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         pending = {url: pool.submit(fetch, url) for url in dict.fromkeys(urls)}
         for url, request in pending.items():
             try:
@@ -224,11 +257,16 @@ def _read_pages(fetch, urls):
 def fetch_cup_schedule(fetch):
     """Discover published phases and recent fixture notices on the official EPO site."""
     news = [NEWS_URL, *(f"{NEWS_URL}?page={page}" for page in range(1, 4))]
-    first_pages = _read_pages(fetch, [TABLE_URL, *news])
+    first_pages = _read_pages(fetch, [TABLE_URL, *news, PLAYOFF_NOTICE_2026])
     phase_urls = dict.fromkeys(urljoin(TABLE_URL, phase) for page in first_pages.values() for phase in page.phases)
-    article_urls = dict.fromkeys(urljoin(NEWS_URL, path) for page in first_pages.values() for path in page.articles)
-    detail_pages = _read_pages(fetch, [*list(article_urls)[:10], *(url for url in phase_urls if url not in first_pages)])
-    announcements = [match for url, page in detail_pages.items() if "/el/arthra/" in url
-                     for match in _article_matches(page)]
+    article_urls = dict.fromkeys(urljoin(NEWS_URL, path) for url, page in first_pages.items()
+                                if urlsplit(url).path == "/el/news" for path in page.articles)
+    recent_notices = list(article_urls)[:10]
+    remaining = [url for url in (*recent_notices, *phase_urls) if url not in first_pages]
+    detail_pages = _read_pages(fetch, remaining)
+    pages = first_pages | detail_pages
+    announcements = [match for url in recent_notices if url in pages for match in _article_matches(pages[url])]
     cards = [match for page in (*first_pages.values(), *detail_pages.values()) for match in _table_matches(page)]
-    return merge_cup_schedule([*announcements, *cards])
+    playoff_page = first_pages.get(PLAYOFF_NOTICE_2026)
+    confirmed = list(_article_matches(playoff_page)) if playoff_page is not None else []
+    return merge_cup_schedule([*announcements, *cards, *confirmed])

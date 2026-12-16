@@ -232,3 +232,41 @@ class StadiumFixturesTests(unittest.TestCase):
             schedules, failed = cache.get(refresh=True)
         self.assertEqual(schedules["Κύπελλο"], official)
         self.assertEqual(failed, ("Κύπελλο",))
+
+    def test_confirmed_december_cup_match_survives_partial_and_total_source_failures(self):
+        league = fixtures.parse_schedule(card("20 Δεκεμβρίου 2026 20:15", "Κλεάνθης Βικελίδης"))
+        first_phase_only = """
+        <div class="match-informations">
+          <p class="subtitle-2">League Phase</p>
+          <p class="field--name-field-match-date">16/09/2026, 16:45</p>
+          <p class="field--name-field-stadium">Κλεάνθης Βικελίδης</p>
+          <div class="field--name-field-home-country">ΠΑΕ ΑΡΗΣ</div>
+          <div class="field--name-field-away-country">Μαρκό</div>
+        </div>
+        """
+
+        def read_document(url):
+            if url == fixtures.SOURCES["Πρωτάθλημα"]:
+                return url, card("20 Δεκεμβρίου 2026 20:15", "Κλεάνθης Βικελίδης")
+            if partial and url == stadium_cup.TABLE_URL:
+                return url, first_phase_only
+            raise TimeoutError
+
+        for partial in (True, False):
+            with self.subTest(partial=partial), patch.object(fixtures, "_read_document", side_effect=read_document):
+                schedules, failed = fixtures.ScheduleCache().get()
+                self.assertEqual(schedules["Πρωτάθλημα"], league)
+                self.assertEqual(failed, () if partial else ("Κύπελλο",))
+                day = date(2026, 12, 23)
+                saved = [{"match_date": day.isoformat(), "competition": "Κύπελλο"}]
+                rows = fixtures.match_rows(saved, schedules, day, date(2026, 12, 24))
+                self.assertEqual(rows, [{
+                    "match_date": day.isoformat(), "competition": "Κύπελλο",
+                    "kickoff": "15:00", "opponent": "Νίκη Βόλου",
+                }])
+
+    def test_verified_cup_snapshot_yields_to_an_official_change_of_stadium(self):
+        current = stadium_cup.CupMatch(
+            date(2026, 12, 24), "16:00", "ΠΑΕ ΑΡΗΣ", "ΠΑΕ ΝΙΚΗ ΒΟΛΟΥ 1924", "Άλλο γήπεδο", "Play offs",
+        )
+        self.assertEqual(stadium_cup.merge_cup_schedule([current]).fixtures, ())
