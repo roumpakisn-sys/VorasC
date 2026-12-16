@@ -8,6 +8,7 @@ import placement_roles
 import placement_confirmation
 import placement_details
 import viber_changes
+import viber_quick_message
 
 
 # --- INITIALIZATION & ΑΣΠΙΔΑ ΑΣΦΑΛΕΙΑΣ ---
@@ -201,122 +202,65 @@ def _group_viber_assignments(assignments, day_assignments):
     return list(groups.values())
 
 
-# --- ΚΑΘΑΡΙΣΜΟΣ ΜΝΗΜΗΣ CHECKBOXES ΟΤΑΝ ΑΛΛΑΖΕΙ Η ΜΕΡΑ ---
-# Αν ο χρήστης αλλάξει μέρα, θέλουμε όλα τα έργα να είναι ξανά προεπιλεγμένα (True).
-if "viber_last_date" not in st.session_state or st.session_state.viber_last_date != target_date:
+if st.session_state.get("viber_last_date") != target_date:
     st.session_state.viber_last_date = target_date
-    for key in list(st.session_state.keys()):
-        if key.startswith("chk_proj_"):
-            del st.session_state[key]
-    if "chk_include_leaves" in st.session_state:
-        del st.session_state["chk_include_leaves"]
+    st.session_state[viber_quick_message.KEY] = {"excluded": []}
+    st.session_state.pop("chk_include_leaves", None)
 
 st.divider()
+publication_area = st.container()
+st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
 
-# 1. Συλλογή Δεδομένων για τη συγκεκριμένη ημέρα
-day_assigns = [
-    a for a in st.session_state.assignments
-    if a.get("date") == target_date and not a.get("is_cancelled") and not placement_confirmation.is_pending(a)
-]
-
-# Ταξινόμηση βάσει ώρας έναρξης
-day_assigns.sort(key=lambda x: str(x.get("startTime", "23:59")))
-
-# Εντοπισμός μοναδικών έργων της ημέρας
-unique_projects = {}
-for a in day_assigns:
-    proj_id = a.get("projectId")
-    if proj_id not in unique_projects:
-        unique_projects[proj_id] = _project_name(proj_id)
-
-selected_project_ids = []
-
-# --- ΔΥΝΑΜΙΚΑ CHECKBOXES ΕΡΓΩΝ (Με Session State) ---
+day_assigns = sorted(
+    (row for row in st.session_state.assignments
+     if row.get("date") == target_date and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
+    key=lambda row: str(row.get("startTime", "23:59")),
+)
+day_groups = _group_viber_assignments(day_assigns, day_assigns)
+unique_projects = {group["project_id"] for group in day_groups}
+excluded = set(st.session_state.get(viber_quick_message.KEY, {}).get("excluded") or ())
+selected_project_ids = sorted(unique_projects - excluded)
+groups = [group for group in day_groups if group["project_id"] not in excluded]
+include_leaves = True
 if unique_projects:
-    st.markdown("#### ✅ Επιλογή Έργων προς Εξαγωγή")
-    st.caption("Επιλέξτε ποια έργα θέλετε να συμπεριληφθούν στο τελικό μήνυμα.")
-
-    # Αρχικοποίηση του state για να είναι όλα "Τσεκαρισμένα" by default
-    for pid in unique_projects.keys():
-        chk_key = f"chk_proj_{str(pid)}"
-        if chk_key not in st.session_state:
-            st.session_state[chk_key] = True
-
-    if "chk_include_leaves" not in st.session_state:
-        st.session_state["chk_include_leaves"] = True
-
-    # Δημιουργία στηλών για ωραία εμφάνιση (μέχρι 4 στήλες)
-    cols = st.columns(min(len(unique_projects), 4))
-
-    for i, (pid, pname) in enumerate(unique_projects.items()):
-        with cols[i % len(cols)]:
-            # Το "key" διαβάζει και γράφει κατευθείαν στο st.session_state
-            if st.checkbox(pname, key=f"chk_proj_{str(pid)}"):
-                selected_project_ids.append(pid)
-
-    st.write("")
-    include_leaves = st.checkbox("🌴 Εμφάνιση Αδειών / Απουσιών στο τέλος", key="chk_include_leaves")
-else:
-    include_leaves = True
-
-st.divider()
-
-# Φιλτράρισμα των βαρδιών βάσει των επιλεγμένων έργων
-filtered_assigns = [
-    a for a in day_assigns
-    if a.get("projectId") in selected_project_ids
-]
-
-groups = _group_viber_assignments(filtered_assigns, day_assigns)
-
+    include_leaves = st.checkbox("🌴 Εμφάνιση Αδειών / Απουσιών στο τέλος", value=True, key="chk_include_leaves")
 day_leaves = [
-    l for l in st.session_state.leaves
-    if l.get("startDate") <= target_date <= l.get("endDate")
+    row for row in st.session_state.leaves
+    if row["startDate"] <= target_date <= row["endDate"]
 ]
 
-# 2. Χτίσιμο Αυτόματου Μηνύματος (Έτοιμο για Copy-Paste)
 weekday_names = ("ΔΕΥΤΕΡΑ", "ΤΡΙΤΗ", "ΤΕΤΑΡΤΗ", "ΠΕΜΠΤΗ", "ΠΑΡΑΣΚΕΥΗ", "ΣΑΒΒΑΤΟ", "ΚΥΡΙΑΚΗ")
-weekday = weekday_names[target_date.weekday()]
-viber_msg = f"📅 *Πρόγραμμα Εργασιών | {weekday} | {target_date:%d/%m/%Y}* 📅\n\n"
 
-if not groups and not (day_leaves and include_leaves):
-    viber_msg += "Δεν υπάρχουν προγραμματισμένες βάρδιες/άδειες (ή δεν έχει επιλεγεί κανένα έργο).\n"
-else:
-    if not groups and (day_leaves and include_leaves):
-        viber_msg += "Δεν έχουν επιλεγεί/βρεθεί βάρδιες έργων.\n\n"
 
+def _quick_entries(groups):
+    entries = []
     for group in groups:
-        start, end = group["start"], group["end"]
-        proj = placement_details.project_label(group["project"], group["project_details"])
-        arr, notes = group["arrival"], " | ".join(group["notes"])
-        emps = group["employees"]
-        # Ώρες με αστερίσκους, έργο χωρίς αστερίσκους
-        viber_msg += f"⏰ *{start} - {end}* | 🏗️ {proj}\n"
+        project = placement_details.project_label(group["project"], group["project_details"])
+        lines = [f"👥 Προσωπικό: {_format_viber_employees(group['employees'])}"]
+        if group["arrival"]:
+            lines.append(f"🚶 Προσέλευση: *{group['arrival']}*")
+        lines.extend(_format_viber_contacts(group["support_roles"]))
+        if group["notes"]:
+            notes = " | ".join(group["notes"])
+            lines.append(f"📝 Σημείωση: {notes}")
+        entries.append({
+            "project": group["project_id"],
+            "heading": f"⏰ *{group['start']} - {group['end']}* | 🏗️ {project}",
+            "details": "\n".join(lines),
+        })
+    return entries
 
-        # Η ένδειξη ΜΕΤΑ ΑΠΟ γίνεται πλάγια, τα ονόματα παραμένουν έντονα.
-        emp_str = _format_viber_employees(emps)
-        viber_msg += f"👥 Προσωπικό: {emp_str}\n"
 
-        # Ώρα προσέλευσης (αν υπάρχει) με αστερίσκους
-        if arr:
-            viber_msg += f"🚶 Προσέλευση: *{arr}*\n"
+def _leaves_footer(rows):
+    if not rows:
+        return ""
+    lines = ["🌴 *Άδειες / Απουσίες*"]
+    for row in rows:
+        name = _employee_name(row.get("employeeId"))
+        substitute = _employee_name(row["substituteId"]) if row.get("substituteId") else ""
+        lines.append(f"🔸 {name} (Αντικαταστάτης: {substitute})" if substitute else f"🔸 {name}")
+    return "\n".join(lines)
 
-        for contact_line in _format_viber_contacts(group["support_roles"]):
-            viber_msg += contact_line + "\n"
-
-        if notes:
-            viber_msg += f"📝 Σημείωση: {notes}\n"
-        viber_msg += "\n"
-
-if day_leaves and include_leaves:
-    viber_msg += "🌴 *Άδειες / Απουσίες*\n"
-    for l in day_leaves:
-        emp_name = _employee_name(l.get("employeeId"))
-        sub = _employee_name(l.get("substituteId")) if l.get("substituteId") else ""
-        if sub:
-            viber_msg += f"🔸 {emp_name} (Αντικαταστάτης: {sub})\n"
-        else:
-            viber_msg += f"🔸 {emp_name}\n"
 
 def _publication_snapshot(groups, day_leaves, scope):
     shifts = {}
@@ -418,7 +362,7 @@ def _render_publication_changes():
 
         scope = {
             "all_projects": len(selected_project_ids) == len(unique_projects),
-            "project_ids": sorted(str(pid) for pid in selected_project_ids),
+            "project_ids": selected_project_ids,
             "include_leaves": include_leaves,
         }
         outgoing = _publication_snapshot(groups, day_leaves, scope)
@@ -430,9 +374,16 @@ def _render_publication_changes():
                            on_click=_save_viber_snapshot, args=(client, owner, target_date, current, previous))
 
 
-_render_publication_changes()
+with publication_area:
+    _render_publication_changes()
 
-# Εμφάνιση Αποτελέσματος
-st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
-st.info("Το παρακάτω μήνυμα παράγεται αυτόματα και ανανεώνεται μόλις ξε-τικάρεις ένα έργο. Είναι έτοιμο για αντιγραφή.")
-st.code(viber_msg, language="markdown")
+footer = _leaves_footer(day_leaves) if include_leaves else ""
+weekday = weekday_names[target_date.weekday()]
+viber_quick_message.render({
+    "header": f"📅 *Πρόγραμμα Εργασιών | {weekday} | {target_date:%d/%m/%Y}* 📅",
+    "entries": _quick_entries(day_groups),
+    "excluded": sorted(excluded & unique_projects),
+    "footer": footer,
+    "empty": ("Δεν έχουν επιλεγεί/βρεθεί βάρδιες έργων." if footer else
+              "Δεν υπάρχουν προγραμματισμένες βάρδιες/άδειες (ή δεν έχει επιλεγεί κανένα έργο)."),
+})

@@ -1,6 +1,7 @@
 """Export regressions: absent worker's placeholder plus an actual replacement."""
 from copy import deepcopy
-from datetime import date
+from datetime import date, timedelta
+import json
 from pathlib import Path
 import re
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import periodic_visits
 import placement_roles
 import placement_details
 import placement_confirmation
+import viber_quick_message
 from test_regression_smoke import get_source_functions
 
 try:
@@ -185,9 +187,10 @@ class ViberGroupingTests(unittest.TestCase):
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
 class ViberPageTests(unittest.TestCase):
-    def app(self, covered=True, contacts=None, notes=None, duplicate=False, site=None):
+    def app(self, covered=True, contacts=None, notes=None, duplicate=False, site=None, more_projects=False):
         app = AppTest.from_file(str(ROOT / "tests/fixtures/viber_export_app.py"))
         app.session_state["fixture_covered"] = covered
+        app.session_state["fixture_more_projects"] = more_projects
         app.session_state["fixture_contacts"] = contacts or {}
         app.session_state["fixture_project_details"] = site or {}
         app.session_state["fixture_duplicate_worker"] = duplicate
@@ -197,6 +200,39 @@ class ViberPageTests(unittest.TestCase):
         self.assertFalse(app.exception)
         return app
 
+    def preview(self, app):
+        return json.loads(app.get("bidi_component")[0].proto.json)
+
+    def message(self, app):
+        preview = self.preview(app)
+        blocks = [entry["heading"] + "\n" + entry["details"] for entry in preview["entries"]
+                  if entry["project"] not in preview["excluded"]]
+        return "\n\n".join(filter(None, [preview["header"], *(blocks or [preview["empty"]]), preview["footer"]])) + "\n"
+
+    def test_inline_project_selection_applies_to_every_shift_and_publication(self):
+        app = self.app(more_projects=True)
+        self.assertEqual(self.preview(app)["excluded"], [])
+        self.assertEqual([entry["project"] for entry in self.preview(app)["entries"]], ["p1", "p1", "p2"])
+        self.assertEqual(self.message(app).count("🏗️ Έργο"), 2)
+        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.run()
+        self.assertNotIn("🏗️ Έργο", self.message(app))
+        self.assertIn("🏗️ Δεύτερο έργο", self.message(app))
+        self.assertIn("🌴 *Άδειες / Απουσίες*", self.message(app))
+
+        app.button(key="viber_sent_full").click().run()
+        publication, = app.session_state.fixture_publications.values()
+        snapshot = publication["snapshot"]
+        self.assertEqual(snapshot["scope"]["project_ids"], ["p2"])
+        self.assertFalse(snapshot["scope"]["all_projects"])
+        self.assertEqual([shift["label"] for shift in snapshot["shifts"].values()], ["Δεύτερο έργο"])
+
+        today = app.date_input[0].value
+        app.date_input[0].set_value(today + timedelta(days=1)).run()
+        app.date_input[0].set_value(today).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(self.preview(app)["excluded"], [])
+
     def test_message_header_uses_the_greek_weekday_for_the_selected_date(self):
         app = self.app()
         for day, weekday in ((date(2026, 11, 30), "ΔΕΥΤΕΡΑ"), (date(2026, 12, 1), "ΤΡΙΤΗ")):
@@ -204,13 +240,13 @@ class ViberPageTests(unittest.TestCase):
                 app.date_input[0].set_value(day).run()
                 self.assertFalse(app.exception)
                 self.assertEqual(
-                    app.code[0].value.splitlines()[0],
+                    self.message(app).splitlines()[0],
                     f"📅 *Πρόγραμμα Εργασιών | {weekday} | {day:%d/%m/%Y}* 📅",
                 )
 
     def test_message_has_one_project_and_replacement_with_leave_footer(self):
         app = self.app()
-        message = app.code[0].value
+        message = self.message(app)
         self.assertEqual(message.count("🏗️ Έργο"), 1)
         self.assertEqual(message.count("👥 Προσωπικό:"), 1)
         self.assertIn("👥 Προσωπικό: *Άννα*", message)
@@ -224,24 +260,25 @@ class ViberPageTests(unittest.TestCase):
 
     def test_project_and_leave_filters_still_control_message(self):
         app = self.app()
-        app.checkbox(key="chk_proj_p1").set_value(False).run()
+        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.run()
         self.assertFalse(app.exception)
-        self.assertNotIn("🏗️", app.code[0].value)
-        self.assertIn("🌴 *Άδειες / Απουσίες*", app.code[0].value)
+        self.assertNotIn("🏗️", self.message(app))
+        self.assertIn("🌴 *Άδειες / Απουσίες*", self.message(app))
         app.checkbox(key="chk_include_leaves").set_value(False).run()
         self.assertFalse(app.exception)
-        self.assertNotIn("🌴", app.code[0].value)
+        self.assertNotIn("🌴", self.message(app))
 
     def test_uncovered_work_is_still_shown(self):
         app = self.app(covered=False)
-        self.assertEqual(app.code[0].value.count("🏗️ Έργο"), 1)
-        self.assertIn("👥 Προσωπικό: *Χωρίς Προσωπικό*", app.code[0].value)
-        self.assertNotIn("📝 Σημείωση:", app.code[0].value)
+        self.assertEqual(self.message(app).count("🏗️ Έργο"), 1)
+        self.assertIn("👥 Προσωπικό: *Χωρίς Προσωπικό*", self.message(app))
+        self.assertNotIn("📝 Σημείωση:", self.message(app))
 
     def test_contacts_are_bold_separate_lines_and_not_notes(self):
         contacts = {"transfer_driver": "Νίκος", "return_driver": "Γιώργος", "supervisor": "Σοφία"}
         app = self.app(contacts=contacts, notes="", duplicate=True)
-        message = app.code[0].value
+        message = self.message(app)
         self.assertEqual(message.count("🏗️ Έργο"), 1)
         for line in ["🚐 *Οδηγός μεταφοράς: Νίκος*", "🚐 *Οδηγός επιστροφής: Γιώργος*", "👤 *Επόπτης: Σοφία*"]:
             self.assertEqual(message.count(line), 1)
@@ -255,17 +292,17 @@ class ViberPageTests(unittest.TestCase):
 
     def test_only_filled_roles_are_shown_and_real_notes_stay_notes(self):
         app = self.app(contacts={"supervisor": "Σοφία"})
-        message = app.code[0].value
+        message = self.message(app)
         self.assertIn("👤 *Επόπτης: Σοφία*\n", message)
         self.assertNotIn("Οδηγός", message)
         self.assertIn("📝 Σημείωση: Κλειδιά στη ρεσεψιόν\n", message)
         app.checkbox(key="chk_include_leaves").set_value(False).run()
-        self.assertNotIn("Μαρία", app.code[0].value)
+        self.assertNotIn("Μαρία", self.message(app))
 
     def test_address_and_phone_appear_beside_project_only_once(self):
         site = {"address": "Εγνατία 10", "contact_phone": "0030 2310 123456"}
         app = self.app(site=site, contacts={"supervisor": "Σοφία"}, notes="Κλειδιά", duplicate=True)
-        message = app.code[0].value
+        message = self.message(app)
         header = next(line for line in message.splitlines() if "🏗️" in line)
         self.assertIn("🏗️ Έργο | 📍 Εγνατία 10 | ☎️ Τηλ. υπευθύνου: 0030 2310 123456", header)
         self.assertEqual(message.count("🏗️"), 1)
@@ -280,33 +317,34 @@ class ViberPageTests(unittest.TestCase):
         for site in ({"address": "Εγνατία 10"}, {"contact_phone": "02310123456"}, {}):
             with self.subTest(site=site):
                 app = self.app(site=site, notes="")
-                header = next(line for line in app.code[0].value.splitlines() if "🏗️" in line)
+                header = next(line for line in self.message(app).splitlines() if "🏗️" in line)
                 self.assertEqual("📍" in header, bool(site.get("address")))
                 self.assertEqual("Τηλ. υπευθύνου:" in header, bool(site.get("contact_phone")))
-                self.assertNotIn("📝 Σημείωση:", app.code[0].value)
+                self.assertNotIn("📝 Σημείωση:", self.message(app))
 
     def test_change_message_updates_after_a_staff_replacement_and_can_be_acknowledged(self):
         app = self.app()
         app.button(key="viber_sent_full").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.session_state.fixture_publications), 1)
-        self.assertEqual(len(app.code), 1)
+        self.assertEqual(len(app.code), 0)
 
         rows = app.session_state.assignments
         app.session_state["assignments"] = [rows[0], {**rows[1], "employeeId": "e3"}]
         app.run()
         self.assertFalse(app.exception)
         self.assertIn("Προσωπικό: *Άννα* → *Ελένη*", app.code[0].value)
-        self.assertIn("Πρόγραμμα Εργασιών", app.code[1].value)
+        self.assertIn("Πρόγραμμα Εργασιών", self.message(app))
         app.button(key="viber_sent_changes").click().run()
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.code), 1)
+        self.assertEqual(len(app.code), 0)
 
     def test_checkbox_filters_do_not_create_false_cancellations_and_week_can_show_updates(self):
         app = self.app()
         app.button(key="viber_sent_full").click().run()
-        app.checkbox(key="chk_proj_p1").set_value(False).run()
-        self.assertEqual(len(app.code), 1)
+        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.run()
+        self.assertEqual(len(app.code), 0)
         rows = app.session_state.assignments
         app.session_state["assignments"] = [{**row, "startTime": "10:00"} for row in rows]
         app.checkbox(key="viber_weekly_changes").set_value(True).run()
