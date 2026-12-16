@@ -50,8 +50,9 @@ class GlobeFormTests(unittest.TestCase):
 
     def test_dee_menu_groups_every_template_and_is_removed_from_the_export(self):
         menu = gantt_dee.MENU
-        self.assertTrue(menu.startswith("<details class='gantt-dee-options'><summary>ΔΕΕ</summary>"))
-        self.assertTrue(menu.endswith("</details>"))
+        self.assertTrue(menu.startswith("<div class='gantt-dee-options'>"))
+        self.assertIn("aria-expanded='false' aria-controls='gantt-dee-templates'>ΔΕΕ</button>", menu)
+        self.assertIn("id='gantt-dee-templates' class='gantt-dee-templates' role='group' aria-label='Πρότυπα ΔΕΕ' hidden", menu)
         options = dict(re.findall(r"data-gantt-dee='([^']+)'>([^<]+)</button>", menu))
         self.assertEqual(options, gantt_dee.TITLES)
         self.assertEqual(gantt_dee.without_dee_menu(menu + gantt_dee.LINK + "chart"), "chart")

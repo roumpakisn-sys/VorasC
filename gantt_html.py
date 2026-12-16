@@ -534,33 +534,46 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       .gantt-floating-actions:focus-visible {
           outline:2px solid var(--gantt-menu-focus, #6366f1); outline-offset:2px;
       }
-      .gantt-bar-menu {
-          position:fixed; z-index:10000; box-sizing:border-box; width:min(18rem, calc(100vw - 12px));
-          max-height:calc(100vh - 12px); overflow:auto; padding:5px;
+      .gantt-bar-menu, .gantt-dee-templates {
+          position:fixed; box-sizing:border-box; max-height:calc(100vh - 12px); overflow:auto; padding:5px;
           background:var(--gantt-menu-bg, #fff); border:1px solid var(--gantt-edge, #cbd5e1); border-radius:9px;
           box-shadow:0 8px 24px rgba(15,23,42,0.22); font:13px/1.3 var(--staff-ui-font, system-ui, sans-serif);
           color:var(--gantt-text, #0f172a);
       }
-      .gantt-bar-menu :is(button, summary) {
+      .gantt-bar-menu { z-index:10000; width:min(18rem, calc(100vw - 12px)); }
+      .gantt-bar-menu button {
           display:block; width:100%; text-align:left; padding:8px 10px; border:0;
           border-radius:var(--staff-control-radius, 5px);
           color:inherit; background:transparent; font:inherit; cursor:pointer;
           box-shadow:var(--staff-control-raised, none);
       }
-      .gantt-bar-menu :is(button, summary):is(:hover, :focus-visible) {
+      .gantt-bar-menu button:is(:hover, :focus-visible) {
           background:var(--gantt-menu-active, #e0e7ff); outline:2px solid var(--gantt-menu-focus, #6366f1); outline-offset:-2px;
       }
-      .gantt-bar-menu .gantt-dee-options > summary {
+      .gantt-bar-menu .gantt-dee-toggle {
           display:flex; align-items:center; justify-content:space-between;
       }
-      .gantt-dee-options > summary::-webkit-details-marker { display:none; }
-      .gantt-dee-options > summary::after {
+      .gantt-dee-toggle[aria-expanded='true'] { background:var(--gantt-menu-active, #e0e7ff); }
+      .gantt-dee-toggle::after {
           content:""; width:6px; height:6px; margin-inline-end:2px;
           border:solid currentColor; border-width:0 1.5px 1.5px 0;
-          transform:rotate(45deg);
+          transform:rotate(-45deg);
       }
-      .gantt-dee-options[open] > summary::after { transform:rotate(225deg); }
-      .gantt-dee-templates { display:grid; gap:3px; margin:2px 0 4px 10px; }
+      .gantt-dee-options[data-side='left'] .gantt-dee-toggle::after { transform:rotate(135deg); }
+      .gantt-dee-options[data-side='stacked'] .gantt-dee-toggle::after { transform:rotate(45deg); }
+      .gantt-dee-templates {
+          z-index:1; width:min(15rem, calc(100vw - 12px)); display:grid; gap:3px;
+          transform-origin:left top; animation:gantt-dee-reveal 210ms cubic-bezier(.2, .65, .25, 1);
+      }
+      .gantt-dee-templates[hidden] { display:none; }
+      .gantt-dee-options[data-side='left'] .gantt-dee-templates { transform-origin:right top; }
+      @keyframes gantt-dee-reveal {
+          from { opacity:.2; transform:scaleX(.76); }
+          to { opacity:1; transform:scaleX(1); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+          .gantt-dee-templates { animation:none; }
+      }
       .gantt-bar-menu button[data-gantt-dee='masoutis'] {
           background:#e4effc; color:#194a7e; font-weight:700;
       }
@@ -1815,14 +1828,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         s.parentElement.appendChild(menu);
         actionButton.setAttribute('aria-expanded', 'true');
 
-        var deeOptions = menu.querySelector('.gantt-dee-options');
-        if (deeOptions) deeOptions.addEventListener('toggle', positionBarMenu);
+        if (menu.querySelector('.gantt-dee-options')) menu.addEventListener('scroll', positionDeeMenu, {passive: true});
         positionBarMenu();
         menu.querySelector('button').focus({preventScroll: true});
       }
 
       function positionBarMenu() {
-        if (!menu) return;
         var anchor = actionButton.getBoundingClientRect();
         var width = document.documentElement.clientWidth;
         var height = document.documentElement.clientHeight;
@@ -1831,6 +1842,47 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         var top = below + menu.offsetHeight > height - 6 && above >= 6 ? above : below;
         menu.style.left = Math.max(6, Math.min(anchor.right - menu.offsetWidth, width - menu.offsetWidth - 6)) + 'px';
         menu.style.top = Math.max(6, Math.min(top, height - menu.offsetHeight - 6)) + 'px';
+      }
+
+      function positionDeeMenu() {
+        var panel = menu.querySelector('.gantt-dee-templates:not([hidden])');
+        if (!panel) return;
+
+        var viewport = document.documentElement;
+        var bounds = menu.getBoundingClientRect();
+        var trigger = menu.querySelector('.gantt-dee-toggle').getBoundingClientRect();
+        var edge = 6;
+        var gap = 4;
+        var spaceRight = viewport.clientWidth - bounds.right - gap - edge;
+        var spaceLeft = bounds.left - gap - edge;
+        panel.style.maxWidth = '';
+        var preferredWidth = panel.offsetWidth;
+        var side = 'stacked';
+        if (spaceRight >= preferredWidth || (spaceRight >= 156 && spaceRight >= spaceLeft)) {
+          side = 'right';
+          panel.style.maxWidth = spaceRight + 'px';
+        } else if (spaceLeft >= 156) {
+          side = 'left';
+          panel.style.maxWidth = spaceLeft + 'px';
+        }
+        panel.parentElement.dataset.side = side;
+        var x = trigger.left;
+        var y = trigger.top;
+        if (side === 'right') x = bounds.right + gap;
+        if (side === 'left') x = bounds.left - gap - panel.offsetWidth;
+        if (side === 'stacked') {
+          var below = trigger.bottom + gap;
+          y = below + panel.offsetHeight <= viewport.clientHeight - edge ? below : trigger.top - gap - panel.offsetHeight;
+        }
+        panel.style.left = Math.max(edge, Math.min(x, viewport.clientWidth - edge - panel.offsetWidth)) + 'px';
+        panel.style.top = Math.max(edge, Math.min(y, viewport.clientHeight - edge - panel.offsetHeight)) + 'px';
+      }
+
+      function toggleDeeMenu(trigger) {
+        var panel = menu.querySelector('.gantt-dee-templates');
+        panel.hidden = !panel.hidden;
+        trigger.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) positionDeeMenu();
       }
 
       function onMenuKeyDown(e) {
@@ -1846,10 +1898,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         }
         if (e.key === 'Escape') {
           e.preventDefault();
-          closeBarMenu(true);
+          var deeToggle = menu.querySelector('.gantt-dee-toggle[aria-expanded="true"]');
+          if (deeToggle) {
+            toggleDeeMenu(deeToggle);
+            deeToggle.focus({preventScroll: true});
+          } else {
+            closeBarMenu(true);
+          }
         } else if (menu.contains(e.target) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
           e.preventDefault();
-          var buttons = Array.from(menu.querySelectorAll('button, summary')).filter(function(item) {
+          var buttons = Array.from(menu.querySelectorAll('button')).filter(function(item) {
             return item.getClientRects().length > 0;
           });
           var delta = e.key === 'ArrowDown' ? 1 : -1;
@@ -1888,6 +1946,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           if (option) {
             e.preventDefault();
             e.stopPropagation();
+            if (option.classList.contains('gantt-dee-toggle')) {
+              toggleDeeMenu(option);
+              return;
+            }
             closeBarMenu(true);
             if (option.hasAttribute('data-gantt-preview') && actionBar) {
               showPreview(actionBar, true);
