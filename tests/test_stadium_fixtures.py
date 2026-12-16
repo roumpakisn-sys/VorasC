@@ -128,12 +128,11 @@ class StadiumFixturesTests(unittest.TestCase):
 
         save = Mock(side_effect=lambda before, after: after)
         env = dict(Counter=Counter, date=date, today=date(2026, 12, 1), fixtures=fixtures, tracking=tracking,
-                   schedules={"Κύπελλο": cup, "Πρωτάθλημα": league}, sources_failed=(),
                    state=SimpleNamespace(assignments=[row for rows in scheduled.values() for row in rows]),
                    deleted_match_shift_ids=lambda _: set(), utils=SimpleNamespace(save_assignment_batch=save),
                    st=SimpleNamespace(success=Mock()))
         exec(compile(ast.Module(body=[sync], type_ignores=[]), str(page), "exec"), env)
-        self.assertEqual(env["sync_match_shift_hours"](scheduled, groups), set(scheduled) - {date(2026, 12, 2)})
+        self.assertEqual(env["sync_match_shift_hours"](scheduled, groups, {"Κύπελλο": cup, "Πρωτάθλημα": league}, ()), set(scheduled) - {date(2026, 12, 2)})
         self.assertEqual([call.args for call in save.call_args_list], expected)
 
     def test_network_failure_keeps_last_successful_schedules(self):

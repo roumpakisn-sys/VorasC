@@ -8,6 +8,7 @@ import streamlit as st
 
 import gantt_engine
 from gantt_helpers import get_local_today
+from stadium_calendar import CalendarFeed, READ_INTERVAL
 import stadium_fixtures as fixtures
 import stadium_tracking as tracking
 import utils
@@ -66,12 +67,7 @@ summary_tab, attendance_tab, matches_tab = st.tabs(["Σύνοψη", "Παρου�
 
 @st.cache_resource(show_spinner=False)
 def stadium_calendar_cache():
-    return fixtures.ScheduleCache()
-
-
-refresh = matches_tab.button("Ανανέωση από ΠΑΕ ΑΡΗΣ")
-schedules, sources_failed = stadium_calendar_cache().get(refresh=refresh)
-month_matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
+    return CalendarFeed()
 
 
 def _duration(minutes):
@@ -82,7 +78,10 @@ def _on_date(rows, field="work_date"):
     return [row for row in rows if str(row[field]) == day.isoformat()]
 
 
+@st.fragment(run_every=READ_INTERVAL)
 def render_summary():
+    schedules, _ = stadium_calendar_cache().get()
+    month_matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
     result = tracking.summary(attendance, tasks, month_matches, day)
     daily = result["daily"]
     total_people, total_hours, total_tasks, workdays = st.columns(4)
@@ -417,7 +416,7 @@ def render_match_list(rows, readiness, attendance_by_day, section):
                         complete_match_details(match_day, row)
 
 
-def sync_match_shift_hours(scheduled, groups_by_day):
+def sync_match_shift_hours(scheduled, groups_by_day, schedules, sources_failed):
     official = {kind: schedule for kind, schedule in schedules.items() if kind not in sources_failed}
     published = fixtures.match_rows([], official, today, date.max)
     windows = tracking.published_shift_hours(row for row in published if row["competition"] == "Πρωτάθλημα")
@@ -453,7 +452,7 @@ def sync_match_shift_hours(scheduled, groups_by_day):
     return updated_days
 
 
-def render_matches():
+def render_matches(schedules, sources_failed, *, sync_shifts):
     st.html("""
         <style>
         [class*="st-key-stadium_match_row_"] {
@@ -500,12 +499,13 @@ def render_matches():
             f"Προσωρινή αδυναμία ενημέρωσης ({', '.join(sources_failed)}). "
             "Εμφανίζονται οι τελευταίες διαθέσιμες ημερομηνίες."
         )
-    upcoming = fixtures.match_rows(saved_matches, schedules, today, date.max)
+    current_day = get_local_today()
+    upcoming = fixtures.match_rows(saved_matches, schedules, current_day, date.max)
     season_matches = fixtures.match_rows(saved_matches, schedules, season_start, season_end)
     match_days = {date.fromisoformat(row["match_date"]) for row in (*upcoming, *season_matches)}
     scheduled = {match_day: state.assignments_by_date.get(match_day, []) for match_day in match_days}
     groups_by_day = {match_day: gantt_groups_for_day(match_day, rows) for match_day, rows in scheduled.items()}
-    updated_days = sync_match_shift_hours(scheduled, groups_by_day)
+    updated_days = sync_match_shift_hours(scheduled, groups_by_day, schedules, sources_failed) if sync_shifts else set()
     if updated_days:
         utils.rebuild_schedule_indexes()
         for match_day in updated_days:
@@ -546,7 +546,7 @@ def render_matches():
             recorded = {tracking.attendance_key(row) for row in attendance_by_day.get(match_day.isoformat(), ())}
             readiness[match_day] = tracking.match_readiness(groups, scheduled[match_day], recorded)
 
-    current_season = fixtures.season_for(today)
+    current_season = fixtures.season_for(current_day)
     upcoming += fixtures.pending_match_rows({
         kind: schedule for kind, schedule in schedules.items() if schedule.season >= current_season
     })
@@ -578,8 +578,23 @@ def render_matches():
                     save_matches([{"match_date": day.isoformat(), "competition": competition}])
 
 
+def render_match_panel():
+    initial_render = True
+
+    @st.fragment(run_every=READ_INTERVAL)
+    def panel():
+        nonlocal initial_render
+        refresh = st.button("Ανανέωση από ΠΑΕ ΑΡΗΣ")
+        schedules, sources_failed = stadium_calendar_cache().get(refresh=refresh)
+        sync_shifts = initial_render or refresh
+        initial_render = False
+        render_matches(schedules, sources_failed, sync_shifts=sync_shifts)
+
+    panel()
+
+
 with matches_tab:
-    render_matches()
+    render_match_panel()
 with summary_tab:
     render_summary()
 with attendance_tab:
