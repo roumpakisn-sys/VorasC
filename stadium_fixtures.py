@@ -1,7 +1,7 @@
-"""Published Aris football fixtures from the club's official competition pages."""
+"""Published Aris football fixtures from the official club and EPO schedules."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from html.parser import HTMLParser
 from http.client import HTTPException
@@ -15,7 +15,7 @@ from stadium_tracking import _normalized_label
 
 SOURCES = {
     "Πρωτάθλημα": "https://arisfc.com.gr/el/season/stoiximan-super-league.html",
-    "Κύπελλο": "https://arisfc.com.gr/el/season/kypello-ellados.html",
+    "Κύπελλο": "https://www.epo.gr/el/competition/5/matches",
 }
 MONTHS = (
     "ΙΑΝΟΥΑΡΙΟΥ", "ΦΕΒΡΟΥΑΡΙΟΥ", "ΜΑΡΤΙΟΥ", "ΑΠΡΙΛΙΟΥ", "ΜΑΙΟΥ", "ΙΟΥΝΙΟΥ",
@@ -36,6 +36,7 @@ class Fixture:
 class Schedule:
     season: int
     fixtures: tuple[Fixture, ...]
+    from_backup: bool = False
 
 
 class FixtureParser(HTMLParser):
@@ -109,7 +110,7 @@ def _fixture_date(value):
         return None
 
 
-def parse_schedule(html):
+def parse_schedule(html, *, home_only=False):
     parser = FixtureParser()
     parser.feed(html)
     parser.close()
@@ -126,7 +127,7 @@ def parse_schedule(html):
         day = _fixture_date(published)
         if day:
             seasons[season_for(day)] += 1
-        if "ΚΛΕΑΝΘΗΣ ΒΙΚΕΛΙΔΗΣ" not in _normalized_label(card.get("venue")):
+        if (home_only and our_team != 0) or "ΚΛΕΑΝΘΗΣ ΒΙΚΕΛΙΔΗΣ" not in _normalized_label(card.get("venue")):
             continue
         kickoff = re.search(r"\b(?:[01]?\d|2[0-3]):[0-5]\d\b", published)
         fixtures.append(Fixture(day, kickoff[0].zfill(5) if day and kickoff else "",
@@ -134,19 +135,37 @@ def parse_schedule(html):
     if not seasons:
         raise ValueError("Το πρόγραμμα της ΠΑΕ ΑΡΗΣ δεν αναγνωρίστηκε.")
     season = seasons.most_common(1)[0][0]
-    current = dict.fromkeys(f for f in fixtures if f.date is None or season_for(f.date) == season)
-    dated = sorted((f for f in current if f.date), key=lambda f: (f.date, f.kickoff, f.round, f.opponent))
-    undated = [f for f in current if f.date is None]
+    current = {}
+    for fixture in fixtures:
+        if fixture.date and season_for(fixture.date) != season:
+            continue
+        key = (fixture.date, _normalized_label(fixture.opponent)) if home_only and fixture.date else fixture
+        current.setdefault(key, fixture)
+    dated = sorted((f for f in current.values() if f.date), key=lambda f: (f.date, f.kickoff, f.round, f.opponent))
+    undated = [f for f in current.values() if f.date is None]
     return Schedule(season, tuple(dated + undated))
 
 
-def fetch_schedule(url):
+def _read_document(url):
     request = Request(url, headers={"User-Agent": "VorasC Stadium Calendar/1.0"})
     with urlopen(request, timeout=8) as response:
         html = response.read(2_000_001)
         if len(html) > 2_000_000:
             raise ValueError("Το πρόγραμμα ξεπέρασε το μέγεθος ανάγνωσης.")
-        return parse_schedule(html.decode(response.headers.get_content_charset() or "utf-8", errors="replace"))
+        return response.geturl(), html.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+
+
+def fetch_schedule(url):
+    if url == SOURCES["Κύπελλο"]:
+        from stadium_cup import fetch_cup_schedule
+
+        try:
+            return fetch_cup_schedule(_read_document)
+        except ValueError:
+            _, html = _read_document("https://arisfc.com.gr/el/season/kypello-ellados.html")
+            return replace(parse_schedule(html, home_only=True), from_backup=True)
+    _, html = _read_document(url)
+    return parse_schedule(html)
 
 
 class ScheduleCache:
@@ -165,9 +184,16 @@ class ScheduleCache:
                     requests = {kind: pool.submit(fetch_schedule, url) for kind, url in SOURCES.items()}
                     for kind, request in requests.items():
                         try:
-                            self._schedules[kind] = request.result()
+                            schedule = request.result()
                         except (OSError, HTTPException, ValueError, LookupError):
                             failures.append(kind)
+                            continue
+                        if schedule.from_backup:
+                            failures.append(kind)
+                            previous = self._schedules.get(kind)
+                            if previous and not previous.from_backup and previous.season >= schedule.season:
+                                continue
+                        self._schedules[kind] = schedule
                 self._failed = tuple(failures)
                 self._valid_until = monotonic() + (300 if failures else 3 * 60 * 60)
             return dict(self._schedules), self._failed

@@ -420,7 +420,7 @@ def render_match_list(rows, readiness, attendance_by_day, section):
 def sync_match_shift_hours(scheduled, groups_by_day):
     official = {kind: schedule for kind, schedule in schedules.items() if kind not in sources_failed}
     published = fixtures.match_rows([], official, today, date.max)
-    windows = tracking.published_shift_hours(published)
+    windows = tracking.published_shift_hours(row for row in published if row["competition"] == "Πρωτάθλημα")
     if not windows:
         return set()
 
@@ -494,7 +494,7 @@ def render_matches():
         }
         </style>
     """)
-    st.caption("Κλεάνθης Βικελίδης · Επίσημο πρόγραμμα ΠΑΕ ΑΡΗΣ")
+    st.caption("Κλεάνθης Βικελίδης · Επίσημα προγράμματα ΠΑΕ ΑΡΗΣ και ΕΠΟ")
     if sources_failed:
         st.warning(
             f"Προσωρινή αδυναμία ενημέρωσης ({', '.join(sources_failed)}). "

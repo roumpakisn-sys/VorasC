@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import placement_details
+import stadium_cup
 import stadium_fixtures as fixtures
 import stadium_tracking as tracking
 
@@ -93,7 +94,7 @@ class StadiumFixturesTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in ui.button.call_args_list],
                          [tracking.MATCH_NO_SHIFT, "Δημιούργησε βάρδια"])
 
-    def test_published_changes_reschedule_cup_and_league_bars_across_months(self):
+    def test_published_changes_reschedule_league_bars_but_leave_cup_staffing_intact(self):
         root = Path(__file__).resolve().parents[1]
         page = root / "pages" / "11_ΑΡΗΣ_ΓΗΠΕΔΟ.py"
         sync = next(node for node in ast.parse(page.read_text(encoding="utf-8")).body
@@ -121,8 +122,9 @@ class StadiumFixturesTests(unittest.TestCase):
             morning_bar = dict(game_bar, Project="Πριν τον αγώνα", MatchOpponent="", AssignmentIds=[morning["id"]],
                                StartTime=morning["startTime"], EndTime=morning["endTime"])
             scheduled[day], groups[day] = [match, morning], {"game": game_bar, "morning": morning_bar}
-            expected.append(([match], [dict(match, startTime=start, endTime=end,
-                                            notes=placement_details.with_match_link(match["notes"], opponent))]))
+            if day != date(2026, 12, 2):
+                expected.append(([match], [dict(match, startTime=start, endTime=end,
+                                                notes=placement_details.with_match_link(match["notes"], opponent))]))
 
         save = Mock(side_effect=lambda before, after: after)
         env = dict(Counter=Counter, date=date, today=date(2026, 12, 1), fixtures=fixtures, tracking=tracking,
@@ -131,7 +133,7 @@ class StadiumFixturesTests(unittest.TestCase):
                    deleted_match_shift_ids=lambda _: set(), utils=SimpleNamespace(save_assignment_batch=save),
                    st=SimpleNamespace(success=Mock()))
         exec(compile(ast.Module(body=[sync], type_ignores=[]), str(page), "exec"), env)
-        self.assertEqual(env["sync_match_shift_hours"](scheduled, groups), set(scheduled))
+        self.assertEqual(env["sync_match_shift_hours"](scheduled, groups), set(scheduled) - {date(2026, 12, 2)})
         self.assertEqual([call.args for call in save.call_args_list], expected)
 
     def test_network_failure_keeps_last_successful_schedules(self):
@@ -145,3 +147,88 @@ class StadiumFixturesTests(unittest.TestCase):
             previous, failed = cache.get(refresh=True)
         self.assertEqual(previous, dict.fromkeys(fixtures.SOURCES, schedule))
         self.assertEqual(failed, tuple(fixtures.SOURCES))
+
+
+    def test_epo_discovers_phase_notices_and_prefers_them_to_the_cup_table(self):
+        league_phase = "/el/competition/5/stage/1436/group/2102/matches"
+        playoff_notice = "/el/arthra/superbet-kypello-elladas-programma-ton-play-offs"
+        future_notice = "/el/arthra/kypello-elladas-programma-proimitelikon"
+
+        def epub(when, home, away, venue, phase):
+            return f"""
+            <div class="match-informations">
+                <p class="subtitle-2">{phase}</p>
+                <p class="field--name-field-match-date">{when}</p>
+                <p class="field--name-field-stadium">{venue}</p>
+                <div class="field--name-field-home-country"><h3>{home}</h3></div>
+                <div class="field--name-field-away-country"><h3>{away}</h3></div>
+            </div>
+            """
+
+        def article(phase, content):
+            return f"""
+            <h1>Κύπελλο Ελλάδας: Το πρόγραμμα {phase}</h1>
+            <div class="field--name-field-paragraph-text">{content}</div>
+            """
+
+        pages = {
+            stadium_cup.TABLE_URL: epub(
+                "23/12/2026, 14:00", "ΠΑΕ ΑΡΗΣ", "ΠΑΕ ΝΙΚΗ ΒΟΛΟΥ 1924",
+                "NOVIBET STADIUM ΚΛΕΑΝΘΗΣ ΒΙΚΕΛΙΔΗΣ", "Play offs",
+            ) + f'<select><option value="{league_phase}">League Phase</option></select>',
+            "https://www.epo.gr" + league_phase: epub(
+                "16/09/2026, 16:45", "ΠΑΕ ΑΡΗΣ", "Μαρκό",
+                "Κλεάνθης Βικελίδης", "League Phase",
+            ),
+            stadium_cup.NEWS_URL: f'<a href="{playoff_notice}" class="absolute-cover"></a>',
+            stadium_cup.NEWS_URL + "?page=1": f'<a href="{future_notice}">Πρόγραμμα</a>',
+            "https://www.epo.gr" + playoff_notice: article("των play-offs", """
+                <p><strong>Τετάρτη 23 Δεκεμβρίου 2026</strong></p>
+                <p><span>15:00: Άρης – Νίκη Βόλου (Novibet Stadium «Κλεάνθης Βικελίδης»).</span></p>
+                <p>17:00: ΟΦΗ – Άρης (Κλεάνθης Βικελίδης).</p>
+            """),
+            "https://www.epo.gr" + future_notice: article("των προημιτελικών", """
+                <p>20/01/2027</p>
+                <ul>
+                    <li>18:30: Άρης - Αστέρας, «Κλεάνθης Βικελίδης» (τηλεοπτική μετάδοση)</li>
+                    <li>20:00: Άρης - ΟΦΗ (Ολυμπιακό Στάδιο).</li>
+                </ul>
+            """),
+        }
+
+        def fetch(url):
+            return url, pages.get(url, "")
+
+        schedule = stadium_cup.fetch_cup_schedule(fetch)
+        self.assertEqual(schedule.season, 2026)
+        self.assertEqual([(match.date, match.kickoff, match.opponent) for match in schedule.fixtures], [
+            (date(2026, 9, 16), "16:45", "Μαρκό"),
+            (date(2026, 12, 23), "15:00", "Νίκη Βόλου"),
+            (date(2027, 1, 20), "18:30", "Αστέρας"),
+        ])
+        saved = [{"match_date": "2026-12-23", "competition": "Κύπελλο"}]
+        rows = fixtures.match_rows(saved, {"Κύπελλο": schedule}, date(2026, 12, 23), date(2026, 12, 24))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["kickoff"], "15:00")
+
+    def test_cup_fallback_rejects_away_fixtures_at_the_same_ground(self):
+        html = (card("23 Δεκεμβρίου 2026 15:00", "Κλεάνθης Βικελίδης", away="Νίκη Βόλου")
+                + card("10 Ιανουαρίου 2027 18:00", "Κλεάνθης Βικελίδης", home="Άλλη ομάδα", away="ΑΡΗΣ"))
+        with patch.object(stadium_cup, "fetch_cup_schedule", side_effect=ValueError), \
+                patch.object(fixtures, "_read_document", return_value=("", html)):
+            schedule = fixtures.fetch_schedule(fixtures.SOURCES["Κύπελλο"])
+        self.assertEqual([match.opponent for match in schedule.fixtures], ["Νίκη Βόλου"])
+        self.assertTrue(schedule.from_backup)
+
+    def test_temporary_cup_fallback_keeps_the_last_successful_epo_schedule(self):
+        official = fixtures.Schedule(2026, (
+            fixtures.Fixture(date(2026, 12, 23), "15:00", "Νίκη Βόλου", "Play offs"),
+        ))
+        backup = fixtures.Schedule(2026, (), from_backup=True)
+        cache = fixtures.ScheduleCache()
+        with patch.object(fixtures, "fetch_schedule", return_value=official) as fetch:
+            cache.get()
+            fetch.side_effect = lambda url: backup if url == fixtures.SOURCES["Κύπελλο"] else official
+            schedules, failed = cache.get(refresh=True)
+        self.assertEqual(schedules["Κύπελλο"], official)
+        self.assertEqual(failed, ("Κύπελλο",))
