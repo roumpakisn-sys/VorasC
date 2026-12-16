@@ -7,6 +7,13 @@ from unittest.mock import patch
 
 import streamlit as st
 
+if st.config.get_option("global.appTest"):
+    # AppTest's runtime has a mock registry in Streamlit 1.52.
+    from streamlit.components.v2.component_manager import BidiComponentManager
+    from streamlit.runtime import Runtime
+
+    Runtime.instance().bidi_component_registry = BidiComponentManager()
+
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 import placement_roles
@@ -25,6 +32,12 @@ if st.session_state.get("fixture_covered", True):
                             st.session_state.get("fixture_project_details", {}))})
     if st.session_state.get("fixture_duplicate_worker"):
         assignments.append({**assignments[-1], "id": "second", "employeeId": "e3"})
+if st.session_state.get("fixture_more_projects") or st.query_params.get("projects") == "many":
+    assignments.extend([
+        {**empty, "id": "evening", "employeeId": "e3", "startTime": "13:00", "endTime": "16:00"},
+        {**empty, "id": "second-project", "employeeId": "e2", "projectId": "p2",
+         "startTime": "15:00", "endTime": "17:00", "notes": "Κλειδιά δεύτερου έργου"},
+    ])
 st.session_state.setdefault("authenticated", True)
 st.session_state.setdefault("current_user", "Admin")
 st.session_state.setdefault("fixture_publications", {})
@@ -35,7 +48,7 @@ names = {"e1": "Μαρία", "e2": "Άννα", "e3": "Ελένη"}
 fake_utils = SimpleNamespace(
     supabase=object(),
     init_data_and_sync=lambda: None, setup_shared_ui=lambda **kwargs: None,
-    get_project_info=lambda pid: {"name": "Έργο"},
+    get_project_info=lambda pid: {"name": "Δεύτερο έργο" if pid == "p2" else "Έργο"},
     get_employee_name=lambda eid: names.get(eid, "Χωρίς Προσωπικό"),
 )
 
