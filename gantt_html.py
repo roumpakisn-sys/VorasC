@@ -541,15 +541,26 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           box-shadow:0 8px 24px rgba(15,23,42,0.22); font:13px/1.3 var(--staff-ui-font, system-ui, sans-serif);
           color:var(--gantt-text, #0f172a);
       }
-      .gantt-bar-menu button {
+      .gantt-bar-menu :is(button, summary) {
           display:block; width:100%; text-align:left; padding:8px 10px; border:0;
           border-radius:var(--staff-control-radius, 5px);
           color:inherit; background:transparent; font:inherit; cursor:pointer;
           box-shadow:var(--staff-control-raised, none);
       }
-      .gantt-bar-menu button:hover, .gantt-bar-menu button:focus-visible {
+      .gantt-bar-menu :is(button, summary):is(:hover, :focus-visible) {
           background:var(--gantt-menu-active, #e0e7ff); outline:2px solid var(--gantt-menu-focus, #6366f1); outline-offset:-2px;
       }
+      .gantt-bar-menu .gantt-dee-options > summary {
+          display:flex; align-items:center; justify-content:space-between;
+      }
+      .gantt-dee-options > summary::-webkit-details-marker { display:none; }
+      .gantt-dee-options > summary::after {
+          content:""; width:6px; height:6px; margin-inline-end:2px;
+          border:solid currentColor; border-width:0 1.5px 1.5px 0;
+          transform:rotate(45deg);
+      }
+      .gantt-dee-options[open] > summary::after { transform:rotate(225deg); }
+      .gantt-dee-templates { display:grid; gap:3px; margin:2px 0 4px 10px; }
       .gantt-bar-menu button[data-gantt-dee='masoutis'] {
           background:#e4effc; color:#194a7e; font-weight:700;
       }
@@ -1131,7 +1142,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             )
             email_options = gantt_email.menu_html(g, employee_details_by_id) if email_menu else ""
             history_option = gantt_history.HISTORY_BUTTON if history_menu else ""
-            dee_options = gantt_dee.BUTTONS if dee_menu else ""
+            dee_options = gantt_dee.MENU if dee_menu else ""
             delete_option = gantt_bar_delete.DELETE_BUTTON if delete_menu else ""
             preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
             linked_options = gantt_linked_visits.menu_options(g) if linked_menu else ""
@@ -1804,6 +1815,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         s.parentElement.appendChild(menu);
         actionButton.setAttribute('aria-expanded', 'true');
 
+        var deeOptions = menu.querySelector('.gantt-dee-options');
+        if (deeOptions) deeOptions.addEventListener('toggle', positionBarMenu);
+        positionBarMenu();
+        menu.querySelector('button').focus({preventScroll: true});
+      }
+
+      function positionBarMenu() {
+        if (!menu) return;
         var anchor = actionButton.getBoundingClientRect();
         var width = document.documentElement.clientWidth;
         var height = document.documentElement.clientHeight;
@@ -1812,7 +1831,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         var top = below + menu.offsetHeight > height - 6 && above >= 6 ? above : below;
         menu.style.left = Math.max(6, Math.min(anchor.right - menu.offsetWidth, width - menu.offsetWidth - 6)) + 'px';
         menu.style.top = Math.max(6, Math.min(top, height - menu.offsetHeight - 6)) + 'px';
-        menu.querySelector('button').focus({preventScroll: true});
       }
 
       function onMenuKeyDown(e) {
@@ -1831,7 +1849,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           closeBarMenu(true);
         } else if (menu.contains(e.target) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
           e.preventDefault();
-          var buttons = Array.from(menu.querySelectorAll('button'));
+          var buttons = Array.from(menu.querySelectorAll('button, summary')).filter(function(item) {
+            return item.getClientRects().length > 0;
+          });
           var delta = e.key === 'ArrowDown' ? 1 : -1;
           buttons[(buttons.indexOf(e.target) + delta + buttons.length) % buttons.length].focus();
         }

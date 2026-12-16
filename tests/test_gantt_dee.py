@@ -47,7 +47,14 @@ class GlobeFormTests(unittest.TestCase):
         payload = re.search(r'<script type="application/json" id="dee-prefill">(.*?)</script>', page, re.S)
         self.assertEqual(json.loads(payload[1])["fields"]["customer"], project)
         self.assertNotIn(project, page)
-        self.assertEqual(gantt_dee.without_dee_menu(gantt_dee.BUTTONS + gantt_dee.LINK + "chart"), "chart")
+
+    def test_dee_menu_groups_every_template_and_is_removed_from_the_export(self):
+        menu = gantt_dee.MENU
+        self.assertTrue(menu.startswith("<details class='gantt-dee-options'><summary>ΔΕΕ</summary>"))
+        self.assertTrue(menu.endswith("</details>"))
+        options = dict(re.findall(r"data-gantt-dee='([^']+)'>([^<]+)</button>", menu))
+        self.assertEqual(options, gantt_dee.TITLES)
+        self.assertEqual(gantt_dee.without_dee_menu(menu + gantt_dee.LINK + "chart"), "chart")
 
     def test_general_has_its_own_two_sheets_and_preserves_the_full_project_name(self):
         project = "JTI (101)"
@@ -84,7 +91,6 @@ class GlobeFormTests(unittest.TestCase):
     def test_nextstep_has_a_distinct_portrait_work_confirmation(self):
         group = {**self.bar, "Project": "Δοκιμαστικό έργο"}
         page = gantt_dee.editor_html(group, self.people, gantt_dee.NEXT_STEP)
-        self.assertIn("data-gantt-dee='nextstep'>ΔΕΕ NEXT STEP", gantt_dee.BUTTONS)
         self.assertEqual(page.count('<section class="sheet '), 1)
         self.assertIn("<h1>ΔΕΕ NEXT STEP</h1>", page)
         self.assertIn("@page { size: A4 portrait;", page)
