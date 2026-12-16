@@ -24,15 +24,17 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False, dee_menu=False,
-                     delete_menu=False, day_notes_html=None, stadium_absences=()):
+                     delete_menu=False, day_notes_html=None, stadium_absences=(), linked_menu=False):
     import gantt_bar_delete
     import gantt_dee
     import gantt_email
     import gantt_history
+    import gantt_linked_visits
     import gantt_preview_background
     import placement_company
     import placement_confirmation
     import placement_hours
+    import placement_links
     import stadium_tracking
     from greek_holidays import official_holiday_name
 
@@ -1039,6 +1041,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     base_text_plain += f" [{cancel_reason_upper}]"
                     base_text += f"<br><span style='color:#dc2626;'>[{html_utils.escape(cancel_reason_upper)}]</span>"
 
+            if visit_label := placement_links.badge(g.get("LinkedVisit")):
+                base_text_plain += f" · {visit_label}"
+                base_text += f" · <span style='background:#f9fafbdf; border-radius:3px; padding:0 3px;'>{html_utils.escape(visit_label)}</span>"
+
             bg_color = g["ColorHex"]
             company = g.get("Company", "")
             company_name = placement_company.COMPANIES.get(company)
@@ -1128,9 +1134,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             dee_options = gantt_dee.BUTTONS if dee_menu else ""
             delete_option = gantt_bar_delete.DELETE_BUTTON if delete_menu else ""
             preview_option = "<button type='button' data-gantt-preview>Προεπισκόπηση</button>"
+            linked_options = gantt_linked_visits.menu_options(g) if linked_menu else ""
             actions = (
                 f"<template class='gantt-action-options'>{buttons}{preview_option}{dee_options}{history_option}"
-                f"{email_options}{delete_option}</template>"
+                f"{email_options}{linked_options}{delete_option}</template>"
             )
             preview_status = ""
             if g["is_cancelled"]:
@@ -1139,6 +1146,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     preview_status += f" · {g['cancel_reason']}"
             elif pending is not None:
                 preview_status = " · ".join(filter(None, (pending_label, follow_up)))
+            if visit_label:
+                preview_status = " · ".join(filter(None, (preview_status, visit_label)))
             preview_html = _bar_preview_html(
                 g, f"{day_names_gr[i]} {curr_date:%d/%m/%Y}", preview_names, preview_status,
             )
@@ -1173,6 +1182,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         "aria-label='Ενέργειες μπάρας' aria-expanded='false' title='Ενέργειες μπάρας' tabindex='-1' hidden></button>"
     )
 
+    if linked_menu:
+        html += gantt_linked_visits.LINK
     if history_menu:
         html += gantt_history.HISTORY_LINK
     if dee_menu:
@@ -1257,6 +1268,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var historyEvent = document.querySelector('[data-gantt-history-event]');
       var deeEvent = document.querySelector('[data-gantt-dee-event]');
       var deleteEvent = document.querySelector('[data-gantt-delete-event]');
+      var linkedEvent = document.querySelector('[data-gantt-linked-event]');
       var actionTimer;
       var preview = null;
       var previewAnchor = null;
@@ -1864,6 +1876,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 var deeNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
                 deeEvent.id = deeEvent.dataset.ganttDeeEvent + actionBar.id + ':' + option.dataset.ganttDee + ':' + deeNonce;
                 deeEvent.click();
+              }
+            } else if (option.hasAttribute('data-gantt-linked')) {
+              if (linkedEvent && linkedEvent.onclick && actionBar) {
+                var linkedNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
+                linkedEvent.id = linkedEvent.dataset.ganttLinkedEvent + actionBar.id + ':' + option.dataset.ganttLinked + ':' + linkedNonce;
+                linkedEvent.click();
               }
             } else if (option.getAttribute('data-gantt-history') === 'true') {
               if (historyEvent && historyEvent.onclick && actionBar) {

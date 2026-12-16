@@ -41,6 +41,8 @@ def bar_fields(a, curr_date, proj):
     start_time = str(a.get("startTime", "09:00"))[:5]
     end_time = str(a.get("endTime", "17:00"))[:5]
 
+    visit_link = a.get("visit_link") or {}
+    visit_id = visit_link.get("id")
     key = (
         f"{curr_date}_{project_id}_{start_time}_{end_time}_{c_hex}_"
         f"{is_canc}_{c_reason}_{arrival_time}_{is_general}"
@@ -50,6 +52,7 @@ def bar_fields(a, curr_date, proj):
         f"{placement_hours.group_suffix(None if is_stadium or match_opponent else actual_hours)}"
         f"{periodic_visits.group_suffix(notes)}"
         f"{placement_confirmation.group_suffix(customer_confirmation)}"
+        f"{'_visit_' + visit_id if visit_id else ''}"
     )
     return {
         "Key": key, "ProjectId": project_id, "Date": curr_date, "Project": project_name,
@@ -58,5 +61,5 @@ def bar_fields(a, curr_date, proj):
         "CustomerConfirmation": customer_confirmation, "ArrivalTime": arrival_time,
         "StartTime": start_time, "EndTime": end_time, "ColorHex": c_hex, "ColorName": c_name,
         "SupportRoles": support_roles, "is_cancelled": is_canc, "cancel_reason": c_reason,
-        "IsGeneral": is_general,
+        "IsGeneral": is_general, "LinkedVisit": visit_link if visit_id else None,
     }

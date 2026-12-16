@@ -3,6 +3,8 @@
 -- deleted_records and employee_availability_rules tables. No data is rewritten.
 begin;
 
+alter table public.assignments add column if not exists visit_link jsonb;
+
 create table if not exists public.assignment_write_receipts (
     request_id uuid primary key,
     payload jsonb not null,
@@ -95,7 +97,7 @@ begin
     for v_row in select value from jsonb_array_elements(p_records) loop
         if exists(select 1 from jsonb_object_keys(v_row) k where k not in (
             'id', 'employeeId', 'projectId', 'date', 'startTime', 'endTime', 'arrivalTime',
-            'colorName', 'colorHex', 'notes', 'is_cancelled', 'cancel_reason', 'recurring_id', 'is_general')) then
+            'colorName', 'colorHex', 'notes', 'is_cancelled', 'cancel_reason', 'recurring_id', 'is_general', 'visit_link')) then
             raise exception 'Unexpected assignment field';
         end if;
         if nullif(v_row->>'date', '') is null or nullif(v_row->>'startTime', '') is null
