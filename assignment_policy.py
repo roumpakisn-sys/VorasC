@@ -6,7 +6,7 @@ from availability_rules import as_day, assess_rules, mins
 SCHEDULE_FIELDS = ('employeeId', 'date', 'startTime', 'endTime')
 EDIT_FIELDS = (
     *SCHEDULE_FIELDS, 'projectId', 'arrivalTime', 'notes', 'colorName', 'colorHex',
-    'is_cancelled', 'cancel_reason', 'is_general', 'recurring_id',
+    'is_cancelled', 'cancel_reason', 'is_general', 'recurring_id', 'visit_link',
 )
 
 

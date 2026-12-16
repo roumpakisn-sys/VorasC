@@ -34,6 +34,7 @@ import utils
 import gantt_bar_delete
 import gantt_bulk_edit
 import gantt_html
+import gantt_linked_visits
 import gantt_live_view
 import gantt_history
 import gantt_controls
@@ -131,6 +132,12 @@ def open_search_result(day, assignment_id):
 if is_full_admin and (stadium_target := st.session_state.pop("stadium_gantt_target", None)):
     st.session_state.gantt_staff_transfer_mode = False
     open_search_result(*stadium_target)
+
+if is_full_admin and (linked_target := st.session_state.pop(gantt_linked_visits.TARGET, None)):
+    st.session_state.gantt_staff_transfer_mode = False
+    open_search_result(*linked_target)
+
+gantt_linked_visits.show_pending()
 
 
 def preserve_context_notes(original_notes, edited_notes):
@@ -306,6 +313,7 @@ gantt_live_view.render(
     can_refresh=lambda: transfer_mode or time_mode or not st.session_state.get("clicked_key"),
     only_pending=only_pending, email_menu=True, staff_drag_token=staff_drag_token,
     time_drag_token=time_drag_token, bulk_token=bulk_token, clear_selection=clear_bar_selection,
+    linked_visits=is_full_admin and not (transfer_mode or time_mode or bulk_token),
 )
 
 if st.session_state.get("clicked_key"):
@@ -1188,6 +1196,8 @@ if not presentation_mode:
                                         ),
                                         "is_general": bool(e_is_general),
                                     }
+                                    if current_edit_date == edit_date and target_group.get("LinkedVisit"):
+                                        new_assignment["visit_link"] = target_group["LinkedVisit"]
                                     new_assignment["notes"] = placement_confirmation.combine_notes(
                                         new_assignment["notes"], edit_confirmation,
                                     )

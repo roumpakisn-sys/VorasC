@@ -14,6 +14,7 @@ import gantt_export
 import gantt_filters
 import gantt_html
 import gantt_history
+import gantt_linked_visits
 import gantt_live_sync
 import gantt_notes
 import gantt_search
@@ -82,7 +83,8 @@ def render_desktop_chart(html, detector_key):
 def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
            initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False,
-           email_menu=False, staff_drag_token=None, time_drag_token=None, bulk_token=None, clear_selection=None):
+           email_menu=False, staff_drag_token=None, time_drag_token=None, bulk_token=None, clear_selection=None,
+           linked_visits=False):
     state = st.session_state
     dee_menu = desktop and email_menu
     id_prefix = "bar_" if desktop else "mobile_bar_"
@@ -120,7 +122,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 focused_key=focused, scroll_to_focus=scroll_to_focus, email_menu=email_menu,
                 bar_click_events=desktop and on_click is not None,
                 history_menu=gantt_history.can_view(state), delete_menu=delete_menu, dee_menu=dee_menu,
-                stadium_absences=absences, day_notes_html=day_notes,
+                stadium_absences=absences, day_notes_html=day_notes, linked_menu=linked_visits and delete_menu,
                 staff_drag_token=staff_drag_token, time_drag_token=time_drag_token, time_drag_data=drag_data,
             )
 
@@ -147,6 +149,8 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             handled = (
                 gantt_dee.handle_click(clicked, click_map, visible_groups, enabled=dee_menu)
                 or gantt_history.handle_click(clicked, click_map, visible_groups)
+                or gantt_linked_visits.handle_click(clicked, click_map, visible_groups,
+                                                   enabled=linked_visits and delete_menu)
                 or gantt_bar_delete.handle_click(
                     clicked, click_map, visible_groups, view=search_prefix, enabled=delete_menu,
                 )

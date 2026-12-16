@@ -85,6 +85,26 @@ class PostgresTests(unittest.TestCase):
         return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
                                (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
 
+    def test_linked_transfer_keeps_original_cancellation_and_writes_both_links(self):
+        self.db.execute("update assignments set is_cancelled=true, cancel_reason='Rain' where id='a'")
+        before = self.expected()[:1]
+        source = self.proposed()[0]
+        source["visit_link"] = {"id": "old-visit", "transfer_to": "new-visit"}
+        child = {
+            **source, "id": "new", "date": "2026-11-13", "is_cancelled": False, "cancel_reason": "",
+            "visit_link": {"id": "new-visit", "parent": "old-visit"},
+        }
+        with self.assertRaisesRegex(self.pg.Error, 'Missing validation scope'):
+            self.save(before, [source, child])
+        self.assertEqual(self.expected()[:1], before)
+
+        saved = self.save(before, [source, child], context=self.context())["rows"]
+        self.assertTrue(saved[0]["is_cancelled"])
+        self.assertEqual(saved[0]["cancel_reason"], "Rain")
+        self.assertEqual(saved[0]["date"], before[0]["date"])
+        self.assertEqual(saved[0]["visit_link"], source["visit_link"])
+        self.assertEqual(saved[1]["visit_link"], child["visit_link"])
+
     def test_bulk_delete_only_reviewed_rows_with_single_receipt(self):
         expected = self.expected()
         request = str(uuid.uuid4())
