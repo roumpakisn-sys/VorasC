@@ -296,7 +296,8 @@ class ViberPageTests(unittest.TestCase):
         app.session_state["assignments"] = [rows[0], {**rows[1], "employeeId": "e3"}]
         app.run()
         self.assertFalse(app.exception)
-        self.assertIn("Προσωπικό: *Άννα* → *Ελένη*", app.code[1].value)
+        self.assertIn("Προσωπικό: *Άννα* → *Ελένη*", app.code[0].value)
+        self.assertIn("Πρόγραμμα Εργασιών", app.code[1].value)
         app.button(key="viber_sent_changes").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(len(app.code), 1)
@@ -310,5 +311,5 @@ class ViberPageTests(unittest.TestCase):
         app.session_state["assignments"] = [{**row, "startTime": "10:00"} for row in rows]
         app.checkbox(key="viber_weekly_changes").set_value(True).run()
         self.assertFalse(app.exception)
-        self.assertIn("Ωράριο: *09:00 - 12:00* → *10:00 - 12:00*", app.code[1].value)
+        self.assertIn("Ωράριο: *09:00 - 12:00* → *10:00 - 12:00*", app.code[0].value)
         self.assertTrue(app.button(key="viber_sent_changes").disabled)

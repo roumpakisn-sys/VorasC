@@ -298,6 +298,16 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         box-shadow: var(--staff-control-pressed);
     }
 
+    [data-testid="stSidebarNav"] a:is([href$="/Viber_Export"], [href="Viber_Export"]) {
+        --viber-purple: #7360f2;
+        --staff-text: #fff;
+        --staff-text-strong: #fff;
+        --staff-hover: #604dd4;
+        --staff-nav-current: #5240bf;
+        --staff-nav-accent: #d3cbff;
+        background: color-mix(in srgb, var(--viber-purple) 97%, black);
+    }
+
     /* These native links follow the scheduling pages in Streamlit's page order. */
     [data-testid="stSidebarNav"] :is(a__ARIS_LINK__, a__TRUEWORK_LINK__) {
         --staff-text-strong: var(--staff-text);

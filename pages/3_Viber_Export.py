@@ -318,13 +318,6 @@ if day_leaves and include_leaves:
         else:
             viber_msg += f"🔸 {emp_name}\n"
 
-# Εμφάνιση Αποτελέσματος
-st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
-st.info("Το παρακάτω μήνυμα παράγεται αυτόματα και ανανεώνεται μόλις ξε-τικάρεις ένα έργο. Είναι έτοιμο για αντιγραφή.")
-st.code(viber_msg, language="markdown")
-
-
-
 def _publication_snapshot(groups, day_leaves, scope):
     shifts = {}
     for group in groups:
@@ -438,3 +431,8 @@ def _render_publication_changes():
 
 
 _render_publication_changes()
+
+# Εμφάνιση Αποτελέσματος
+st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
+st.info("Το παρακάτω μήνυμα παράγεται αυτόματα και ανανεώνεται μόλις ξε-τικάρεις ένα έργο. Είναι έτοιμο για αντιγραφή.")
+st.code(viber_msg, language="markdown")
