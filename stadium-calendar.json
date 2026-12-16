@@ -1,0 +1,115 @@
+{
+  "competitions": {
+    "Κύπελλο": {
+      "fixtures": [
+        {
+          "date": "2026-09-16",
+          "kickoff": "16:45",
+          "opponent": "ΠΑΕ ΜΑΡΚΟ",
+          "round": "League Phase"
+        },
+        {
+          "date": "2026-12-02",
+          "kickoff": "19:00",
+          "opponent": "ΠΑΕ ΠΑΝΣΕΡΡΑΙΚΟΣ 1946",
+          "round": "League Phase"
+        },
+        {
+          "date": "2026-12-23",
+          "kickoff": "15:00",
+          "opponent": "Νίκη Βόλου",
+          "round": "Play offs"
+        }
+      ],
+      "from_backup": false,
+      "season": 2026,
+      "updated_at": "2026-12-16T07:16:25.157692+00:00"
+    },
+    "Πρωτάθλημα": {
+      "fixtures": [
+        {
+          "date": "2026-08-30",
+          "kickoff": "19:30",
+          "opponent": "Ο.Φ.Η.",
+          "round": "2η Αγωνιστική"
+        },
+        {
+          "date": "2026-09-19",
+          "kickoff": "19:30",
+          "opponent": "Π.Ο.Τ. ΗΡΑΚΛΗΣ",
+          "round": "5η Αγωνιστική"
+        },
+        {
+          "date": "2026-10-11",
+          "kickoff": "19:00",
+          "opponent": "ΒΟΛΟΣ ELABET",
+          "round": "6η Αγωνιστική"
+        },
+        {
+          "date": "2026-10-25",
+          "kickoff": "19:30",
+          "opponent": "ΑΤΡΟΜΗΤΟΣ ΑΘΗΝΩΝ",
+          "round": "8η Αγωνιστική"
+        },
+        {
+          "date": "2026-11-07",
+          "kickoff": "19:30",
+          "opponent": "ΠΑΝΑΙΤΩΛΙΚΟΣ",
+          "round": "10η Αγωνιστική"
+        },
+        {
+          "date": "2026-11-29",
+          "kickoff": "19:00",
+          "opponent": "ΟΛΥΜΠΙΑΚΟΣ Σ.Φ.Π.",
+          "round": "12η Αγωνιστική"
+        },
+        {
+          "date": "2026-12-20",
+          "kickoff": "19:30",
+          "opponent": "Α.Ε.Κ.",
+          "round": "15η Αγωνιστική"
+        },
+        {
+          "date": "2027-01-10",
+          "kickoff": "19:30",
+          "opponent": "Π.Α.Ο.Κ.",
+          "round": "16η Αγωνιστική"
+        },
+        {
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΚΗΦΙΣΙΑ TUTU DEALS",
+          "round": "18η Αγωνιστική"
+        },
+        {
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΠΑΝΑΘΗΝΑΪΚΟΣ Α.Ο.",
+          "round": "20η Αγωνιστική"
+        },
+        {
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΛΕΒΑΔΕΙΑΚΟΣ",
+          "round": "22η Αγωνιστική"
+        },
+        {
+          "date": null,
+          "kickoff": "",
+          "opponent": "ASTERAS AKTOR",
+          "round": "24η Αγωνιστική"
+        },
+        {
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΚΑΛΑΜΑΤΑ",
+          "round": "26η Αγωνιστική"
+        }
+      ],
+      "from_backup": false,
+      "season": 2026,
+      "updated_at": "2026-12-16T07:16:25.157675+00:00"
+    }
+  },
+  "version": 1
+}
