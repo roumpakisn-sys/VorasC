@@ -1,0 +1,63 @@
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from stadium_calendar import CalendarEntry, CalendarFeed, decode_calendar, encode_calendar, publish_calendar
+from stadium_fixtures import Fixture, Schedule
+
+
+CUP = "Κύπελλο"
+LEAGUE = "Πρωτάθλημα"
+
+
+class StadiumCalendarTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc)
+        self.cup = Schedule(2026, (Fixture(date(2026, 12, 23), "15:00", "Νίκη Βόλου", "Play offs"),))
+        self.league = Schedule(2026, (Fixture(date(2027, 1, 10), "20:00", "Αντίπαλος", ""),))
+        self.entries = {CUP: CalendarEntry(self.cup, self.now), LEAGUE: CalendarEntry(self.league, self.now)}
+
+    def test_publisher_retains_verified_cup_when_only_league_is_available(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "stadium-calendar.json"
+            path.write_text(encode_calendar(self.entries), encoding="utf-8")
+            backup = Schedule(2026, (), from_backup=True)
+            league_update = Schedule(2026, (Fixture(date(2027, 1, 10), "21:00", "Αντίπαλος", ""),))
+            with patch("stadium_calendar.ScheduleCache.get", return_value=({CUP: backup, LEAGUE: league_update}, (CUP,))):
+                publish_calendar(path)
+                updated = path.read_bytes()
+                entries = decode_calendar(updated)
+                self.assertEqual(entries[CUP], self.entries[CUP])
+                self.assertEqual(entries[LEAGUE].schedule, league_update)
+                publish_calendar(path)
+                self.assertEqual(path.read_bytes(), updated)
+
+    def test_open_app_reads_new_public_schedule_and_keeps_it_during_outage(self):
+        feed = CalendarFeed()
+        with patch("stadium_calendar._read_published", return_value=self.entries) as read, \
+                patch("stadium_calendar.monotonic", return_value=1000) as clock, \
+                patch("stadium_calendar.ScheduleCache.get") as live:
+            self.assertEqual(feed.get(), ({CUP: self.cup, LEAGUE: self.league}, ()))
+            feed.get()
+            self.assertEqual(read.call_count, 1)
+
+            cup_update = Schedule(2026, (Fixture(date(2026, 12, 23), "16:00", "Νίκη Βόλου", "Play offs"),))
+            read.return_value = {**self.entries, CUP: CalendarEntry(cup_update, self.now)}
+            clock.return_value += 301
+            self.assertEqual(feed.get(), ({CUP: cup_update, LEAGUE: self.league}, ()))
+
+            read.side_effect = TimeoutError
+            clock.return_value += 301
+            self.assertEqual(feed.get(), ({CUP: cup_update, LEAGUE: self.league}, ()))
+            live.assert_not_called()
+
+    def test_app_checks_sources_directly_when_public_schedule_is_old(self):
+        old = self.now - timedelta(days=1)
+        entries = {CUP: CalendarEntry(self.cup, old), LEAGUE: CalendarEntry(self.league, old)}
+        league_update = Schedule(2026, (Fixture(date(2027, 1, 11), "21:00", "Αντίπαλος", ""),))
+        backup = Schedule(2026, (), from_backup=True)
+        with patch("stadium_calendar._read_published", return_value=entries), \
+                patch("stadium_calendar.ScheduleCache.get", return_value=({CUP: backup, LEAGUE: league_update}, (CUP,))):
+            self.assertEqual(CalendarFeed().get(), ({CUP: self.cup, LEAGUE: league_update}, (CUP,)))

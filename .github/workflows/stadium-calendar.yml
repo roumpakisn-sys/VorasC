@@ -1,0 +1,54 @@
+name: Stadium calendar
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stadium-calendar.yml'
+      - 'stadium_calendar.py'
+      - 'stadium_fixtures.py'
+      - 'stadium_cup.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stadium-calendar
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch and publish the public fixtures
+        shell: bash
+        run: |
+          calendar_ref=refs/heads/stadium-calendar
+          calendar_dir="$RUNNER_TEMP/stadium-calendar"
+          existing_ref=$(git ls-remote origin "$calendar_ref")
+          if [ -n "$existing_ref" ]; then
+            git fetch --depth=1 origin "$calendar_ref"
+            git worktree add --detach "$calendar_dir" FETCH_HEAD
+          else
+            git worktree add --detach "$calendar_dir" HEAD
+          fi
+
+          python -m stadium_calendar "$calendar_dir/stadium-calendar.json"
+          if [ -f "$calendar_dir/stadium-calendar.json" ]; then
+            git -C "$calendar_dir" add -- stadium-calendar.json
+            if ! git -C "$calendar_dir" diff --cached --quiet; then
+              git -C "$calendar_dir" -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit -m "Update the official stadium fixtures"
+              git -C "$calendar_dir" push origin "HEAD:$calendar_ref"
+            fi
+          fi
