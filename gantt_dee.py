@@ -26,13 +26,14 @@ SHEETS = {
     NEXT_STEP: ("Επιβεβαίωση εργασιών",),
 }
 MENU = (
-    "<details class='gantt-dee-options'><summary>ΔΕΕ</summary>"
-    "<div class='gantt-dee-templates' role='group' aria-label='Πρότυπα ΔΕΕ'>"
+    "<div class='gantt-dee-options'>"
+    "<button type='button' class='gantt-dee-toggle' aria-expanded='false' aria-controls='gantt-dee-templates'>ΔΕΕ</button>"
+    "<div id='gantt-dee-templates' class='gantt-dee-templates' role='group' aria-label='Πρότυπα ΔΕΕ' hidden>"
     + "".join(
         f"<button type='button' data-gantt-dee='{variant}'>{title}</button>"
         for variant, title in TITLES.items()
     )
-    + "</div></details>"
+    + "</div></div>"
 )
 LINK = (
     "<a href='javascript:void(0);' id='gantt-dee-event' "
