@@ -6,6 +6,7 @@ from assignment_store import AssignmentSaveError, save_changes
 from greek_holidays import holiday_name, may_day_transfer_pending
 import periodic_month_plan as planner
 import periodic_visits as visits
+import placement_details
 from test_assignment_store import Client
 
 
@@ -50,6 +51,15 @@ class PeriodicMonthPlanTests(unittest.TestCase):
             self.assertTrue(all('Πραγματικές ώρες' not in r['notes'] for r in p.rows))
         self.assertEqual(self.plan(history)[0], proposed)
         self.assertEqual(self.plan(history + [r for p in proposed for r in p.rows]), ([], []))
+
+    def test_proposals_keep_the_addresses_of_distinct_sites_under_one_project(self):
+        first = {**self.task, 'address': 'Εγνατία 10', 'visit_target': 1}
+        second = {**first, 'id': str(uuid.uuid4()), 'address': 'Τσιμισκή 20'}
+        history = self.visit(date(2026, 12, 4), task=first) + self.visit(date(2026, 12, 18), task=second)
+        proposals, notices = self.plan(history, [first, second])
+        self.assertEqual(notices, [])
+        self.assertEqual({proposal.task_id: placement_details.split_notes(proposal.rows[0]['notes'])[1]['address']
+                          for proposal in proposals}, {first['id']: first['address'], second['id']: second['address']})
 
     def test_uses_existing_partial_month_and_period_exception(self):
         history = self.visit(date(2026, 12, 4)) + self.visit(date(2026, 12, 18))

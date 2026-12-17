@@ -250,6 +250,7 @@ def _template_rows(task, source_rows, day, visit_id):
     # Stable IDs protect the same visit slot against concurrent planning/retries.
     for position, row in enumerate(sorted(source_rows, key=lambda item: item['id'])):
         _, details = placement_details.split_notes(row.get('notes'))
+        details = placement_details.with_address(details, visits.task_address(task))
         _, company = placement_company.split_notes(row.get('notes'))
         notes = placement_details.combine_notes('', details)
         notes = visits.combine_notes(placement_company.combine_notes(notes, company), link)

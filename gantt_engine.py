@@ -60,6 +60,7 @@ def generate_gantt_chart(
     proj_map,
     *,
     stadium_absences=(),
+    periodic_patterns=(),
 ):
     """
     Δημιουργεί τα δεδομένα του Gantt.
@@ -76,6 +77,7 @@ def generate_gantt_chart(
     import stadium_tracking
     export_data = []
     wk_groups = {}
+    periodic_targets = {task["id"]: task for task in periodic_visits.get_targets(periodic_patterns)}
 
     emp_short_names = {}
     for emp in employees or []:
@@ -111,7 +113,7 @@ def generate_gantt_chart(
 
             project_id = a.get("projectId")
             proj = get_project_info(project_id, proj_map)
-            bar = bar_fields(a, curr_date, proj)
+            bar = bar_fields(a, curr_date, proj, periodic_targets=periodic_targets)
             key = bar["Key"]
             match_opponent = bar["MatchOpponent"]
             actual_hours = bar["ActualHours"]

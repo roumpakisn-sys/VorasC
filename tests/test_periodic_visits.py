@@ -57,6 +57,31 @@ class PeriodicVisitTests(unittest.TestCase):
         self.assertEqual(visits.remaining_visits([self.task], rows, self.day), 0)
         self.assertEqual(len(chart(rows)[1]), 3)  # one hours split plus a separate visit
 
+    def test_linked_sites_with_the_same_names_resolve_current_addresses_without_rekeying_bars(self):
+        def pattern_at(address, pattern_id):
+            return {**self.pattern, 'id': pattern_id, 'notes': json.dumps({
+                **json.loads(self.pattern['notes']), 'address': address,
+            })}
+
+        patterns = [pattern_at('Εγνατία 10', self.task_id), pattern_at('Τσιμισκή 20', str(uuid.uuid4()))]
+        tasks = visits.get_targets(patterns)
+        self.assertNotEqual(visits.task_label(tasks[0], {'p': 'GOODYS'}), visits.task_label(tasks[1], {'p': 'GOODYS'}))
+        self.assertTrue(visits._task_exists(tasks, 'p', {'name': 'υαλοπίνακες', 'address': '  ΕΓΝΑΤΊΑ  10 '}))
+        self.assertFalse(visits._task_exists(tasks, 'p', {'name': 'Υαλοπίνακες', 'address': 'Μητροπόλεως 25'}))
+        rows = [self.row, {
+            **self.row, 'id': 'b', 'notes': visits.combine_notes('', visits.make_link(
+                patterns[1]['id'], 'p', patterns,
+            )),
+        }]
+        _, before, _ = chart(rows, periodic_patterns=patterns)
+        patterns[0] = pattern_at('Εγνατία 12', self.task_id)
+        _, after, export = chart(rows, periodic_patterns=patterns)
+        self.assertEqual(list(before), list(after))
+        self.assertEqual([group['ProjectDetails']['address'] for group in after.values()],
+                         ['Εγνατία 12', 'Τσιμισκή 20'])
+        self.assertIn('Εγνατία 12', export[0]['Έργο'])
+        self.assertEqual(visits.split_notes(rows[0]['notes'])[1]['task_id'], self.task_id)
+
     def test_cancel_delete_move_month_and_unlink_recalculate_from_assignments(self):
         self.assertEqual(self.task['period_months'], 1)  # persisted monthly-only format
         self.assertEqual(visits.remaining_visits([self.task], [self.row], self.day), 1)
@@ -392,6 +417,23 @@ with patch.dict('sys.modules', {'utils': fake}):
         renamed_task, = visits.get_targets(app.session_state.recurring_patterns)
         self.assertEqual(renamed_task, edited)
 
+        def create_site(address):
+            new, = [expander for expander in app.expander if expander.label == '➕ Νέα περιοδική εργασία']
+            next(t for t in new.text_input if t.label == 'Όνομα εργασίας').set_value('Νέο όνομα')
+            next(t for t in new.text_input if t.label == 'Διεύθυνση').set_value(address)
+            next(b for b in new.button if b.label == 'Δημιουργία').click().run()
+            self.assertFalse(app.exception)
+
+        create_site('Τσιμισκή 20')
+        create_site('Μητροπόλεως 25')
+        tasks = visits.get_targets(app.session_state.recurring_patterns)
+        self.assertEqual({task['project_id'] for task in tasks}, {'p'})
+        self.assertEqual({task['address'] for task in tasks}, {'Εγνατία 10', 'Τσιμισκή 20', 'Μητροπόλεως 25'})
+        self.assertEqual(len(tasks), 3)
+        create_site('ΤΣΙΜΙΣΚΉ  20')
+        self.assertTrue(app.error)
+        self.assertEqual(len(app.session_state.recurring_patterns), 3)
+
     def test_management_creates_project_once_and_shows_previous_month_visits(self):
         source = """
 from datetime import date
@@ -466,6 +508,39 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         self.assertFalse(app.exception)
         self.assertTrue(any('Προηγούμενος μήνας · 11/2026 · 1' in m.value for m in app.markdown))
         self.assertEqual(len([b for b in app.button if b.label == 'Άνοιγμα μπάρας']), 2)
+
+    def test_week_editor_shows_existing_linked_address_and_saves_new_site_when_relinked(self):
+        setup = PeriodicVisitTests()
+        setup.setUp()
+        site_ids = [setup.task_id, str(uuid.uuid4())]
+        sites = ('Εγνατία 10', 'Τσιμισκή 20')
+        patterns = [
+            {**setup.pattern, 'id': pid, 'projectId': 'p1',
+             'notes': json.dumps({'name': 'Υαλοπίνακες', 'visit_target': 1, 'address': address})}
+            for pid, address in zip(site_ids, sites)
+        ]
+        rows = [{**setup.row, 'projectId': 'p1', 'date': date(2026, 11, 16), 'employeeId': 'e1',
+                 'colorName': 'Πράσινο', 'colorHex': '#15803d',
+                 'notes': placement_details.combine_notes(setup.row['notes'], {'address': 'Παλιά διεύθυνση'})}]
+        app = AppTest.from_file(str(ROOT / 'tests/fixtures/gantt_forms_app.py'))
+        app.session_state['fixture_headless'] = True
+        app.session_state['fixture_persist'] = True
+        app.session_state['recurring_patterns'] = patterns
+        app.session_state['assignments'] = rows
+        app.run()
+        app.selectbox(key='edit_bar_select_widget').set_value(app.session_state['fixture_group_keys'][0]).run()
+        self.assertFalse(app.exception)
+        address = next(widget for widget in app.text_input if widget.label == 'Διεύθυνση')
+        self.assertEqual(address.value, sites[0])
+        self.assertTrue(address.proto.disabled)
+        selector = next(widget for widget in app.selectbox if widget.label.startswith('Περιοδική εργασία'))
+        self.assertTrue(all(any(site in text for text in selector.options) for site in sites))
+        selector.set_value(site_ids[1])
+        next(button for button in app.button if button.label == '💾 Αποθήκευση').click().run()
+        self.assertFalse(app.exception)
+        saved, = app.session_state['assignments']
+        self.assertEqual(placement_details.split_notes(saved['notes'])[1]['address'], sites[1])
+        self.assertEqual(visits.split_notes(saved['notes'])[1]['task_id'], site_ids[1])
 
     def test_link_existing_crew_reload_and_unlink_in_both_forms(self):
         for view in ('desktop', 'mobile'):

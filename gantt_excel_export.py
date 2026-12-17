@@ -660,6 +660,7 @@ def _generate_week_groups_for_export(week_start, assignments_by_date):
         st.session_state.get("projects", []),
         st.session_state.get("emp_map", {}),
         st.session_state.get("proj_map", {}),
+        periodic_patterns=st.session_state.get("recurring_patterns", ()),
     )
     return wk_groups
 

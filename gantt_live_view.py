@@ -71,6 +71,7 @@ def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
         assignments, state.leaves, state.employees, state.projects,
         state.emp_map, state.proj_map,
         stadium_absences=stadium_absences(start_of_week),
+        periodic_patterns=state.get("recurring_patterns", ()),
     )
     return assignments, groups, export_data
 

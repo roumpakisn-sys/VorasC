@@ -6,6 +6,7 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 import placement_company
+import placement_details
 
 TARGET_TYPE = 'Μηνιαίος στόχος επισκέψεων'
 MENU = 'Περιοδικές Εργασίες'
@@ -46,6 +47,36 @@ def get_targets(patterns):
                       'id': pattern['id'], 'project_id': pattern['projectId'],
                       'start': as_day(pattern.get('startDate')), 'record': pattern})
     return tasks
+
+
+def task_address(task):
+    return str((task or {}).get('address') or '').strip()
+
+
+def linked_target(task_id, project_id, targets_by_id):
+    task = targets_by_id.get(task_id)
+    return task if task and task['project_id'] == project_id else None
+
+
+def placement_address(task_id, project_id, patterns):
+    if not task_id:
+        return ''
+    targets = {task['id']: task for task in get_targets(patterns)}
+    return task_address(linked_target(task_id, project_id, targets))
+
+
+def task_label(task, project_names):
+    project = placement_details.project_label(project_names.get(task['project_id'], 'Έργο'),
+                                              {'address': task_address(task)})
+    return f"{project} — {task['name']}"
+
+
+def _task_exists(tasks, project_id, fields, *, exclude_id=None):
+    name = fields['name'].strip().casefold()
+    address = ' '.join(task_address(fields).casefold().split())
+    return any(task['id'] != exclude_id and task['project_id'] == project_id
+               and task['name'].strip().casefold() == name
+               and ' '.join(task_address(task).casefold().split()) == address for task in tasks)
 
 
 def split_notes(notes):
@@ -316,9 +347,10 @@ def inputs(*, key, project_id, default=None):
 
     tasks = get_targets(st.session_state.get('recurring_patterns', []))
     available = [task for task in tasks if task.get('active', True) or task['id'] == default]
-    available.sort(key=lambda task: (task['project_id'] != project_id, task['name'].casefold()))
+    available.sort(key=lambda task: (task['project_id'] != project_id, task['name'].casefold(),
+                                     task_address(task).casefold()))
     projects = {p['id']: p['name'] for p in st.session_state.get('projects', [])}
-    names = {task['id']: projects.get(task['project_id'], 'Έργο') + ' — ' + task['name'] for task in available}
+    names = {task['id']: task_label(task, projects) for task in available}
     if default and default not in names:
         names[default] = 'Προηγούμενη σύνδεση — επιλέξτε εργασία ή Χωρίς σύνδεση'
     if not names:
@@ -337,6 +369,8 @@ def prepare_new_placement(task, month):
     today = get_local_today()
     first = max(today, month) if (today.year, today.month) == (month.year, month.month) else month
     defaults = task.get('placement_defaults', {})
+    if address := task_address(task):
+        defaults = {**defaults, 'project_details': placement_details.with_address(defaults.get('project_details'), address)}
     color = {'color': 'Μπλε'} if defaults.get('company') in placement_company.COMPANIES else {}
     st.session_state.qa_form_prefill = {
         **defaults, **color,
@@ -382,11 +416,10 @@ def render_deadlines(tasks, assignments, today, project_names, *, is_admin):
 
     for notice in notices:
         task = notice['task']
-        project = project_names.get(task['project_id'], 'Άγνωστο έργο')
         deadline = notice['deadline']
         days_left = notice['days_left']
         remaining = notice['remaining']
-        label = f"{project} — {task['name']} · {remaining} {'επίσκεψη' if remaining == 1 else 'επισκέψεις'} προς προγραμματισμό"
+        label = f"{task_label(task, project_names)} · {remaining} {'επίσκεψη' if remaining == 1 else 'επισκέψεις'} προς προγραμματισμό"
         key = f"periodic_deadline_{task['id']}_{deadline.isoformat()}"
         message, action = st.columns([4, 1.6])
         if days_left < 0:
@@ -412,7 +445,7 @@ def _work_fields_inputs(task=None):
         'name': st.text_input('Όνομα εργασίας', value=task.get('name', ''),
                               placeholder='π.χ. Καθαρισμός υαλοπινάκων').strip(),
         'address': st.text_input('Διεύθυνση', value=task.get('address') or '',
-                                 help='Χρησιμοποιείται στο ΔΕΕ της συνδεδεμένης μπάρας.').strip(),
+                                 help='Ξεχωρίζει το κατάστημα και συμπληρώνεται στις συνδεδεμένες μπάρες και στα ΔΕΕ.').strip(),
         'description': st.text_area('Περιγραφή εργασιών', value=task.get('description') or '',
                                      help='Συμπληρώνεται αυτόματα στο ΔΕΕ της συνδεδεμένης μπάρας.').strip(),
     }
@@ -490,7 +523,7 @@ def render_month_plan(tasks, reference, today, project_names, employee_names):
 
     next_month = planner.shift_month(reference, 1)
     state_key = _MONTH_PLAN_PREVIEW
-    names = {task['id']: f"{project_names.get(task['project_id'], 'Έργο')} — {task['name']}" for task in tasks}
+    names = {task['id']: task_label(task, project_names) for task in tasks}
 
     @st.fragment
     def controls():
@@ -582,7 +615,7 @@ def render_month_delete(tasks, month, today, project_names):
     if not can_delete(state):
         return
     state_key = 'periodic_month_deletion_review'
-    names = {task['id']: f"{project_names.get(task['project_id'], 'Έργο')} — {task['name']}" for task in tasks}
+    names = {task['id']: task_label(task, project_names) for task in tasks}
 
     @st.fragment
     def controls():
@@ -783,9 +816,8 @@ def render_management(is_admin):
                         st.error('Επιλέξτε ένα έργο ή συμπληρώστε όνομα νέου έργου.')
                     elif maximum and minimum > maximum:
                         st.error('Η ελάχιστη απόσταση πρέπει να είναι έως τη μέγιστη.')
-                    elif any(t['project_id'] == project_id and t['name'].strip().casefold() == name.casefold()
-                             for t in tasks):
-                        st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο έργο.')
+                    elif _task_exists(tasks, project_id, work_fields):
+                        st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο ίδιο έργο και στη διεύθυνση αυτή.')
                     else:
                         try:
                             defaults = _placement_defaults(*defaults_input)
@@ -817,7 +849,8 @@ def render_management(is_admin):
         exception = period_exception(task, bounds)
         remaining = max(0, adjusted_target - count)
         cols = st.columns([3, 1, 1.5, 1, 2])
-        cols[0].write(f"{project_names.get(task['project_id'], 'Άγνωστο έργο')} — {task['name']}")
+        label = task_label(task, project_names)
+        cols[0].write(label)
         company = task.get('placement_defaults', {}).get('company')
         company_name = placement_company.COMPANIES.get(company)
         period_label = f"{FREQUENCIES[task['period_months']]} · {start:%d/%m/%Y}–{last_day:%d/%m/%Y}"
@@ -842,7 +875,7 @@ def render_management(is_admin):
         if count > adjusted_target:
             st.caption(f"Επισκέψεις πάνω από τον στόχο: {count} από {adjusted_target}")
         if is_admin:
-            with st.expander('Εξαίρεση περιόδου · ' + task['name']):
+            with st.expander('Εξαίρεση περιόδου · ' + label):
                 with st.form(f"periodic_exception_{task['id']}_{start.isoformat()}_{end.isoformat()}"):
                     st.caption(f'Περίοδος {start:%d/%m/%Y}–{last_day:%d/%m/%Y}')
                     waived = st.number_input('Επισκέψεις που εξαιρούνται', min_value=1,
@@ -860,7 +893,7 @@ def render_management(is_admin):
                             st.error(str(exc))
                         else:
                             update_target(task, period_exceptions=exceptions)
-            with st.expander('✏️ Επεξεργασία · ' + task['name']):
+            with st.expander('✏️ Επεξεργασία · ' + label):
                 if project_name := project_names.get(task['project_id']):
                     with st.form('periodic_rename_project_' + task['id']):
                         new_project_name = st.text_input(
@@ -890,9 +923,8 @@ def render_management(is_admin):
                             st.error('Συμπληρώστε όνομα εργασίας.')
                         elif maximum and minimum > maximum:
                             st.error('Η ελάχιστη απόσταση πρέπει να είναι έως τη μέγιστη.')
-                        elif any(t['id'] != task['id'] and t['project_id'] == task['project_id'] and
-                                 t['name'].strip().casefold() == edited_name.casefold() for t in tasks):
-                            st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο έργο.')
+                        elif _task_exists(tasks, task['project_id'], work_fields, exclude_id=task['id']):
+                            st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο ίδιο έργο και στη διεύθυνση αυτή.')
                         else:
                             try:
                                 defaults = _placement_defaults(*defaults_input)

@@ -18,7 +18,7 @@ AppTest = role_tests.AppTest
 SITE = {"address": 'Εγνατία 10 [2ος] & "Β"', "contact_phone": "+30 02310 123456 εσωτ. 2"}
 
 
-def chart(records, *, project_name="Έργο", other_projects=(), stadium_absences=()):
+def chart(records, *, project_name="Έργο", other_projects=(), stadium_absences=(), periodic_patterns=()):
     env = get_source_functions(ROOT / "gantt_engine.py",
         ("generate_gantt_chart", "get_project_info", "get_employee_name", "_to_time_dt", "_clean_leave_note_from_bar"),
         {"datetime": datetime, "date": date, "timedelta": timedelta, "re": re,
@@ -29,7 +29,7 @@ def chart(records, *, project_name="Έργο", other_projects=(), stadium_absenc
     records = [{**r, "date": day} for r in records]
     return env["generate_gantt_chart"](day, 1, False, 0, {day: records}, [], staff, projects,
                                        {e["id"]: e for e in staff}, {p["id"]: p for p in projects},
-                                       stadium_absences=stadium_absences)
+                                       stadium_absences=stadium_absences, periodic_patterns=periodic_patterns)
 
 
 class DetailStorageTests(unittest.TestCase):
