@@ -6,10 +6,11 @@ let staffInput = null;
 let highlighted = -1;
 
 function nameRange(input) {
-    if (input.dataset.bind !== "crew") return [0, input.value.length];
+    const separateLines = input.hasAttribute("data-staff-lines");
+    if (!separateLines && input.dataset.bind !== "crew") return [0, input.value.length];
     const caret = input.selectionStart;
-    const start = input.value.slice(0, caret).search(/[^,\n]*$/);
-    const nextSeparator = input.value.slice(caret).search(/[,\n]/);
+    const start = input.value.slice(0, caret).search(separateLines ? /[^\n]*$/ : /[^,\n]*$/);
+    const nextSeparator = input.value.slice(caret).search(separateLines ? /\n/ : /[,\n]/);
     return [start, nextSeparator < 0 ? input.value.length : caret + nextSeparator];
 }
 
@@ -61,8 +62,9 @@ function positionStaffSuggestions() {
 function chooseStaff(option) {
     const input = staffInput;
     const [start, end] = nameRange(input);
-    const lead = start && input.value[start - 1] === "," ? " " : "";
-    input.setRangeText(lead + option.textContent, start, end, "end");
+    const lead = input.dataset.bind === "crew" && start && input.value[start - 1] === "," ? " " : "";
+    const nextLine = input.hasAttribute("data-staff-lines") && end === input.value.length ? "\n" : "";
+    input.setRangeText(lead + option.textContent + nextLine, start, end, "end");
     input.dispatchEvent(new Event("input", {bubbles: true}));
     hideStaffSuggestions();
 }

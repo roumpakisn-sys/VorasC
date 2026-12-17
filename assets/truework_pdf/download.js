@@ -5,12 +5,12 @@
     const sheet = document.querySelector(".truework-sheet");
     const artwork = sheet.querySelector(".truework-background");
 
-    function textFits(input, font, size, width, height) {
+    function textFits(text, multiline, font, size, width, height) {
         const textWidth = text => font.widthOfTextAtSize(text, size);
-        if (!input.matches("textarea")) return textWidth(input.value) <= width;
+        if (!multiline) return textWidth(text) <= width;
 
         let lineCount = 0;
-        for (const paragraph of input.value.split(/\r?\n/)) {
+        for (const paragraph of text.split(/\r?\n/)) {
             let line = "";
             lineCount++;
             for (const word of paragraph.trim().split(/\s+/)) {
@@ -64,19 +64,22 @@
             const box = input.parentElement.getBoundingClientRect();
             const fieldWidth = box.width * scaleX;
             const fieldHeight = box.height * scaleY;
-            const preferred = parseFloat(getComputedStyle(input.nextElementSibling).fontSize) * scaleY;
+            const ink = input.nextElementSibling;
+            const text = ink.textContent;
+            const multiline = input.matches("textarea");
+            const preferred = parseFloat(getComputedStyle(ink).fontSize) * scaleY;
             let size = Math.round(preferred * 100) / 100;
-            while (size > 7.25 && !textFits(input, font, size, fieldWidth - 2, fieldHeight - 2)) {
+            while (size > 7.25 && !textFits(text, multiline, font, size, fieldWidth - 2, fieldHeight - 2)) {
                 size = Math.max(7.25, size - 0.25);
             }
-            if (!textFits(input, font, size, fieldWidth - 2, fieldHeight - 2)) {
+            if (!textFits(text, multiline, font, size, fieldWidth - 2, fieldHeight - 2)) {
                 reportFieldOverflow(input, status);
                 return null;
             }
 
             const field = form.createTextField(input.getAttribute("aria-label"));
-            if (input.matches("textarea")) field.enableMultiline();
-            field.setText(input.value);
+            if (multiline) field.enableMultiline();
+            field.setText(text);
             field.addToPage(page, {
                 x: (box.left - bounds.left) * scaleX,
                 y: (bounds.bottom - box.bottom) * scaleY,

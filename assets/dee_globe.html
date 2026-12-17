@@ -132,7 +132,7 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .truework-sheet .entry :is(input,textarea,.ink) { padding: .2mm .7mm; }
 .truework-sheet .entry:has(input) .ink { white-space: pre; overflow-wrap: normal; }
 .truework-sheet .entry:has([data-bind="date"]) { font-size: 10pt; }
-.truework-time-label { top: 61.1%; left: 50.77%; font-size: 11pt; font-weight: 700; }
+.truework-time-label { top: 65.2463%; left: 50.77%; font-size: 11pt; font-weight: 700; }
 .nextstep-logo {
     top: 5mm; left: 50%; width: 66mm; transform: translateX(-50%); filter: grayscale(1);
 }
@@ -333,7 +333,12 @@ for (const sheet of document.querySelectorAll(".nextstep-sheet")) {
 
 function updateInk(input) {
     const ink = input.nextElementSibling;
-    ink.textContent = input === crewInput ? crewNames().join(", ") : input.value;
+    let text = input.value;
+    if (input === crewInput) text = crewNames().join(", ");
+    if (input.hasAttribute("data-staff-lines")) {
+        text = text.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+    }
+    ink.textContent = text;
     ink.style.fontSize = "";
     let size = parseFloat(getComputedStyle(ink).fontSize);
     const fits = () => ink.scrollHeight <= ink.clientHeight + 1
