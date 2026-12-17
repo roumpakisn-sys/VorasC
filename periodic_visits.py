@@ -464,7 +464,7 @@ def _spacing_inputs(task=None):
     return minimum, maximum
 
 
-def _placement_defaults_inputs(active_employee_names, *, key, defaults=None):
+def _placement_defaults_inputs(active_employee_names, *, key, defaults=None, employee_names=None):
     import streamlit as st
 
     defaults = defaults or {}
@@ -479,10 +479,12 @@ def _placement_defaults_inputs(active_employee_names, *, key, defaults=None):
         value=time.fromisoformat(defaults['end_time']) if defaults.get('end_time') else None,
         step=300,
     )
+    default_staff = defaults.get('employee_ids', [])
+    staff_names = dict(active_employee_names)
+    for employee_id in default_staff:
+        staff_names.setdefault(employee_id, f"{(employee_names or {}).get(employee_id, employee_id)} (Ανενεργός)")
     staff = st.multiselect(
-        'Προσωπικό (προαιρετικό)', list(active_employee_names),
-        default=[eid for eid in defaults.get('employee_ids', []) if eid in active_employee_names],
-        format_func=active_employee_names.get,
+        'Προσωπικό (προαιρετικό)', list(staff_names), default=default_staff, format_func=staff_names.get,
     )
     company = placement_company.inputs(key=key, default=defaults.get('company', ''))
     colors = ['', *config.BASIC_COLORS]
@@ -767,31 +769,56 @@ def render_management(is_admin):
         st.session_state.management_save_notice = (f'Το έργο μετονομάστηκε σε «{new_name}».', '✅')
         st.rerun()
 
-    def save_target(record, original=None, *, project=None):
+    def save_target(record, original=None, *, project=None, bar_update=None):
         if not utils.supabase:
             st.error('Απαιτείται σύνδεση στη βάση για αποθήκευση.')
             return
         if project is not None and not save_project(project):
             return
-        try:
-            if original:
-                result = utils.supabase.table('recurring_patterns').update({'notes': record['notes']}).eq(
-                    'id', record['id']).eq('notes', original['notes']).execute()
-            else:
-                result = utils.supabase.table('recurring_patterns').insert(utils.serialize_dates(record)).execute()
-            if not result.data:
-                st.error('Δεν επιβεβαιώθηκε η αποθήκευση. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
-        except Exception as exc:
-            st.error(f'Δεν αποθηκεύτηκε η περιοδική εργασία: {exc}')
-            result = None
-        if project is not None:
-            utils.log_activity('ΠΡΟΣΘΗΚΗ', 'projects', project['name'])
-        if result is None or not result.data:
+        if bar_update:
+            from assignment_audit import format_bar_activity
+            from assignment_store import AssignmentSaveError
+            import periodic_bar_updates
+
+            task, changes, first = bar_update
+            try:
+                before, after, count, saved = periodic_bar_updates.save(utils.supabase, task, record, changes, first)
+            except AssignmentSaveError as exc:
+                st.error(str(exc))
+                return
+            record = {**saved, 'startDate': as_day(saved['startDate'])}
+            if before or after:
+                after = [{**row, 'date': as_day(row['date'])} for row in after]
+                replaced = {row['id'] for row in before + after}
+                st.session_state.assignments = [row for row in st.session_state.assignments
+                                                if row['id'] not in replaced] + after
+                utils.log_activity('ΑΠΟΘΗΚΕΥΣΗ GANTT', 'assignments', format_bar_activity(
+                    before, after, st.session_state.employees, st.session_state.projects,
+                ), max_length=None)
+            message = 'Η περιοδική εργασία αποθηκεύτηκε.'
+            if count:
+                message += f' Ενημερώθηκαν {count} συνδεδεμένες μπάρες.'
+            st.session_state.management_save_notice = (message, '✅')
+        else:
+            try:
+                if original:
+                    result = utils.supabase.table('recurring_patterns').update({'notes': record['notes']}).eq(
+                        'id', record['id']).eq('notes', original['notes']).execute()
+                else:
+                    result = utils.supabase.table('recurring_patterns').insert(utils.serialize_dates(record)).execute()
+                if not result.data:
+                    st.error('Δεν επιβεβαιώθηκε η αποθήκευση. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
+            except Exception as exc:
+                st.error(f'Δεν αποθηκεύτηκε η περιοδική εργασία: {exc}')
+                result = None
             if project is not None:
-                utils.mark_data_changed()
-                utils.touch_app_sync_state()
-                st.info('Το νέο έργο δημιουργήθηκε. Μπορείτε να ξαναδοκιμάσετε την αποθήκευση της εργασίας.')
-            return
+                utils.log_activity('ΠΡΟΣΘΗΚΗ', 'projects', project['name'])
+            if result is None or not result.data:
+                if project is not None:
+                    utils.mark_data_changed()
+                    utils.touch_app_sync_state()
+                    st.info('Το νέο έργο δημιουργήθηκε. Μπορείτε να ξαναδοκιμάσετε την αποθήκευση της εργασίας.')
+                return
         records = st.session_state.recurring_patterns
         st.session_state.recurring_patterns = [p for p in records if p['id'] != record['id']] + [record]
         utils.mark_data_changed()
@@ -802,11 +829,17 @@ def render_management(is_admin):
             st.session_state.periodic_new_counter = st.session_state.get('periodic_new_counter', 0) + 1
         st.rerun()
 
-    def update_target(task, **changes):
+    def update_target(task, *, apply_to_bars=False, include_past=False, **changes):
         record = task['record']
         info = json.loads(record['notes'])
         info.update(changes)
-        save_target({**record, 'notes': json.dumps(info, ensure_ascii=False)}, record)
+        bar_update = None
+        if apply_to_bars:
+            from periodic_bar_updates import changes_for_bars
+
+            if updates := changes_for_bars(task, info):
+                bar_update = (task, updates, None if include_past else today)
+        save_target({**record, 'notes': json.dumps(info, ensure_ascii=False)}, record, bar_update=bar_update)
 
     if st.button('🔄 Ανανέωση μετρητή'):
         st.session_state.last_sync_time = None
@@ -942,7 +975,12 @@ def render_management(is_admin):
                     active = st.checkbox('Ενεργή', value=task.get('active', True))
                     defaults_input = _placement_defaults_inputs(
                         active_employee_names, key=f"periodic_edit_company_{task['id']}",
-                        defaults=task.get('placement_defaults'),
+                        defaults=task.get('placement_defaults'), employee_names=employee_names,
+                    )
+                    include_past = st.checkbox(
+                        'Ενημέρωση μπαρών και για προηγούμενες ημέρες',
+                        help='Οι αλλαγές βάρδιας εφαρμόζονται στις ενεργές συνδεδεμένες μπάρες από σήμερα. '
+                             'Με αυτή την επιλογή συμπεριλαμβάνονται και οι παλαιότερες.',
                     )
                     if st.form_submit_button('Αποθήκευση ρύθμισης'):
                         if not edited_name:
@@ -957,7 +995,8 @@ def render_management(is_admin):
                             except ValueError as exc:
                                 st.error(str(exc))
                             else:
-                                update_target(task, **work_fields, visit_target=int(edited_target),
+                                update_target(task, apply_to_bars=True, include_past=include_past,
+                                              **work_fields, visit_target=int(edited_target),
                                               period_months=edited_frequency, active=active,
                                               min_gap_days=minimum, max_gap_days=maximum, placement_defaults=defaults)
         st.divider()
