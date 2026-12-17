@@ -404,6 +404,20 @@ def render_deadlines(tasks, assignments, today, project_names, *, is_admin):
                 prepare_new_placement(task, today.replace(day=1))
 
 
+def _work_fields_inputs(task=None):
+    import streamlit as st
+
+    task = task or {}
+    return {
+        'name': st.text_input('Όνομα εργασίας', value=task.get('name', ''),
+                              placeholder='π.χ. Καθαρισμός υαλοπινάκων').strip(),
+        'address': st.text_input('Διεύθυνση', value=task.get('address') or '',
+                                 help='Χρησιμοποιείται στο ΔΕΕ της συνδεδεμένης μπάρας.').strip(),
+        'description': st.text_area('Περιγραφή εργασιών', value=task.get('description') or '',
+                                     help='Συμπληρώνεται αυτόματα στο ΔΕΕ της συνδεδεμένης μπάρας.').strip(),
+    }
+
+
 def _spacing_inputs(task=None):
     import streamlit as st
 
@@ -713,7 +727,8 @@ def render_management(is_admin):
                 project_id = st.selectbox('Έργο', list(project_names), format_func=project_names.get)
                 new_project_name = st.text_input('Όνομα νέου έργου (προαιρετικό)',
                                                  help='Συμπληρώστε το για να χρησιμοποιήσετε νέο έργο.')
-                name = st.text_input('Περιγραφή εργασίας', placeholder='π.χ. Καθαρισμός υαλοπινάκων')
+                work_fields = _work_fields_inputs()
+                name = work_fields['name']
                 frequency = st.selectbox('Συχνότητα', list(FREQUENCIES), format_func=FREQUENCIES.get)
                 target = st.number_input('Επισκέψεις ανά περίοδο', min_value=1, value=1, step=1)
                 minimum, maximum = _spacing_inputs()
@@ -729,13 +744,13 @@ def render_management(is_admin):
                         if project_id is None:
                             project_id = str(uuid.uuid4())
                             project = {'id': project_id, 'name': new_project_name, 'color': '#4a86e8'}
-                    if not name.strip():
-                        st.error('Συμπληρώστε περιγραφή εργασίας.')
+                    if not name:
+                        st.error('Συμπληρώστε όνομα εργασίας.')
                     elif project_id is None:
                         st.error('Επιλέξτε ένα έργο ή συμπληρώστε όνομα νέου έργου.')
                     elif maximum and minimum > maximum:
                         st.error('Η ελάχιστη απόσταση πρέπει να είναι έως τη μέγιστη.')
-                    elif any(t['project_id'] == project_id and t['name'].strip().casefold() == name.strip().casefold()
+                    elif any(t['project_id'] == project_id and t['name'].strip().casefold() == name.casefold()
                              for t in tasks):
                         st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο έργο.')
                     else:
@@ -744,7 +759,7 @@ def render_management(is_admin):
                         except ValueError as exc:
                             st.error(str(exc))
                         else:
-                            info = {'name': name.strip(), 'visit_target': int(target),
+                            info = {**work_fields, 'visit_target': int(target),
                                     'period_months': frequency, 'active': True,
                                     'min_gap_days': minimum, 'max_gap_days': maximum,
                                     'placement_defaults': defaults}
@@ -812,9 +827,10 @@ def render_management(is_admin):
                             st.error(str(exc))
                         else:
                             update_target(task, period_exceptions=exceptions)
-            with st.expander('⚙️ Ρύθμιση · ' + task['name']):
+            with st.expander('✏️ Επεξεργασία · ' + task['name']):
                 with st.form('periodic_edit_' + task['id']):
-                    edited_name = st.text_input('Περιγραφή εργασίας', value=task['name'])
+                    work_fields = _work_fields_inputs(task)
+                    edited_name = work_fields['name']
                     edited_frequency = st.selectbox(
                         'Συχνότητα', list(FREQUENCIES), index=list(FREQUENCIES).index(task['period_months']),
                         format_func=FREQUENCIES.get,
@@ -829,12 +845,12 @@ def render_management(is_admin):
                         defaults=task.get('placement_defaults'),
                     )
                     if st.form_submit_button('Αποθήκευση ρύθμισης'):
-                        if not edited_name.strip():
-                            st.error('Συμπληρώστε περιγραφή εργασίας.')
+                        if not edited_name:
+                            st.error('Συμπληρώστε όνομα εργασίας.')
                         elif maximum and minimum > maximum:
                             st.error('Η ελάχιστη απόσταση πρέπει να είναι έως τη μέγιστη.')
                         elif any(t['id'] != task['id'] and t['project_id'] == task['project_id'] and
-                                 t['name'].strip().casefold() == edited_name.strip().casefold() for t in tasks):
+                                 t['name'].strip().casefold() == edited_name.casefold() for t in tasks):
                             st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο έργο.')
                         else:
                             try:
@@ -842,7 +858,7 @@ def render_management(is_admin):
                             except ValueError as exc:
                                 st.error(str(exc))
                             else:
-                                update_target(task, name=edited_name.strip(), visit_target=int(edited_target),
+                                update_target(task, **work_fields, visit_target=int(edited_target),
                                               period_months=edited_frequency, active=active,
                                               min_gap_days=minimum, max_gap_days=maximum, placement_defaults=defaults)
         st.divider()

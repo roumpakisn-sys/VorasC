@@ -70,11 +70,7 @@ def _template(variant):
             .replace("{{sheet-selector}}", selectors))
 
 
-def _work_description(group):
-    from periodic_visits import split_notes
-
-    _, link = split_notes(group.get("Notes_Raw"))
-    name = link["name"] if link else ""
+def _work_description(group, name):
     hint = unicodedata.normalize("NFD", f"{name} {group.get('Project', '')}".upper())
     hint = "".join(char for char in hint if not unicodedata.combining(char))
     if "ΥΑΛΟΠΙΝΑΚ" in hint:
@@ -84,10 +80,19 @@ def _work_description(group):
     return name
 
 
-def prefill(group, employees_by_id, variant=MASOUTIS):
+def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
+    from periodic_visits import get_targets, split_notes
+
     project = group["Project"]
     store = _STORE_CODE.fullmatch(project) if variant == MASOUTIS else None
-    address = (group.get("ProjectDetails") or {}).get("address", "")
+    _, link = split_notes(group.get("Notes_Raw"))
+    task = {}
+    if link:
+        task = next((task for task in get_targets(periodic_patterns)
+                     if task["id"] == link["task_id"] and task["project_id"] == group.get("ProjectId")), {})
+    address = task.get("address") or (group.get("ProjectDetails") or {}).get("address", "")
+    name = task.get("name") or (link["name"] if link else "")
+    description = task.get("description") or _work_description(group, name)
     day = group["Date"].strftime("%d/%m/%Y")
     staff = [
         employee["name"]
@@ -95,32 +100,29 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
         if employee_id and (employee := employees_by_id.get(employee_id)) and employee.get("name")
     ]
     cancelled = bool(group.get("is_cancelled"))
-    arrival = group.get("ArrivalTime") or group["StartTime"]
+    start = group["StartTime"]
     actual = group.get("ActualHours")
     if variant == NEXT_STEP:
         from placement_hours import counted_hours
 
-        arrival = group["StartTime"]
         scheduled_end = group["EndTime"]
-        if actual is None and arrival and scheduled_end:
-            actual = counted_hours({"startTime": arrival, "endTime": scheduled_end})
+        if actual is None and start and scheduled_end:
+            actual = counted_hours({"startTime": start, "endTime": scheduled_end})
     hours = f"{actual:g}".replace(".", ",") if actual is not None else ""
-    workers = [[name, day, arrival, "", hours] for name in staff]
-    if cancelled:
-        workers = [[name, day, "", "", ""] for name in staff]
+    workers = [[worker, day, "" if cancelled else start, "", "" if cancelled else hours] for worker in staff]
 
     supervisor = (group.get("SupportRoles") or {}).get("supervisor", "")
     fields = {
         "customer": project,
         "date": day,
-        "description": _work_description(group),
+        "description": description,
         "shop-code": store["code"] if store else "",
         "shop-name": store["name"].strip() if store else project,
         "shop-address": address,
     }
     if variant == MANIFEST:
         fields.update({
-            "manifest-time": "" if cancelled else arrival,
+            "manifest-time": "" if cancelled else start,
             "manifest-supervisor": supervisor,
         })
     elif variant == NEXT_STEP:
@@ -144,8 +146,9 @@ def prefill(group, employees_by_id, variant=MASOUTIS):
     }
 
 
-def editor_html(group, employees_by_id, variant=MASOUTIS):
-    data = json.dumps(prefill(group, employees_by_id, variant)).replace("<", "\\u003c")
+def editor_html(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
+    values = prefill(group, employees_by_id, variant, periodic_patterns=periodic_patterns)
+    data = json.dumps(values).replace("<", "\\u003c")
     return _template(variant).replace("<!-- DEE_PREFILL -->", data, 1)
 
 
@@ -175,7 +178,9 @@ def handle_click(event, safe_mapping, groups, *, enabled):
 
     @st.dialog(TITLES[variant], width="large")
     def show_dee():
-        html(editor_html(group, state.get("emp_map", {}), variant), height=680, scrolling=True)
+        page = editor_html(group, state.get("emp_map", {}), variant,
+                           periodic_patterns=state.get("recurring_patterns", ()))
+        html(page, height=680, scrolling=True)
 
     show_dee()
     return True
