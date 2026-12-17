@@ -675,6 +675,39 @@ def render_management(is_admin):
         project_names[project['id']] = project['name']
         return True
 
+    def rename_project(project_id, current_name, new_name):
+        if not new_name:
+            st.error('Συμπληρώστε όνομα έργου.')
+            return
+        if new_name == current_name:
+            st.info('Το έργο έχει ήδη αυτό το όνομα.')
+            return
+        if not utils.supabase:
+            st.error('Απαιτείται σύνδεση στη βάση για μετονομασία.')
+            return
+        try:
+            saved = utils.supabase.rpc('rename_project', {
+                'p_project_id': project_id, 'p_expected_name': current_name, 'p_new_name': new_name,
+            }).execute().data
+        except Exception as exc:
+            if getattr(exc, 'code', '') == '23505':
+                st.error('Υπάρχει ήδη άλλο έργο με αυτό το όνομα.')
+            else:
+                st.error('Η μετονομασία δεν επιβεβαιώθηκε. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
+            return
+        if not isinstance(saved, dict) or saved.get('id') != project_id or saved.get('name') != new_name:
+            st.error('Η μετονομασία δεν επιβεβαιώθηκε. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
+            return
+
+        st.session_state.projects = [
+            saved if p['id'] == project_id else p for p in st.session_state.projects
+        ]
+        utils.mark_data_changed()
+        utils.touch_app_sync_state()
+        utils.log_activity('ΜΕΤΟΝΟΜΑΣΙΑ', 'projects', f'{current_name} → {new_name}')
+        st.session_state.management_save_notice = (f'Το έργο μετονομάστηκε σε «{new_name}».', '✅')
+        st.rerun()
+
     def save_target(record, original=None, *, project=None):
         if not utils.supabase:
             st.error('Απαιτείται σύνδεση στη βάση για αποθήκευση.')
@@ -828,6 +861,14 @@ def render_management(is_admin):
                         else:
                             update_target(task, period_exceptions=exceptions)
             with st.expander('✏️ Επεξεργασία · ' + task['name']):
+                if project_name := project_names.get(task['project_id']):
+                    with st.form('periodic_rename_project_' + task['id']):
+                        new_project_name = st.text_input(
+                            'Όνομα έργου / πελάτη', value=project_name,
+                            help='Η μετονομασία ισχύει σε όλη την εφαρμογή για το ίδιο έργο.',
+                        ).strip()
+                        if st.form_submit_button('Μετονομασία έργου'):
+                            rename_project(task['project_id'], project_name, new_project_name)
                 with st.form('periodic_edit_' + task['id']):
                     work_fields = _work_fields_inputs(task)
                     edited_name = work_fields['name']
