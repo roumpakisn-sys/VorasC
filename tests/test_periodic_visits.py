@@ -338,16 +338,29 @@ with st.form('placement'):
 
     def test_management_confirms_storage_before_showing_new_target(self):
         source = '''
+from datetime import date
 import streamlit as st
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from assignment_store import serial
+import gantt_helpers
+import periodic_bar_updates
 import periodic_visits
 st.session_state.setdefault('recurring_patterns', [])
 st.session_state.setdefault('projects', [{'id': 'p', 'name': 'ISOMAT'}])
 st.session_state.setdefault('employees', [])
 st.session_state.setdefault('assignments', [])
 st.checkbox('Αποτυχία βάσης', key='fail_db')
+def read_scope(client, project, first):
+    return [serial(row) for row in st.session_state.assignments
+            if row['projectId'] == project and (first is None or row['date'] >= first)]
 def rename(name, params):
+    if name == 'save_periodic_edit':
+        st.session_state.test_scope_first = params['p_from']
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data={
+            'request_id': params['p_request_id'], 'rows': params['p_records'], 'deleted_ids': [],
+            'pattern': {**st.session_state.recurring_patterns[0], 'notes': params['p_notes']},
+        }))
     assert name == 'rename_project'
     assert params == {'p_project_id': 'p', 'p_expected_name': 'ISOMAT', 'p_new_name': 'GOODYS'}
     return SimpleNamespace(execute=lambda: SimpleNamespace(
@@ -369,8 +382,12 @@ class Query:
         return SimpleNamespace(data=[self.data])
 fake = SimpleNamespace(supabase=SimpleNamespace(table=lambda _: Query(), rpc=rename),
     serialize_dates=lambda data: data, mark_data_changed=lambda: None,
-    touch_app_sync_state=lambda: None, log_activity=lambda *args: None)
-with patch.dict('sys.modules', {'utils': fake}):
+    touch_app_sync_state=lambda: None, log_activity=lambda *args, **kwargs: None)
+with patch.dict('sys.modules', {'utils': fake}), patch.object(
+    periodic_bar_updates, '_read_scope', side_effect=read_scope,
+), patch('periodic_email_export.render_download'), patch.object(
+    gantt_helpers, 'get_local_today', return_value=date(2026, 12, 17),
+):
     periodic_visits.render_management(True)
 '''
         app = AppTest.from_string(source).run()
@@ -395,6 +412,15 @@ with patch.dict('sys.modules', {'utils': fake}):
         self.assertTrue(any('Ανά εξάμηνο' in caption.value for caption in app.caption))
         self.assertEqual(tasks[0]['address'], 'Τσιμισκή 20')
         self.assertEqual(tasks[0]['description'], 'Υαλοπίνακες και πλαίσια')
+        notes = visits.combine_notes('', visits.make_link(
+            tasks[0]['id'], 'p', app.session_state['recurring_patterns'],
+        ))
+        app.session_state.assignments = [
+            {'id': ident, 'projectId': 'p', 'date': date(2026, 12, day),
+             'startTime': '09:00', 'endTime': '11:00', 'notes': notes, 'employeeId': ''}
+            for ident, day in [('past', 16), ('future', 18)]
+        ]
+        app.run()
 
         edit, = [expander for expander in app.expander if expander.label.startswith('✏️ Επεξεργασία')]
         next(t for t in edit.text_input if t.label == 'Όνομα εργασίας').set_value('Νέο όνομα')
@@ -408,6 +434,19 @@ with patch.dict('sys.modules', {'utils': fake}):
         self.assertEqual(edited['address'], 'Εγνατία 10')
         self.assertEqual(edited['description'], 'Εξωτερικοί υαλοπίνακες')
         self.assertEqual(edited['period_months'], 6)
+        self.assertEqual(app.session_state.test_scope_first, '2026-12-17')
+        saved = {row['id']: row for row in app.session_state.assignments}
+        self.assertEqual(placement_details.split_notes(saved['future']['notes'])[1]['address'], 'Εγνατία 10')
+        self.assertEqual(saved['past']['notes'], notes)
+
+        edit, = [expander for expander in app.expander if expander.label.startswith('✏️ Επεξεργασία')]
+        next(t for t in edit.selectbox if t.label == 'Χρώμα μπάρας (προαιρετικό)').set_value('Μωβ')
+        next(t for t in edit.checkbox if t.label == 'Ενημέρωση μπαρών και για προηγούμενες ημέρες').set_value(True)
+        next(b for b in edit.button if b.label == 'Αποθήκευση ρύθμισης').click().run()
+        self.assertFalse(app.exception)
+        self.assertIsNone(app.session_state.test_scope_first)
+        self.assertEqual({row['colorName'] for row in app.session_state.assignments}, {'Μωβ'})
+        edited, = visits.get_targets(app.session_state['recurring_patterns'])
 
         edit, = [expander for expander in app.expander if expander.label.startswith('✏️ Επεξεργασία')]
         project_name = next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη')

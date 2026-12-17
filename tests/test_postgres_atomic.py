@@ -23,6 +23,9 @@ class PostgresTests(unittest.TestCase):
                 if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
             end $$;
             create table projects(id text primary key, name text, color text);
+            create table recurring_patterns(
+                id text primary key, "projectId" text references projects(id), type text, notes text, "startDate" date
+            );
             create table employees(id text primary key, name text, status text default 'Ενεργός');
             create table leaves(id text primary key, "employeeId" text, "startDate" date, "endDate" date);
             create table assignments(
@@ -42,6 +45,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
         cls.db.execute((root / 'sql/gantt_bulk_delete.sql').read_text())
+        cls.db.execute((root / 'sql/save_periodic_edit.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
@@ -55,7 +59,7 @@ class PostgresTests(unittest.TestCase):
 
     def setUp(self):
         self.db.execute('drop trigger if exists injected_failure on assignments')
-        self.db.execute('truncate assignments, projects, employees, leaves, employee_availability_rules, deleted_records, assignment_write_receipts, stadium_attendance cascade')
+        self.db.execute('truncate assignments, recurring_patterns, projects, employees, leaves, employee_availability_rules, deleted_records, assignment_write_receipts, stadium_attendance cascade')
         self.db.execute("insert into projects values ('p', 'Project', '#aaa')")
         self.db.execute("insert into employees(id, name) values ('e', 'Employee'), ('e2', 'Second')")
         self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",notes)
@@ -85,6 +89,80 @@ class PostgresTests(unittest.TestCase):
     def delete_gantt_bars(self, rows, request=None):
         return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
                                (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
+
+    def test_periodic_edit_commits_all_batches_and_can_replay_the_same_write(self):
+        self.db.execute('''insert into recurring_patterns values (
+            'task', 'p', 'Μηνιαίος στόχος επισκέψεων', '{}', '2026-01-01'
+        )''')
+        self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",notes)
+            select 'linked-' || n, 'e', 'p', date '2026-12-01' + n, '08:00', '10:00',
+                   '[Περιοδική επίσκεψη: YQ==]'
+            from generate_series(1, 81) as n''')
+        scope = [row for row in self.expected() if row['id'].startswith('linked-')]
+        proposed = [{**row, 'is_general': True} for row in self.proposed() if row['id'].startswith('linked-')]
+        request = str(uuid.uuid4())
+        query = ('select save_periodic_edit(%s::uuid,%s,%s,%s,%s::date,%s::jsonb,%s::jsonb,%s::jsonb,null)')
+        params = (request, 'task', '{}', '{"name":"New"}', '2026-12-01',
+                  json.dumps(scope), json.dumps([row['id'] for row in scope]), json.dumps(proposed))
+
+        with self.assertRaisesRegex(self.pg.Error, 'Linked assignments changed'):
+            self.db.execute(query, (*params[:5], '[]', *params[6:]))
+        self.assertEqual(self.db.execute("select notes from recurring_patterns").fetchone()[0], '{}')
+        self.assertFalse(any(row.get('is_general') for row in self.expected()))
+
+        result = self.db.execute(query, params).fetchone()[0]
+        self.assertEqual(result['pattern']['notes'], '{"name":"New"}')
+        self.assertEqual(len(result['rows']), 81)
+        self.assertTrue(all(row['is_general'] for row in result['rows']))
+        self.assertEqual(self.db.execute(query, params).fetchone()[0], result)
+        for role in ('anon', 'authenticated'):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s, 'public.save_periodic_edit(uuid,text,text,text,date,jsonb,jsonb,jsonb,jsonb)', 'execute')",
+                (role,),
+            ).fetchone()[0])
+
+    def test_periodic_edit_validates_and_replaces_the_crew_in_the_same_write(self):
+        self.db.execute('''insert into recurring_patterns values (
+            'task', 'p', 'Μηνιαίος στόχος επισκέψεων', '{}', '2026-01-01'
+        )''')
+        self.db.execute("insert into employees(id,name) values ('e3','Third')")
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]'")
+        before = self.expected()
+        retained = {**self.proposed()[1], 'startTime': '10:00', 'endTime': '13:00'}
+        new = {**retained, 'id': 'new', 'employeeId': 'e3'}
+        query = ('select save_periodic_edit(%s::uuid,%s,%s,%s,%s::date,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb)')
+        params = (str(uuid.uuid4()), 'task', '{}', '{"name":"New"}', '2026-01-01',
+                  json.dumps(before), '["a","b"]', json.dumps([retained, new]))
+        with self.assertRaisesRegex(self.pg.Error, 'Missing validation scope'):
+            self.db.execute(query, (*params, None))
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.db.execute("select notes from recurring_patterns").fetchone()[0], '{}')
+
+        result = self.db.execute(query, (*params, json.dumps(self.context(ids=('e2', 'e3'))))).fetchone()[0]
+        self.assertEqual(result['deleted_ids'], ['a'])
+        self.assertEqual({(row['id'], row['employeeId'], row['startTime']) for row in result['rows']},
+                         {('b', 'e2', '10:00'), ('new', 'e3', '10:00')})
+        self.assertEqual(self.db.execute("select record_id from deleted_records").fetchone()[0], 'a')
+
+    def test_periodic_edit_rolls_back_bars_if_task_update_fails(self):
+        self.db.execute('''insert into recurring_patterns values (
+            'task', 'p', 'Μηνιαίος στόχος επισκέψεων', '{}', '2026-01-01'
+        )''')
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]' where id='a'")
+        self.db.execute("alter table recurring_patterns add constraint reject_periodic_edit check (notes = '{}')")
+        try:
+            before = self.expected()[:1]
+            proposed = [{**self.proposed()[0], 'is_general': True}]
+            with self.assertRaises(self.pg.errors.CheckViolation):
+                self.db.execute(
+                    'select save_periodic_edit(%s::uuid,%s,%s,%s,%s::date,%s::jsonb,%s::jsonb,%s::jsonb,null)',
+                    (str(uuid.uuid4()), 'task', '{}', '{"name":"New"}', '2026-01-01',
+                     json.dumps(before), '["a"]', json.dumps(proposed)),
+                )
+            self.assertEqual(self.expected()[:1], before)
+            self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 0)
+        finally:
+            self.db.execute("alter table recurring_patterns drop constraint reject_periodic_edit")
 
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
