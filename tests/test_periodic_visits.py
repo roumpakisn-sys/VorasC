@@ -135,7 +135,8 @@ class PeriodicVisitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             visits._placement_defaults(time(12), time(8), [])
 
-        defaults = visits._placement_defaults(time(8, 15), time(12), ['e'])
+        defaults = visits._placement_defaults(time(8, 15), time(12), ['e'], 'manifest',
+                                             color='Μωβ', arrival=time(7, 55), general=True)
         state = State()
         ui = SimpleNamespace(session_state=state, switch_page=Mock())
         with patch.dict('sys.modules', {'streamlit': ui}), patch(
@@ -145,7 +146,8 @@ class PeriodicVisitTests(unittest.TestCase):
         self.assertEqual(state.qa_form_prefill, {
             'first_date': date(2026, 12, 1), 'project_id': 'p',
             'periodic_task_id': self.task_id, 'employee_ids': ['e'],
-            'start_time': '08:15', 'end_time': '12:00',
+            'start_time': '08:15', 'end_time': '12:00', 'company': 'manifest',
+            'color': 'Μωβ', 'arrival_time': '07:55', 'is_general': True, 'use_arrival': True,
         })
         ui.switch_page.assert_called_once_with('pages/1_Gantt_Dashboard.py')
 
@@ -478,6 +480,9 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
             next(d for d in app.date_input if d.label == 'Μήνας έναρξης').set_value(date(2026, 11, 1))
             app.time_input[0].set_value(time(8, 15))
             app.time_input[1].set_value(time(12))
+            next(t for t in app.time_input if t.label == 'Ώρα προσέλευσης (προαιρετικό)').set_value(time(7, 55))
+            next(t for t in app.selectbox if t.label == 'Χρώμα μπάρας (προαιρετικό)').set_value('Μωβ')
+            next(t for t in app.checkbox if t.label == 'Γενικός').set_value(True)
             self.assertEqual(app.multiselect[0].options, ['Άννα'])
             app.multiselect[0].set_value(['a'])
 
@@ -497,6 +502,7 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         self.assertEqual(task['project_id'], saved_project['id'])
         self.assertEqual(task['placement_defaults'], {
             'start_time': '08:15', 'end_time': '12:00', 'employee_ids': ['a'], 'company': 'manifest',
+            'color': 'Μωβ', 'arrival_time': '07:55', 'is_general': True,
         })
         self.assertEqual(app.session_state['assignments'], [])
         link = visits.make_link(task['id'], saved_project['id'], app.session_state['recurring_patterns'])

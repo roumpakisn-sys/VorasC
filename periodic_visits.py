@@ -5,6 +5,7 @@ import re
 import uuid
 from datetime import date, datetime, time, timedelta
 
+import config
 import placement_company
 import placement_details
 
@@ -371,9 +372,10 @@ def prepare_new_placement(task, month):
     defaults = task.get('placement_defaults', {})
     if address := task_address(task):
         defaults = {**defaults, 'project_details': placement_details.with_address(defaults.get('project_details'), address)}
-    color = {'color': 'Μπλε'} if defaults.get('company') in placement_company.COMPANIES else {}
+    if defaults.get('color') not in config.BASIC_COLORS and defaults.get('company') in placement_company.COMPANIES:
+        defaults = {**defaults, 'color': 'Μπλε'}
     st.session_state.qa_form_prefill = {
-        **defaults, **color,
+        **defaults, **({'use_arrival': True} if defaults.get('arrival_time') else {}),
         'first_date': first, 'project_id': task['project_id'], 'periodic_task_id': task['id'],
     }
     st.session_state.qa_rc = st.session_state.get('qa_rc', 0) + 1
@@ -483,11 +485,26 @@ def _placement_defaults_inputs(active_employee_names, *, key, defaults=None):
         format_func=active_employee_names.get,
     )
     company = placement_company.inputs(key=key, default=defaults.get('company', ''))
-    st.caption('Οι προεπιλογές συμπληρώνονται όταν πατήσετε «Προγραμμάτισε».')
-    return start, end, staff, company
+    colors = ['', *config.BASIC_COLORS]
+    default_color = defaults.get('color')
+    appearance, time_options = st.columns(2)
+    color = appearance.selectbox(
+        'Χρώμα μπάρας (προαιρετικό)', colors, index=colors.index(default_color) if default_color in colors else 0,
+        format_func=lambda value: value or 'Αυτόματο',
+    )
+    arrival = time_options.time_input(
+        'Ώρα προσέλευσης (προαιρετικό)',
+        value=time.fromisoformat(defaults['arrival_time']) if defaults.get('arrival_time') else None,
+        step=300,
+    )
+    general = appearance.checkbox('Γενικός', value=bool(defaults.get('is_general')),
+                                  help='Βάζει κόκκινο περίγραμμα στη μπάρα.')
+    st.caption('Με το «Προγραμμάτισε» συμπληρώνονται οι προεπιλογές. Στις αυτόματες προτάσεις, '
+               'όσα πεδία μένουν αυτόματα ακολουθούν τις μπάρες αναφοράς.')
+    return start, end, staff, company, color, arrival, general
 
 
-def _placement_defaults(start, end, staff, company=''):
+def _placement_defaults(start, end, staff, company='', color='', arrival=None, general=None):
     if (start is None) != (end is None):
         raise ValueError('Συμπληρώστε και τις δύο ώρες ή αφήστε τες κενές.')
     if start is not None and start >= end:
@@ -497,6 +514,12 @@ def _placement_defaults(start, end, staff, company=''):
         defaults.update(start_time=start.strftime('%H:%M'), end_time=end.strftime('%H:%M'))
     if company in placement_company.COMPANIES:
         defaults['company'] = company
+    if color in config.BASIC_COLORS:
+        defaults['color'] = color
+    if arrival is not None:
+        defaults['arrival_time'] = arrival.strftime('%H:%M')
+    if general is not None:
+        defaults['is_general'] = general
     return defaults
 
 
@@ -567,10 +590,9 @@ def render_month_plan(tasks, reference, today, project_names, employee_names):
             st.info('Δεν υπάρχουν διαθέσιμες νέες επισκέψεις για καταχώριση.')
             return
 
-        st.caption('Οι προτάσεις αποφεύγουν τις ελληνικές αργίες και χρησιμοποιούν '
-                   'το ωράριο της τελευταίας προηγούμενης επίσκεψης. '
-                   'Για δύο μηνιαίες επισκέψεις, η απόσταση είναι 11–19 ημέρες, '
-                   'σύμφωνα και με τα όρια της εργασίας.')
+        st.caption('Οι προτάσεις ξεκινούν από τις αποθηκευμένες επισκέψεις του προηγούμενου μήνα '
+                   'ή της προηγούμενης περιόδου και αποφεύγουν τις ελληνικές αργίες. '
+                   'Για δύο μηνιαίες επισκέψεις, η απόσταση είναι 11–19 ημέρες, σύμφωνα με τα όρια της εργασίας.')
         if month.month == 5 and may_day_transfer_pending(month.year):
             st.info('Εκκρεμεί η ημερομηνία μεταφοράς της Πρωτομαγιάς στο ημερολόγιο της εφαρμογής.')
         st.dataframe([{
@@ -579,6 +601,10 @@ def render_month_plan(tasks, reference, today, project_names, employee_names):
             'Πρόταση': proposal.day.strftime('%d/%m/%Y'),
             'Ώρες': ', '.join(dict.fromkeys(f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}"
                                             for row in proposal.rows)),
+            'Προσέλευση': ', '.join(dict.fromkeys(str(row['arrivalTime'])[:5] for row in proposal.rows
+                                                   if row.get('arrivalTime'))) or '—',
+            'Χρώμα': ', '.join(dict.fromkeys(row.get('colorName') or 'Αυτόματο' for row in proposal.rows)),
+            'Γενικός': 'Ναι' if any(row.get('is_general') for row in proposal.rows) else '—',
             'Προσωπικό': ', '.join(dict.fromkeys(employee_names.get(row['employeeId'], row['employeeId'])
                                                 for row in proposal.rows)),
             'Αιτία μετακίνησης': proposal.explanation,
