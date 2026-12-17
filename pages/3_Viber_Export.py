@@ -135,7 +135,7 @@ def _format_viber_contacts(contacts):
             for key, label in placement_roles.LABELS.items() if contacts.get(key)]
 
 
-def _group_viber_assignments(assignments, day_assignments):
+def _group_viber_assignments(assignments, day_assignments, *, periodic_patterns=()):
     """One entry per project/shift, even when leave notes differ by worker.
 
     Notes describe the shift; they do not create another staffing slot. Keep
@@ -152,6 +152,7 @@ def _group_viber_assignments(assignments, day_assignments):
         row for row in day_assignments if isinstance(row, dict) and not placement_confirmation.is_pending(row)
     )
     groups, prepared, known_details = {}, [], {}
+    targets = {task["id"]: task for task in periodic_visits.get_targets(periodic_patterns)}
     for assignment in assignments:
         if assignment.get("is_cancelled") or placement_confirmation.is_pending(assignment):
             continue
@@ -166,7 +167,10 @@ def _group_viber_assignments(assignments, day_assignments):
         free_notes, visit = periodic_visits.split_notes(free_notes)
         visit_key = (visit["task_id"], visit["visit_id"]) if visit else None
         if visit:
-            free_notes = ' · '.join(part for part in (visit["name"], free_notes) if part)
+            task = periodic_visits.linked_target(visit["task_id"], project_id, targets)
+            details = placement_details.with_address(details, periodic_visits.task_address(task))
+            work_name = task["name"] if task else visit["name"]
+            free_notes = ' · '.join(part for part in (work_name, free_notes) if part)
         key = (str(assignment.get("date") or "")[:10], project_id, start, end,
                arrival, bool(assignment.get("is_general", False)), visit_key)
         prepared.append((key, assignment, free_notes, contacts, details))
@@ -216,7 +220,9 @@ day_assigns = sorted(
      if row.get("date") == target_date and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
     key=lambda row: str(row.get("startTime", "23:59")),
 )
-day_groups = _group_viber_assignments(day_assigns, day_assigns)
+day_groups = _group_viber_assignments(
+    day_assigns, day_assigns, periodic_patterns=st.session_state.get("recurring_patterns", ()),
+)
 unique_projects = {group["project_id"] for group in day_groups}
 excluded = set(st.session_state.get(viber_quick_message.KEY, {}).get("excluded") or ())
 selected_project_ids = sorted(unique_projects - excluded)
@@ -302,7 +308,8 @@ def _snapshot_for_scope(day, scope):
     selected = set(scope["project_ids"])
     included = [row for row in rows if scope["all_projects"] or str(row.get("projectId")) in selected]
     leaves = [row for row in st.session_state.leaves if row["startDate"] <= day <= row["endDate"]]
-    return _publication_snapshot(_group_viber_assignments(included, rows), leaves, scope)
+    groups = _group_viber_assignments(included, rows, periodic_patterns=st.session_state.get("recurring_patterns", ()))
+    return _publication_snapshot(groups, leaves, scope)
 
 
 def _save_viber_snapshot(client, owner, day, snapshot, previous):

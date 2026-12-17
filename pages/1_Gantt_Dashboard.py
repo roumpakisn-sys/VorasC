@@ -528,12 +528,15 @@ if not presentation_mode:
                     value=str(qa_prefill.get("custom_project") or ""),
                     key=f"qa_cproj_{qa_rc}",
                 )
-                add_project_details = placement_details.inputs(
-                    key=f"qa_details_{qa_rc}", defaults=qa_prefill.get("project_details")
-                )
                 add_periodic_task = periodic_visits.inputs(
                     key=f"qa_periodic_{qa_rc}", project_id=proj_choice,
                     default=qa_prefill.get("periodic_task_id"),
+                )
+                add_project_details = placement_details.inputs(
+                    key=f"qa_details_{qa_rc}", defaults=qa_prefill.get("project_details"),
+                    linked_address=periodic_visits.placement_address(
+                        add_periodic_task, proj_choice, st.session_state.get("recurring_patterns", []),
+                    ),
                 )
                 st.html('<h4 class="gantt-placement-section">Προσωπικό και ρόλοι</h4>')
                 emp_choices = st.multiselect(
@@ -685,6 +688,11 @@ if not presentation_mode:
                         except ValueError as exc:
                             st.error(str(exc))
                             st.stop()
+                        add_project_details = placement_details.with_address(
+                            add_project_details, periodic_visits.placement_address(
+                                add_periodic_task, final_proj_id, st.session_state.get("recurring_patterns", []),
+                            ),
+                        )
                         for current_assign_date in new_target_dates:
                             valid_assignments = []
 
@@ -907,6 +915,9 @@ if not presentation_mode:
                         edit_project_details = placement_details.inputs(
                             key=f"edit_details_{edit_key}",
                             defaults=(edit_prefill.get("project_details") if edit_prefill else target_project_details),
+                            linked_address=periodic_visits.placement_address(
+                                edit_periodic_task, edit_proj, st.session_state.get("recurring_patterns", []),
+                            ),
                         )
 
                         # Μόνο οι πραγματικά τοποθετημένοι υπάλληλοι μπαίνουν ως προεπιλογή.
@@ -1158,6 +1169,11 @@ if not presentation_mode:
                             except ValueError as exc:
                                 st.error(str(exc))
                                 st.stop()
+                            edit_project_details = placement_details.with_address(
+                                edit_project_details, periodic_visits.placement_address(
+                                    edit_periodic_task, final_edit_proj_id, st.session_state.get("recurring_patterns", []),
+                                ),
+                            )
                             new_assigns = []
                             has_blocking_error = False
                             emps_to_process = selected_emp_ids if selected_emp_ids else [""]

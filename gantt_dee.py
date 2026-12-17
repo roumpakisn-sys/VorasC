@@ -81,16 +81,16 @@ def _work_description(group, name):
 
 
 def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
-    from periodic_visits import get_targets, split_notes
+    from periodic_visits import get_targets, linked_target, split_notes, task_address
 
     project = group["Project"]
     store = _STORE_CODE.fullmatch(project) if variant == MASOUTIS else None
     _, link = split_notes(group.get("Notes_Raw"))
     task = {}
     if link:
-        task = next((task for task in get_targets(periodic_patterns)
-                     if task["id"] == link["task_id"] and task["project_id"] == group.get("ProjectId")), {})
-    address = task.get("address") or (group.get("ProjectDetails") or {}).get("address", "")
+        targets = {task["id"]: task for task in get_targets(periodic_patterns)}
+        task = linked_target(link["task_id"], group.get("ProjectId"), targets) or {}
+    address = task_address(task) or (group.get("ProjectDetails") or {}).get("address", "")
     name = task.get("name") or (link["name"] if link else "")
     description = task.get("description") or _work_description(group, name)
     day = group["Date"].strftime("%d/%m/%Y")

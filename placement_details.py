@@ -28,6 +28,13 @@ def normalize(details=None):
     return {key: str((details or {}).get(key) or "").strip() for key in LABELS}
 
 
+def with_address(details, address):
+    values = normalize(details)
+    if address:
+        values["address"] = address
+    return values
+
+
 def split_notes(notes):
     values = normalize()
     text, _ = split_match_link(notes)
@@ -72,11 +79,18 @@ def project_label(project, details):
     return " | ".join(parts)
 
 
-def inputs(*, key, defaults=None, stacked=False):
+def inputs(*, key, defaults=None, stacked=False, linked_address=""):
     import streamlit as st
 
-    values = normalize(defaults)
+    values = with_address(defaults, linked_address)
     st.caption("Στοιχεία έργου — προαιρετικά.")
     containers = [st] * len(LABELS) if stacked else st.columns(len(LABELS))
-    return {field: container.text_input(label, value=values[field], key=f"{key}_{field}")
-            for container, (field, label) in zip(containers, LABELS.items())}
+    result = {}
+    for container, (field, label) in zip(containers, LABELS.items()):
+        if field == "address" and linked_address:
+            container.text_input(label, value=linked_address, disabled=True,
+                                 help="Αλλάζει από τις ρυθμίσεις της συνδεδεμένης περιοδικής εργασίας.")
+            result[field] = linked_address
+        else:
+            result[field] = container.text_input(label, value=values[field], key=f"{key}_{field}")
+    return result

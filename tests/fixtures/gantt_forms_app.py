@@ -77,6 +77,7 @@ if st.session_state.get("fixture_persist"):
         st.session_state.employees, st.session_state.projects,
         {e["id"]: e for e in st.session_state.employees},
         {p["id"]: p for p in st.session_state.projects},
+        periodic_patterns=st.session_state.get("recurring_patterns", ()),
     )
 st.session_state["fixture_group_keys"] = sorted(wk_groups, key=lambda key: (wk_groups[key]["Date"], wk_groups[key]["StartTime"]))
 

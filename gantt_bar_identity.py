@@ -10,7 +10,7 @@ import placement_roles
 import stadium_tracking
 
 
-def bar_fields(a, curr_date, proj):
+def bar_fields(a, curr_date, proj, *, periodic_targets=None):
     project_id = a.get("projectId")
     project_name = proj.get("name", "Άγνωστο") if proj else "Άγνωστο"
     c_hex = assignment_color(a, proj)
@@ -23,9 +23,13 @@ def bar_fields(a, curr_date, proj):
     company = placement_company.for_blue(company, c_hex)
     _, actual_hours = placement_hours.split_notes(notes)
     _, periodic_link = periodic_visits.split_notes(notes)
-    project_display = placement_details.project_label(project_name, project_details)
+    task = None
+    if periodic_link and periodic_targets:
+        task = periodic_visits.linked_target(periodic_link['task_id'], project_id, periodic_targets)
+    display_details = placement_details.with_address(project_details, periodic_visits.task_address(task))
+    project_display = placement_details.project_label(project_name, display_details)
     if periodic_link:
-        project_display += ' | ' + periodic_link['name']
+        project_display += ' | ' + (task['name'] if task else periodic_link['name'])
     is_stadium = stadium_tracking.is_stadium_bar({
         "Project": project_name, "ProjectDisplay": project_display, "ColorHex": c_hex,
     })
@@ -56,7 +60,7 @@ def bar_fields(a, curr_date, proj):
     )
     return {
         "Key": key, "ProjectId": project_id, "Date": curr_date, "Project": project_name,
-        "ProjectDisplay": project_display, "ProjectDetails": project_details, "Company": company,
+        "ProjectDisplay": project_display, "ProjectDetails": display_details, "Company": company,
         "IsStadium": is_stadium, "MatchOpponent": match_opponent, "ActualHours": actual_hours,
         "CustomerConfirmation": customer_confirmation, "ArrivalTime": arrival_time,
         "StartTime": start_time, "EndTime": end_time, "ColorHex": c_hex, "ColorName": c_name,
