@@ -117,6 +117,17 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["fields"]["manifest-supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual([row[0] for row in data["workers"]], [person["name"] for person in people.values()])
 
+    def test_truework_has_a_fillable_pdf_download_alongside_printing(self):
+        for variant in gantt_dee.TITLES:
+            with self.subTest(variant=variant):
+                page = gantt_dee.editor_html(self.bar, self.people, variant)
+                self.assertIn('<button id="print-button"', page)
+                if variant == gantt_dee.TRUEWORK:
+                    self.assertIn('<button id="fillable-pdf-button"', page)
+                    self.assertIn('form.createTextField(', page)
+                else:
+                    self.assertNotIn('<button id="fillable-pdf-button"', page)
+
     def test_nextstep_has_a_distinct_portrait_work_confirmation(self):
         group = {**self.bar, "Project": "Δοκιμαστικό έργο"}
         page = gantt_dee.editor_html(group, self.people, gantt_dee.NEXT_STEP)

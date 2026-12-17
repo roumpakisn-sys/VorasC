@@ -47,12 +47,12 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .sheet-choice label { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
 .sheet-choice input { accent-color: var(--accent); inline-size: 16px; block-size: 16px; margin: 0; }
 .sheet-choice a { margin-left: 24px; color: var(--accent); text-decoration: underline; font-size: .83rem; }
-#print-button {
+#print-button, #fillable-pdf-button {
     display: block; width: 100%; margin: 12px 0 8px; background: var(--accent); color: white;
     padding: 11px 9px; font: inherit; font-weight: 700; border: 0; border-radius: 8px; cursor: pointer;
 }
-#print-button:disabled { background: #5e7389; cursor: default; }
-.tools #print-status { margin: 0; }
+:is(#print-button, #fillable-pdf-button):disabled { background: #5e7389; cursor: default; }
+.tools :is(#print-status, #fillable-pdf-status) { margin: 0; }
 .preview { overflow-x: auto; padding: 2px 6px 12px; }
 .pages { display: grid; gap: 22px; justify-items: start; width: max-content; }
 .sheet {
@@ -205,9 +205,9 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
     <div id="print-selection">
 {{sheet-selector}}
     </div>
+{{extra-tools}}
     <button id="print-button" type="button">Εκτύπωση / PDF</button>
-    <p id="print-status" role="status" aria-live="polite">
-</p>
+    <p id="print-status" role="status" aria-live="polite"></p>
   </aside>
   <div class="preview">
 <div class="pages">
@@ -393,5 +393,6 @@ entryFields().forEach(updateInk);
 updatePrintSelection();
 {{staff-script}}
 </script>
+{{extra-scripts}}
 </body>
 </html>
