@@ -2,8 +2,10 @@ from datetime import date
 import json
 import re
 import unittest
+from uuid import uuid4
 
 import gantt_dee
+import periodic_visits
 
 
 class GlobeFormTests(unittest.TestCase):
@@ -30,11 +32,37 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["fields"]["description"], "Γενικός καθαρισμός")
         self.assertEqual(data["supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual(data["workers"], [
-            ["Δοκιμή Α", "14/12/2026", "06:45", "", "2,5"],
-            ["Δοκιμή Β", "14/12/2026", "06:45", "", "2,5"],
+            ["Δοκιμή Α", "14/12/2026", "07:00", "", "2,5"],
+            ["Δοκιμή Β", "14/12/2026", "07:00", "", "2,5"],
         ])
         self.assertFalse(data["cancelled"])
         self.assertNotIn("sos", data["fields"])
+
+    def test_existing_linked_bar_uses_current_periodic_details_in_each_template(self):
+        pattern = {
+            "id": str(uuid4()), "projectId": "p1", "type": periodic_visits.TARGET_TYPE,
+            "notes": json.dumps({"name": "Παλιά ονομασία", "visit_target": 1}),
+        }
+        link = periodic_visits.make_link(pattern["id"], "p1", [pattern])
+        bar = {**self.bar, "ProjectId": "p1", "Notes_Raw": periodic_visits.combine_notes("", link)}
+        live_details = {"name": "Νέα ονομασία", "visit_target": 1,
+                        "address": "Τσιμισκή 20", "description": "Εσωτερικά τζάμια\nΚαθαρισμός πλαισίων"}
+        pattern["notes"] = json.dumps(live_details)
+        for variant in gantt_dee.TITLES:
+            with self.subTest(variant=variant):
+                page = gantt_dee.editor_html(bar, self.people, variant, periodic_patterns=[pattern])
+                payload = re.search(r'<script type="application/json" id="dee-prefill">(.*?)</script>', page, re.S)
+                data = json.loads(payload[1])
+                self.assertIn('data-bind="description"', page)
+                self.assertIn('data-bind="shop-address"', page)
+                self.assertEqual(data["fields"]["description"], live_details["description"])
+                self.assertEqual(data["fields"]["shop-address"], live_details["address"])
+                self.assertTrue(all(worker[2:4] == ["07:00", ""] for worker in data["workers"]))
+
+        pattern["notes"] = json.dumps({"name": "Νέα ονομασία", "visit_target": 1})
+        values = gantt_dee.prefill({**bar, "IsGeneral": False}, self.people, periodic_patterns=[pattern])
+        self.assertEqual(values["fields"]["description"], "Νέα ονομασία")
+        self.assertEqual(values["fields"]["shop-address"], self.bar["ProjectDetails"]["address"])
 
     def test_cancelled_bar_carries_no_worked_time(self):
         data = gantt_dee.prefill({**self.bar, "is_cancelled": True}, self.people)
@@ -85,7 +113,7 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(row_two[1], "<td></td>" * 5)
         data = gantt_dee.prefill(group, people, gantt_dee.MANIFEST)
         self.assertEqual(data["fields"]["customer"], project)
-        self.assertEqual(data["fields"]["manifest-time"], "06:45")
+        self.assertEqual(data["fields"]["manifest-time"], "07:00")
         self.assertEqual(data["fields"]["manifest-supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual([row[0] for row in data["workers"]], [person["name"] for person in people.values()])
 

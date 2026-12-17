@@ -324,6 +324,13 @@ class Query:
     def insert(self, data):
         self.data = data
         return self
+    def update(self, data):
+        self.data = data
+        return self
+    def eq(self, field, value):
+        if field == 'notes':
+            assert value == st.session_state.recurring_patterns[0]['notes']
+        return self
     def execute(self):
         if st.session_state.fail_db:
             raise RuntimeError('offline')
@@ -336,14 +343,16 @@ with patch.dict('sys.modules', {'utils': fake}):
 '''
         app = AppTest.from_string(source).run()
         app.checkbox(key='fail_db').set_value(True).run()
-        next(t for t in app.text_input if t.label == 'Περιγραφή εργασίας').set_value('Υαλοπίνακες')
+        next(t for t in app.text_input if t.label == 'Όνομα εργασίας').set_value('Υαλοπίνακες')
         next(b for b in app.button if b.label == 'Δημιουργία').click().run()
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
         self.assertEqual(app.session_state['recurring_patterns'], [])
         app.checkbox(key='fail_db').set_value(False).run()
-        next(t for t in app.text_input if t.label == 'Περιγραφή εργασίας').set_value('Υαλοπίνακες')
+        next(t for t in app.text_input if t.label == 'Όνομα εργασίας').set_value('Υαλοπίνακες')
         next(s for s in app.selectbox if s.label == 'Συχνότητα').set_value(6)
+        next(t for t in app.text_input if t.label == 'Διεύθυνση').set_value('Τσιμισκή 20')
+        next(t for t in app.text_area if t.label == 'Περιγραφή εργασιών').set_value('Υαλοπίνακες και πλαίσια')
         next(b for b in app.button if b.label == 'Δημιουργία').click().run()
         self.assertFalse(app.exception)
         tasks = visits.get_targets(app.session_state['recurring_patterns'])
@@ -352,6 +361,21 @@ with patch.dict('sys.modules', {'utils': fake}):
         self.assertEqual(tasks[0]['period_months'], 6)
         self.assertTrue(any(metric.label == 'Απομένουν' and metric.value == '1' for metric in app.metric))
         self.assertTrue(any('Ανά εξάμηνο' in caption.value for caption in app.caption))
+        self.assertEqual(tasks[0]['address'], 'Τσιμισκή 20')
+        self.assertEqual(tasks[0]['description'], 'Υαλοπίνακες και πλαίσια')
+
+        edit, = [expander for expander in app.expander if expander.label.startswith('✏️ Επεξεργασία')]
+        next(t for t in edit.text_input if t.label == 'Όνομα εργασίας').set_value('Νέο όνομα')
+        next(t for t in edit.text_input if t.label == 'Διεύθυνση').set_value('Εγνατία 10')
+        next(t for t in edit.text_area if t.label == 'Περιγραφή εργασιών').set_value('Εξωτερικοί υαλοπίνακες')
+        next(b for b in edit.button if b.label == 'Αποθήκευση ρύθμισης').click().run()
+        self.assertFalse(app.exception)
+        edited, = visits.get_targets(app.session_state['recurring_patterns'])
+        self.assertEqual(edited['id'], tasks[0]['id'])
+        self.assertEqual(edited['name'], 'Νέο όνομα')
+        self.assertEqual(edited['address'], 'Εγνατία 10')
+        self.assertEqual(edited['description'], 'Εξωτερικοί υαλοπίνακες')
+        self.assertEqual(edited['period_months'], 6)
 
     def test_management_creates_project_once_and_shows_previous_month_visits(self):
         source = """
@@ -391,7 +415,7 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
 
         def fields():
             next(t for t in app.text_input if t.label.startswith('Όνομα νέου')).set_value('Νέο έργο')
-            next(t for t in app.text_input if t.label == 'Περιγραφή εργασίας').set_value('Υαλοπίνακες')
+            next(t for t in app.text_input if t.label == 'Όνομα εργασίας').set_value('Υαλοπίνακες')
             next(s for s in app.selectbox if s.label == 'Συχνότητα').set_value(2)
             next(s for s in app.selectbox if s.label == 'Εταιρεία υαλοπινάκων').set_value('manifest')
             next(d for d in app.date_input if d.label == 'Μήνας έναρξης').set_value(date(2026, 11, 1))
