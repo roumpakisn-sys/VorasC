@@ -320,6 +320,11 @@ st.session_state.setdefault('projects', [{'id': 'p', 'name': 'ISOMAT'}])
 st.session_state.setdefault('employees', [])
 st.session_state.setdefault('assignments', [])
 st.checkbox('Αποτυχία βάσης', key='fail_db')
+def rename(name, params):
+    assert name == 'rename_project'
+    assert params == {'p_project_id': 'p', 'p_expected_name': 'ISOMAT', 'p_new_name': 'GOODYS'}
+    return SimpleNamespace(execute=lambda: SimpleNamespace(
+        data={**st.session_state.projects[0], 'name': 'GOODYS'}))
 class Query:
     def insert(self, data):
         self.data = data
@@ -335,7 +340,7 @@ class Query:
         if st.session_state.fail_db:
             raise RuntimeError('offline')
         return SimpleNamespace(data=[self.data])
-fake = SimpleNamespace(supabase=SimpleNamespace(table=lambda _: Query()),
+fake = SimpleNamespace(supabase=SimpleNamespace(table=lambda _: Query(), rpc=rename),
     serialize_dates=lambda data: data, mark_data_changed=lambda: None,
     touch_app_sync_state=lambda: None, log_activity=lambda *args: None)
 with patch.dict('sys.modules', {'utils': fake}):
@@ -376,6 +381,16 @@ with patch.dict('sys.modules', {'utils': fake}):
         self.assertEqual(edited['address'], 'Εγνατία 10')
         self.assertEqual(edited['description'], 'Εξωτερικοί υαλοπίνακες')
         self.assertEqual(edited['period_months'], 6)
+
+        edit, = [expander for expander in app.expander if expander.label.startswith('✏️ Επεξεργασία')]
+        project_name = next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη')
+        self.assertEqual(project_name.value, 'ISOMAT')
+        project_name.set_value(' GOODYS ')
+        next(b for b in edit.button if b.label == 'Μετονομασία έργου').click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state.projects, [{'id': 'p', 'name': 'GOODYS'}])
+        renamed_task, = visits.get_targets(app.session_state.recurring_patterns)
+        self.assertEqual(renamed_task, edited)
 
     def test_management_creates_project_once_and_shows_previous_month_visits(self):
         source = """

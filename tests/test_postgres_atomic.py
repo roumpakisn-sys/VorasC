@@ -39,6 +39,7 @@ class PostgresTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
+        cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
         cls.db.execute((root / 'sql/gantt_bulk_delete.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
@@ -84,6 +85,22 @@ class PostgresTests(unittest.TestCase):
     def delete_gantt_bars(self, rows, request=None):
         return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
                                (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
+
+    def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
+        self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
+        before = self.expected()
+        with self.assertRaises(self.pg.errors.UniqueViolation):
+            self.db.execute("select rename_project('p', 'Project', ' υφαντης ')")
+        with self.assertRaises(self.pg.errors.NoDataFound):
+            self.db.execute("select rename_project('p', 'Old name', 'GOODYS')")
+        result = self.db.execute("select rename_project('p', 'Project', ' GOODYS ')").fetchone()[0]
+        self.assertEqual(result, {'id': 'p', 'name': 'GOODYS', 'color': '#aaa'})
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.db.execute("select count(*) from projects").fetchone()[0], 2)
+        for role in ('anon', 'authenticated'):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s, 'public.rename_project(text,text,text)', 'execute')", (role,)
+            ).fetchone()[0])
 
     def test_linked_transfer_keeps_original_cancellation_and_writes_both_links(self):
         self.db.execute("update assignments set is_cancelled=true, cancel_reason='Rain' where id='a'")
