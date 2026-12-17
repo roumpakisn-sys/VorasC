@@ -11,6 +11,7 @@ import periodic_visits as visits
 import placement_company
 import placement_details
 import placement_hours
+import periodic_project_moves
 
 
 def changes_for_bars(before, after):
@@ -99,15 +100,25 @@ def _read_scope(client, project_id, first):
             return rows
 
 
-def save(client, task, record, changes, first):
+def save(client, task, record, changes, first, *, project_change=None):
+    before, after, count = [], [], 0
+    bar_edit = None
     try:
-        scope = _read_scope(client, task['project_id'], first)
-        before, after, count = plan(task, scope, changes)
-        previous = {row['id']: row for row in before}
-        changed = [row for row in after if needs_validation(previous.get(row['id']), row)]
-        context = load_context(client, changed)
-        if errors := validate_changes(before, after, context):
-            raise AssignmentSaveError('Δεν έγινε αποθήκευση. ' + ' · '.join(errors[:5]))
+        if changes:
+            scope = _read_scope(client, task['project_id'], first)
+            before, after, count = plan(task, scope, changes)
+            previous = {row['id']: row for row in before}
+            changed = [row for row in after if needs_validation(previous.get(row['id']), row)]
+            context = load_context(client, changed)
+            if errors := validate_changes(before, after, context):
+                raise AssignmentSaveError('Δεν έγινε αποθήκευση. ' + ' · '.join(errors[:5]))
+            bar_edit = {
+                'from': serial(first), 'scope': scope, 'ids': list(previous),
+                'records': [{k: serial(v) for k, v in row.items() if k in ('id', *EDIT_FIELDS)} for row in after],
+                'context': context if changed else None,
+            }
+        if project_change and project_change['kind'] == 'reassign':
+            project_change = {**project_change, **periodic_project_moves.prepare(client, task)}
     except AssignmentSaveError:
         raise
     except Exception as exc:
@@ -117,18 +128,44 @@ def save(client, task, record, changes, first):
     params = {
         'p_request_id': request_id, 'p_task_id': str(task['id']),
         'p_expected_notes': task['record']['notes'], 'p_notes': record['notes'],
-        'p_from': serial(first), 'p_scope': scope, 'p_ids': list(previous),
-        'p_records': [{k: serial(v) for k, v in row.items() if k in ('id', *EDIT_FIELDS)} for row in after],
-        'p_context': context if changed else None,
     }
-    wanted_deleted = set(previous) - {row['id'] for row in after}
-    for rpc, payload in (('save_periodic_edit', params), ('assignment_write_result', {'p_request_id': request_id})):
+    target_id = task['project_id']
+    wanted_deleted = {row['id'] for row in before} - {row['id'] for row in after}
+    moved = set()
+    if project_change:
+        rpc_name = 'save_periodic_settings'
+        params.update(p_expected_project=target_id, p_bar_edit=bar_edit, p_project_change=project_change)
+        if project_change['kind'] == 'reassign':
+            target_id = project_change['target_id']
+            moved = (set(project_change['ids']) - wanted_deleted) | {row['id'] for row in after}
+            after = [{**row, 'projectId': target_id} for row in after]
+    else:
+        rpc_name = 'save_periodic_edit'
+        params.update({f'p_{key}': value for key, value in bar_edit.items()})
+
+    for rpc, payload in ((rpc_name, params), ('assignment_write_result', {'p_request_id': request_id})):
         try:
             result = client.rpc(rpc, payload).execute().data
-        except Exception:
+        except Exception as exc:
+            if project_change and getattr(exc, 'code', '') == '23505':
+                message = 'Υπάρχει σύγκρουση βάρδιας. Έλεγξε τις συνδεδεμένες μπάρες.'
+                if 'Periodic task already exists' in str(exc):
+                    message = 'Υπάρχει ήδη η ίδια εργασία σε αυτή τη διεύθυνση για την αλυσίδα.'
+                elif 'Project name already exists' in str(exc):
+                    message = 'Υπάρχει ήδη άλλο έργο με αυτό το όνομα.'
+                raise AssignmentSaveError(message) from exc
             continue
-        if (confirmed_result(result, request_id, after)
-                and set(result.get('deleted_ids', [])) == wanted_deleted
-                and (result.get('pattern') or {}).get('notes') == record['notes']):
-            return before, result['rows'], count, result['pattern']
+        if not confirmed_result(result, request_id, after):
+            continue
+        pattern = result.get('pattern') or {}
+        saved_project = result.get('project')
+        if (set(result.get('deleted_ids', [])) != wanted_deleted or set(result.get('moved_ids', [])) != moved
+                or pattern.get('id') != task['id'] or pattern.get('projectId') != target_id
+                or pattern.get('notes') != record['notes']):
+            continue
+        if project_change and project_change['kind'] == 'rename' and (
+            not saved_project or saved_project.get('id') != target_id or saved_project.get('name') != project_change['new_name']
+        ):
+            continue
+        return before, result['rows'], count, pattern, moved, saved_project
     raise AssignmentSaveError('Η αποθήκευση δεν επιβεβαιώθηκε. Ανανέωσε το πρόγραμμα και έλεγξε τις μπάρες.')

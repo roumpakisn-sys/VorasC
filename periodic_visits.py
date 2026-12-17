@@ -740,66 +740,6 @@ def render_management(is_admin):
         return next((pid for pid, candidate in project_names.items()
                      if candidate.strip().casefold() == name.casefold()), None)
 
-    def save_project_name(task, current_name, new_name):
-        project_id = task['project_id']
-        if not new_name:
-            st.error('Συμπληρώστε όνομα έργου.')
-            return
-        if new_name == current_name:
-            st.info('Το έργο έχει ήδη αυτό το όνομα.')
-            return
-        if not utils.supabase:
-            st.error('Απαιτείται σύνδεση στη βάση για ενημέρωση του έργου.')
-            return
-
-        existing_id = project_id_by_name(new_name)
-        if existing_id and existing_id != project_id:
-            from assignment_store import AssignmentSaveError
-            from periodic_project_moves import reassign
-
-            try:
-                saved, affected = reassign(utils.supabase, task, existing_id, project_names[existing_id])
-            except AssignmentSaveError as exc:
-                st.error(str(exc))
-                return
-            saved = {**saved, 'startDate': as_day(saved['startDate'])}
-            st.session_state.recurring_patterns = [
-                saved if row['id'] == task['id'] else row for row in st.session_state.recurring_patterns
-            ]
-            st.session_state.assignments = [
-                {**row, 'projectId': existing_id} if row['id'] in affected else row
-                for row in st.session_state.assignments
-            ]
-            utils.mark_data_changed()
-            utils.touch_app_sync_state()
-            label = task_label({**task, 'project_id': existing_id}, project_names)
-            utils.log_activity('ΣΥΝΔΕΣΗ ΠΕΡΙΟΔΙΚΗΣ', 'recurring_patterns', f'{current_name} → {label}')
-            st.session_state.management_save_notice = (f'Η εργασία συνδέθηκε με «{label}».', '✅')
-            st.rerun()
-
-        try:
-            saved = utils.supabase.rpc('rename_project', {
-                'p_project_id': project_id, 'p_expected_name': current_name, 'p_new_name': new_name,
-            }).execute().data
-        except Exception as exc:
-            if getattr(exc, 'code', '') == '23505':
-                st.error('Υπάρχει ήδη άλλο έργο με αυτό το όνομα.')
-            else:
-                st.error('Η μετονομασία δεν επιβεβαιώθηκε. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
-            return
-        if not isinstance(saved, dict) or saved.get('id') != project_id or saved.get('name') != new_name:
-            st.error('Η μετονομασία δεν επιβεβαιώθηκε. Ανανεώστε τη λίστα και δοκιμάστε ξανά.')
-            return
-
-        st.session_state.projects = [
-            saved if p['id'] == project_id else p for p in st.session_state.projects
-        ]
-        utils.mark_data_changed()
-        utils.touch_app_sync_state()
-        utils.log_activity('ΜΕΤΟΝΟΜΑΣΙΑ', 'projects', f'{current_name} → {new_name}')
-        st.session_state.management_save_notice = (f'Το έργο μετονομάστηκε σε «{new_name}».', '✅')
-        st.rerun()
-
     def save_target(record, original=None, *, project=None, bar_update=None):
         if not utils.supabase:
             st.error('Απαιτείται σύνδεση στη βάση για αποθήκευση.')
@@ -811,18 +751,34 @@ def render_management(is_admin):
             from assignment_store import AssignmentSaveError
             import periodic_bar_updates
 
-            task, changes, first = bar_update
+            task, changes, first, project_change = bar_update
             try:
-                before, after, count, saved = periodic_bar_updates.save(utils.supabase, task, record, changes, first)
+                before, after, count, saved, moved_ids, saved_project = periodic_bar_updates.save(
+                    utils.supabase, task, record, changes, first, project_change=project_change,
+                )
             except AssignmentSaveError as exc:
                 st.error(str(exc))
                 return
             record = {**saved, 'startDate': as_day(saved['startDate'])}
-            if before or after:
+            if saved_project:
+                st.session_state.projects = [
+                    saved_project if p['id'] == saved_project['id'] else p for p in st.session_state.projects
+                ]
+                project_names[saved_project['id']] = saved_project['name']
+                utils.log_activity('ΜΕΤΟΝΟΜΑΣΙΑ', 'projects',
+                                   f"{project_change['old_name']} → {saved_project['name']}")
+            elif project_change:
+                previous_name = project_names.get(task['project_id'], '')
+                utils.log_activity('ΣΥΝΔΕΣΗ ΠΕΡΙΟΔΙΚΗΣ', 'recurring_patterns',
+                                   f"{previous_name} → {project_change['target_name']}")
+            if before or after or moved_ids:
                 after = [{**row, 'date': as_day(row['date'])} for row in after]
                 replaced = {row['id'] for row in before + after}
-                st.session_state.assignments = [row for row in st.session_state.assignments
-                                                if row['id'] not in replaced] + after
+                st.session_state.assignments = [
+                    {**row, 'projectId': record['projectId']} if row['id'] in moved_ids else row
+                    for row in st.session_state.assignments if row['id'] not in replaced
+                ] + after
+            if before or after:
                 utils.log_activity('ΑΠΟΘΗΚΕΥΣΗ GANTT', 'assignments', format_bar_activity(
                     before, after, st.session_state.employees, st.session_state.projects,
                 ), max_length=None)
@@ -833,8 +789,9 @@ def render_management(is_admin):
         else:
             try:
                 if original:
-                    result = utils.supabase.table('recurring_patterns').update({'notes': record['notes']}).eq(
-                        'id', record['id']).eq('notes', original['notes']).execute()
+                    result = (utils.supabase.table('recurring_patterns').update({'notes': record['notes']})
+                              .eq('id', record['id']).eq('projectId', original['projectId'])
+                              .eq('notes', original['notes']).execute())
                 else:
                     result = utils.supabase.table('recurring_patterns').insert(utils.serialize_dates(record)).execute()
                 if not result.data:
@@ -860,7 +817,7 @@ def render_management(is_admin):
             st.session_state.periodic_new_counter = st.session_state.get('periodic_new_counter', 0) + 1
         st.rerun()
 
-    def update_target(task, *, apply_to_bars=False, include_past=False, **changes):
+    def update_target(task, *, apply_to_bars=False, include_past=False, project_change=None, **changes):
         record = task['record']
         info = json.loads(record['notes'])
         info.update(changes)
@@ -868,8 +825,9 @@ def render_management(is_admin):
         if apply_to_bars:
             from periodic_bar_updates import changes_for_bars
 
-            if updates := changes_for_bars(task, info):
-                bar_update = (task, updates, None if include_past else today)
+            updates = changes_for_bars(task, info)
+            if updates or project_change:
+                bar_update = (task, updates, None if include_past else today, project_change)
         save_target({**record, 'notes': json.dumps(info, ensure_ascii=False)}, record, bar_update=bar_update)
 
     if st.button('🔄 Ανανέωση μετρητή'):
@@ -983,16 +941,16 @@ def render_management(is_admin):
                         else:
                             update_target(task, period_exceptions=exceptions)
             with st.expander('✏️ Επεξεργασία · ' + label):
-                if project_name := project_names.get(task['project_id']):
-                    with st.form('periodic_rename_project_' + task['id']):
+                with st.form('periodic_edit_' + task['id']):
+                    project_id = task['project_id']
+                    project_name = project_names.get(project_id)
+                    new_project_name = project_name
+                    if project_name:
                         new_project_name = st.text_input(
                             'Όνομα έργου / πελάτη', value=project_name,
                             help='Με υπάρχον όνομα αλυσίδας, η συγκεκριμένη εργασία συνδέεται με το έργο της αλυσίδας. '
                                  'Ένα νέο όνομα μετονομάζει το τρέχον έργο σε όλη την εφαρμογή.',
                         ).strip()
-                        if st.form_submit_button('Αποθήκευση ονόματος έργου'):
-                            save_project_name(task, project_name, new_project_name)
-                with st.form('periodic_edit_' + task['id']):
                     work_fields = _work_fields_inputs(task)
                     edited_name = work_fields['name']
                     edited_frequency = st.selectbox(
@@ -1014,11 +972,22 @@ def render_management(is_admin):
                              'Με αυτή την επιλογή συμπεριλαμβάνονται και οι παλαιότερες.',
                     )
                     if st.form_submit_button('Αποθήκευση ρύθμισης'):
-                        if not edited_name:
+                        project_change = None
+                        target_id = project_id
+                        if new_project_name and new_project_name != project_name:
+                            target_id = project_id_by_name(new_project_name) or project_id
+                            if target_id == project_id:
+                                project_change = {'kind': 'rename', 'old_name': project_name, 'new_name': new_project_name}
+                            else:
+                                project_change = {'kind': 'reassign', 'target_id': target_id,
+                                                  'target_name': project_names[target_id]}
+                        if project_name and not new_project_name:
+                            st.error('Συμπληρώστε όνομα έργου.')
+                        elif not edited_name:
                             st.error('Συμπληρώστε όνομα εργασίας.')
                         elif maximum and minimum > maximum:
                             st.error('Η ελάχιστη απόσταση πρέπει να είναι έως τη μέγιστη.')
-                        elif _task_exists(tasks, task['project_id'], work_fields, exclude_id=task['id']):
+                        elif _task_exists(tasks, target_id, work_fields, exclude_id=task['id']):
                             st.error('Υπάρχει ήδη αυτή η περιοδική εργασία στο ίδιο έργο και στη διεύθυνση αυτή.')
                         else:
                             try:
@@ -1027,7 +996,7 @@ def render_management(is_admin):
                                 st.error(str(exc))
                             else:
                                 update_target(task, apply_to_bars=True, include_past=include_past,
-                                              **work_fields, visit_target=int(edited_target),
+                                              project_change=project_change, **work_fields, visit_target=int(edited_target),
                                               period_months=edited_frequency, active=active,
                                               min_gap_days=minimum, max_gap_days=maximum, placement_defaults=defaults)
         st.divider()

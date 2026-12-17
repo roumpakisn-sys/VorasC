@@ -355,13 +355,25 @@ def read_scope(client, project, first):
     return [serial(row) for row in st.session_state.assignments
             if row['projectId'] == project and (first is None or row['date'] >= first)]
 def rename(name, params):
-    if name == 'reassign_periodic_project':
+    if name == 'save_periodic_settings':
         source = next(row for row in st.session_state.recurring_patterns if row['id'] == params['p_task_id'])
-        assert params['p_target_project'] == 'chain'
-        assert params['p_ids'] == ['future', 'past']
+        change = params['p_project_change']
+        rows = (params['p_bar_edit'] or {}).get('records', [])
+        project = None
+        moved = []
+        if change['kind'] == 'reassign':
+            assert change['target_id'] == 'chain'
+            assert change['ids'] == ['future', 'past']
+            assert params['p_bar_edit']['from'] == '2026-12-17'
+            moved = change['ids']
+            source = {**source, 'projectId': 'chain'}
+            rows = [{**row, 'projectId': 'chain'} for row in rows]
+        else:
+            assert change == {'kind': 'rename', 'old_name': 'ISOMAT', 'new_name': 'GOODYS'}
+            project = {**st.session_state.projects[0], 'name': 'GOODYS'}
         return SimpleNamespace(execute=lambda: SimpleNamespace(data={
-            'request_id': params['p_request_id'], 'ids': params['p_ids'],
-            'pattern': {**source, 'projectId': 'chain'},
+            'request_id': params['p_request_id'], 'rows': rows, 'deleted_ids': [],
+            'moved_ids': moved, 'project': project, 'pattern': {**source, 'notes': params['p_notes']},
         }))
     if name == 'save_periodic_edit':
         st.session_state.test_scope_first = params['p_from']
@@ -369,10 +381,7 @@ def rename(name, params):
             'request_id': params['p_request_id'], 'rows': params['p_records'], 'deleted_ids': [],
             'pattern': {**st.session_state.recurring_patterns[0], 'notes': params['p_notes']},
         }))
-    assert name == 'rename_project'
-    assert params == {'p_project_id': 'p', 'p_expected_name': 'ISOMAT', 'p_new_name': 'GOODYS'}
-    return SimpleNamespace(execute=lambda: SimpleNamespace(
-        data={**st.session_state.projects[0], 'name': 'GOODYS'}))
+    raise AssertionError(name)
 class Query:
     def insert(self, data):
         self.data = data
@@ -462,11 +471,15 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         project_name = next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη')
         self.assertEqual(project_name.value, 'ISOMAT')
         project_name.set_value(' GOODYS ')
-        next(b for b in edit.button if b.label == 'Αποθήκευση ονόματος έργου').click().run()
+        next(t for t in edit.text_area if t.label == 'Περιγραφή εργασιών').set_value('Νέα περιγραφή')
+        submit, = edit.button
+        self.assertEqual(submit.label, 'Αποθήκευση ρύθμισης')
+        submit.click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state.projects, [{'id': 'p', 'name': 'GOODYS'}])
         renamed_task, = visits.get_targets(app.session_state.recurring_patterns)
-        self.assertEqual(renamed_task, edited)
+        self.assertEqual(renamed_task['id'], edited['id'])
+        self.assertEqual(renamed_task['description'], 'Νέα περιγραφή')
 
         def create_site(address):
             new, = [expander for expander in app.expander if expander.label == '➕ Νέα περιοδική εργασία']
@@ -497,13 +510,17 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         edit, = [expander for expander in app.expander
                  if expander.label.startswith('✏️ Επεξεργασία') and 'Εγνατία 10' in expander.label]
         next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη').set_value(' everest ')
-        next(b for b in edit.button if b.label == 'Αποθήκευση ονόματος έργου').click().run()
+        next(t for t in edit.text_input if t.label == 'Διεύθυνση').set_value('Βενιζέλου 11')
+        next(t for t in edit.checkbox if t.label == 'Ενημέρωση μπαρών και για προηγούμενες ημέρες').set_value(False)
+        next(b for b in edit.button if b.label == 'Αποθήκευση ρύθμισης').click().run()
         self.assertFalse(app.exception)
         saved = {task['id']: task for task in visits.get_targets(app.session_state.recurring_patterns)}
-        self.assertEqual((saved[first['id']]['project_id'], saved[first['id']]['address']), ('chain', 'Εγνατία 10'))
+        self.assertEqual((saved[first['id']]['project_id'], saved[first['id']]['address']), ('chain', 'Βενιζέλου 11'))
         self.assertEqual(saved[other['id']]['project_id'], 'p')
         self.assertEqual({row['id']: row['projectId'] for row in app.session_state.assignments},
                          {'past': 'chain', 'future': 'chain', 'another-location': 'p'})
+        assignments = {row['id']: row for row in app.session_state.assignments}
+        self.assertEqual(placement_details.split_notes(assignments['future']['notes'])[1]['address'], 'Βενιζέλου 11')
         self.assertEqual([project['name'] for project in app.session_state.projects], ['GOODYS', 'EVEREST'])
 
     def test_management_creates_project_once_and_shows_previous_month_visits(self):

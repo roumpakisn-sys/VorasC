@@ -47,6 +47,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
         cls.db.execute((root / 'sql/gantt_bulk_delete.sql').read_text())
         cls.db.execute((root / 'sql/save_periodic_edit.sql').read_text())
+        cls.db.execute((root / 'sql/save_periodic_settings.sql').read_text())
         cls.db.execute((root / 'sql/stadium_tracking.sql').read_text())
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
@@ -200,6 +201,50 @@ class PostgresTests(unittest.TestCase):
                 "select has_function_privilege(%s, 'public.reassign_periodic_project(uuid,text,text,text,text,text,jsonb,jsonb)', 'execute')",
                 (role,),
             ).fetchone()[0])
+
+    def test_periodic_settings_save_chain_and_bar_edits_together_or_roll_back(self):
+        self.db.execute("insert into projects values ('chain', 'EVEREST', '#bbb')")
+        original = json.dumps({'name': 'Glass', 'address': 'Egnatia 10'})
+        changed = json.dumps({'name': 'Glass', 'address': 'Venizelou 11'})
+        self.db.execute('''insert into recurring_patterns values
+            ('source', 'p', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01'),
+            ('existing', 'chain', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01')''', (original, original))
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]'")
+        self.db.execute("update assignments set is_cancelled=true, cancel_reason='Rain' where id='a'")
+        before = self.expected()
+        proposed = next(row for row in self.proposed() if row['id'] == 'b')
+        proposed.update(colorName='Μωβ', colorHex='#8864bb')
+        bar_edit = {'from': None, 'scope': [before[1]], 'ids': ['b'], 'records': [proposed], 'context': None}
+        project_change = {
+            'kind': 'reassign', 'target_id': 'chain', 'target_name': 'EVEREST', 'ids': ['a', 'b'],
+            'scope': [{'id': row['id'], 'notes': row['notes']} for row in before],
+        }
+        query = ('select save_periodic_settings(%s::uuid,%s,%s,%s,%s,%s::jsonb,%s::jsonb)')
+        payload = (json.dumps(bar_edit), json.dumps(project_change))
+        request = str(uuid.uuid4())
+        with self.assertRaisesRegex(self.pg.errors.UniqueViolation, 'already exists at this address'):
+            self.db.execute(query, (request, 'source', 'p', original, original, *payload))
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.db.execute("select notes from recurring_patterns where id='source'").fetchone()[0], original)
+        self.assertEqual(self.db.execute('select count(*) from assignment_write_receipts').fetchone()[0], 0)
+
+        args = (request, 'source', 'p', original, changed, *payload)
+        result = self.db.execute(query, args).fetchone()[0]
+        self.assertEqual(result['pattern']['projectId'], 'chain')
+        self.assertEqual(result['pattern']['notes'], changed)
+        self.assertEqual(result['moved_ids'], ['a', 'b'])
+        self.assertEqual(result['rows'][0]['projectId'], 'chain')
+        self.assertEqual(result['rows'][0]['colorName'], 'Μωβ')
+        self.assertEqual(self.expected()[0]['cancel_reason'], 'Rain')
+        self.assertEqual(self.db.execute(query, args).fetchone()[0], result)
+
+        renamed_notes = json.dumps({**json.loads(changed), 'description': 'Outside windows'})
+        renamed = self.db.execute(query, (
+            str(uuid.uuid4()), 'source', 'chain', changed, renamed_notes, None,
+            json.dumps({'kind': 'rename', 'old_name': 'EVEREST', 'new_name': 'GOODYS'}),
+        )).fetchone()[0]
+        self.assertEqual(renamed['pattern']['notes'], renamed_notes)
+        self.assertEqual(renamed['project']['name'], 'GOODYS')
 
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
