@@ -8,6 +8,7 @@ import uuid
 
 from assignment_policy import assess_assignment, interval
 from assignment_store import load_recurring_context
+from config import BASIC_COLORS
 from greek_holidays import holiday_name
 import periodic_visits as visits
 import placement_company
@@ -90,7 +91,8 @@ def linked_rows(tasks, assignments):
 def visit_snapshot(tasks, assignments):
     return {
         row['id']: (task_id, visits.as_day(row['date']), row.get('employeeId'), row.get('startTime'),
-                    row.get('endTime'), row.get('arrivalTime'), row.get('is_cancelled'))
+                    row.get('endTime'), row.get('arrivalTime'), row.get('is_cancelled'),
+                    row.get('colorName'), row.get('colorHex'), row.get('is_general'), row.get('notes'))
         for task_id, rows in linked_rows(tasks, assignments).items() for row in rows
     }
 
@@ -246,6 +248,14 @@ def _choose(options, fixed_days, spacing):
 def _template_rows(task, source_rows, day, visit_id):
     link = {'task_id': task['id'], 'visit_id': str(visit_id), 'name': task['name']}
     fields = ('employeeId', 'arrivalTime', 'startTime', 'endTime', 'colorName', 'colorHex', 'is_general')
+    defaults = task.get('placement_defaults', {})
+    overrides = {}
+    if (color := defaults.get('color')) in BASIC_COLORS:
+        overrides.update(colorName=color, colorHex=BASIC_COLORS[color])
+    if arrival := defaults.get('arrival_time'):
+        overrides['arrivalTime'] = arrival
+    if 'is_general' in defaults:
+        overrides['is_general'] = bool(defaults['is_general'])
     result = []
     # Stable IDs protect the same visit slot against concurrent planning/retries.
     for position, row in enumerate(sorted(source_rows, key=lambda item: item['id'])):
@@ -256,10 +266,20 @@ def _template_rows(task, source_rows, day, visit_id):
         notes = visits.combine_notes(placement_company.combine_notes(notes, company), link)
         result.append({
             **{field: row[field] for field in fields if field in row},
+            **overrides,
             'id': str(visit_id if position == 0 else uuid.uuid5(visit_id, str(position))),
             'projectId': task['project_id'], 'date': day, 'notes': notes, 'is_cancelled': False,
         })
     return tuple(result)
+
+
+def _reference_visits(task, rows, month):
+    previous = shift_month(month, -1)
+    templates = visits._scheduled_visits(task, rows, previous, month)
+    if templates or task['period_months'] == 1:
+        return templates
+    cycle = shift_month(month, -task['period_months'])
+    return visits._scheduled_visits(task, rows, cycle, shift_month(cycle, 1))
 
 
 def propose(tasks, assignments, month, today, context):
@@ -275,13 +295,13 @@ def propose(tasks, assignments, month, today, context):
         remaining = visits.target_for_period(task, bounds) - len(visits.count_visits(task, rows, month))
         if remaining <= 0:
             continue
-        source = shift_month(month, -task['period_months'])
-        templates = visits._scheduled_visits(task, rows, source, shift_month(source, 1))
+        templates = _reference_visits(task, rows, month)
         if not templates:
             if task['period_months'] == 1:
                 notices.append((task['id'], 'Χρειάζεται επίσκεψη αναφοράς από τον προηγούμενο μήνα.'))
             continue
-        history = visits._scheduled_visits(task, rows, source, end)
+        # Earlier placements already saved in the target month can refine the hours.
+        history = visits._scheduled_visits(task, rows, month, end)
         history_days = [day for (day, _), _ in history]
         fixed_days = sorted({day for row in rows if not row.get('is_cancelled')
                              and (day := visits.as_day(row['date'])) is not None})
@@ -314,7 +334,9 @@ def propose(tasks, assignments, month, today, context):
             for day in days:
                 latest_index = bisect_left(history_days, day) - 1
                 if latest_index not in hours_by_visit:
-                    hours_by_visit[latest_index] = _with_latest_hours(source_rows, history[latest_index][1])
+                    hours_by_visit[latest_index] = (
+                        _with_latest_hours(source_rows, history[latest_index][1]) if latest_index >= 0 else source_rows
+                    )
                 candidate = _template_rows(task, hours_by_visit[latest_index], day, visit_id)
                 reasons = availability.conflicts(candidate)
                 if not reasons:
@@ -350,8 +372,7 @@ def preview(client, tasks, month, today):
     by_task = linked_rows(tasks, assignments)
     employees = set()
     for task in tasks:
-        source = shift_month(month, -task['period_months'])
-        for _, group in visits._scheduled_visits(task, by_task[task['id']], source, shift_month(source, 1)):
+        for _, group in _reference_visits(task, by_task[task['id']], month):
             employees.update(row['employeeId'] for row in group if row.get('employeeId'))
     context = load_recurring_context(client, employees, month, shift_month(month, 1))
     proposals, notices = propose(tasks, assignments, month, today, context)

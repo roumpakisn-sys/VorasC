@@ -139,21 +139,54 @@ class PeriodicMonthPlanTests(unittest.TestCase):
         self.assertTrue(any('Μεγάλη Παρασκευή' in message
                             for message in planner.validate_batch([conflicting], self.context)))
 
-    def test_last_visit_hours_preserve_crew_and_drive_conflict_check(self):
-        history = self.visit(date(2026, 12, 4), ('e', 'f')) + self.visit(
+    def test_previous_month_visits_keep_their_distinct_crew_hours_and_bar_details(self):
+        history = self.visit(
+            date(2026, 12, 4), ('e', 'f'), arrivalTime='07:45', colorName='Μπλε', colorHex='#4a86e8',
+        ) + self.visit(
             date(2026, 12, 18), ('e',), startTime='10:00', endTime='12:30', arrivalTime='09:45',
+            colorName='Μωβ', colorHex='#8e7cc3', is_general=True,
         )
         history += self.visit(date(2026, 12, 22), startTime='16:00', endTime='17:00', is_cancelled=True)
-        self.context['assignments'] = self.visit(date(2027, 1, 4), startTime='11:00', endTime='12:00')
+        self.context['assignments'] = self.visit(date(2027, 1, 4), startTime='09:00', endTime='09:30')
         proposed, notices = self.plan(history)
         self.assertEqual(notices, [])
         first, second = proposed
         self.assertNotEqual(first.day, date(2027, 1, 4))
         self.assertIn('Επικάλυψη', first.explanation)
         self.assertEqual({r['employeeId'] for r in first.rows}, {'e', 'f'})
-        for proposal in (first, second):
-            self.assertEqual({(r['startTime'], r['endTime'], r['arrivalTime'])
-                              for r in proposal.rows}, {('10:00', '12:30', '09:45')})
+        self.assertEqual({(r['startTime'], r['endTime'], r['arrivalTime'], r['colorName'])
+                          for r in first.rows}, {('08:00', '10:00', '07:45', 'Μπλε')})
+        self.assertEqual({r['employeeId'] for r in second.rows}, {'e'})
+        self.assertEqual({(r['startTime'], r['endTime'], r['arrivalTime'], r['colorName'], r['is_general'])
+                          for r in second.rows}, {('10:00', '12:30', '09:45', 'Μωβ', True)})
+
+    def test_explicit_bar_defaults_override_history_and_snapshot_detects_bar_changes(self):
+        task = {**self.task, 'visit_target': 1, 'placement_defaults': {
+            'color': 'Πράσινο', 'arrival_time': '07:30', 'is_general': False,
+        }}
+        history = self.visit(
+            date(2026, 12, 4), task=task, arrivalTime='07:45', colorName='Μπλε', colorHex='#4a86e8', is_general=True,
+        )
+        proposals, notices = self.plan(history, [task])
+        self.assertFalse(notices)
+        row, = proposals[0].rows
+        self.assertEqual((row['startTime'], row['endTime']), ('08:00', '10:00'))
+        self.assertEqual((row['colorName'], row['colorHex'], row['arrivalTime'], row['is_general']),
+                         ('Πράσινο', '#6aa84f', '07:30', False))
+        original = planner.visit_snapshot([task], history)
+        for changes in ({'colorName': 'Ροζ'}, {'is_general': False}, {'notes': history[0]['notes'] + ' extra'}):
+            self.assertNotEqual(original, planner.visit_snapshot([task], [{**history[0], **changes}]))
+
+    def test_multimonth_task_prefers_saved_reference_from_previous_calendar_month(self):
+        task = {**self.task, 'period_months': 2, 'visit_target': 2}
+        history = self.visit(date(2026, 11, 10), task=task) + self.visit(
+            date(2026, 12, 18), task=task, startTime='12:00', endTime='14:00',
+        )
+        proposed, notices = self.plan(history, [task])
+        self.assertFalse(notices)
+        proposal, = proposed
+        self.assertEqual(proposal.preferred_day, date(2027, 1, 18))
+        self.assertEqual(proposal.rows[0]['startTime'], '12:00')
 
     def test_existing_earlier_visit_in_target_month_supplies_split_hours(self):
         history = self.visit(date(2026, 12, 4)) + self.visit(date(2026, 12, 18))
