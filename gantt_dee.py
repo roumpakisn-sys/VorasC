@@ -1,6 +1,7 @@
 """Prepare printable work confirmations from a scheduled Gantt bar."""
 
 from base64 import b64encode
+import gzip
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -49,12 +50,22 @@ _STORE_CODE = re.compile(r"^(?P<name>.+?)\s*\((?P<code>[0-9]+)\)\s*$")
 @lru_cache(maxsize=len(TITLES))
 def _template(variant):
     title = TITLES[variant]
+    extra_tools = extra_scripts = ""
     if variant == MANIFEST:
         sheets = _TEMPLATE.with_name("dee_manifest.html").read_text(encoding="utf-8")
     elif variant == TRUEWORK:
         background = _TEMPLATE.with_name("dee_truework.webp").read_bytes()
         sheets = (_TEMPLATE.with_name("dee_truework.html").read_text(encoding="utf-8")
                   .replace("{{background}}", b64encode(background).decode("ascii")))
+        pdf_assets = _TEMPLATE.parent / "truework_pdf"
+        vendor = gzip.decompress((pdf_assets / "vendor.js.gz").read_bytes()).decode("utf-8")
+        font = b64encode((pdf_assets / "NotoSans.ttf").read_bytes()).decode("ascii")
+        exporter = (pdf_assets / "download.js").read_text(encoding="utf-8").replace("{{font}}", font)
+        extra_tools = (
+            '<button id="fillable-pdf-button" type="button">Λήψη επεξεργάσιμου PDF</button>'
+            '<p id="fillable-pdf-status" role="status" aria-live="polite"></p>'
+        )
+        extra_scripts = f"<script>{vendor}</script>\n<script>{exporter}</script>"
     elif variant == NEXT_STEP:
         logo = _TEMPLATE.with_name("dee_nextstep_logo.webp").read_bytes()
         sheets = (_TEMPLATE.with_name("dee_nextstep.html").read_text(encoding="utf-8")
@@ -74,7 +85,9 @@ def _template(variant):
             .replace("{{orientation}}", "landscape" if variant == MANIFEST else "portrait")
             .replace("{{staff-script}}", _TEMPLATE.with_name("dee_staff.js").read_text(encoding="utf-8"))
             .replace("{{sheets}}", sheets)
-            .replace("{{sheet-selector}}", selectors))
+            .replace("{{sheet-selector}}", selectors)
+            .replace("{{extra-tools}}", extra_tools)
+            .replace("{{extra-scripts}}", extra_scripts))
 
 
 def _work_description(group, name):
