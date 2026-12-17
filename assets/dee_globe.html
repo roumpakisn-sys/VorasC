@@ -127,6 +127,10 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .manifest-register td { height: 7.6mm; padding: 0; }
 .manifest-register .entry { height: 7.3mm; }
 .manifest-register [data-worker-row] :is(textarea,.ink) { text-align: left; }
+.truework-background { display: block; width: 100%; height: 100%; }
+.truework-sheet .entry { font-size: 8pt; }
+.truework-sheet .entry :is(input,textarea,.ink) { padding: .2mm .7mm; }
+.truework-sheet .entry:has([data-bind="date"]) { font-size: 7pt; }
 .nextstep-logo {
     top: 5mm; left: 50%; width: 66mm; transform: translateX(-50%); filter: grayscale(1);
 }
@@ -223,10 +227,10 @@ if (nextstepRow) {
     const body = firstRosterPage.querySelector("tbody");
     for (let index = 0; index < 9; index++) body.append(nextstepRow.content.cloneNode(true));
 }
-const namesOnly = firstRosterPage.dataset.roster === "names";
+const namesOnly = firstRosterPage?.dataset.roster === "names";
 const rowSelector = namesOnly ? "[data-worker-row]" : ".roster tbody tr";
-const rowsPerSheet = firstRosterPage.querySelectorAll(rowSelector).length;
-const rosterPages = [firstRosterPage];
+const rowsPerSheet = firstRosterPage?.querySelectorAll(rowSelector).length ?? 0;
+const rosterPages = firstRosterPage ? [firstRosterPage] : [];
 const entryFields = (root = document) => [...root.querySelectorAll(".entry input, .entry textarea")];
 const rosterFields = () => rosterPages.flatMap(page => [...page.querySelectorAll(rowSelector)].map(entryFields));
 const crewInput = document.querySelector("[data-bind=crew]");
@@ -278,7 +282,7 @@ context.hidden = false;
 const printButton = document.querySelector("#print-button");
 const printStatus = document.querySelector("#print-status");
 const picks = [...document.querySelectorAll("#print-selection input")];
-writeRoster(preset.workers);
+if (firstRosterPage) writeRoster(preset.workers);
 
 if (crewInput) {
     const savedRows = new Map();
@@ -335,7 +339,7 @@ function updateInk(input) {
         ink.style.fontSize = size + "px";
     }
     if (ink.scrollHeight <= ink.clientHeight + 1) return true;
-    const rosterNumber = firstRosterPage.id.replace("sheet-", "");
+    const rosterNumber = firstRosterPage?.id.replace("sheet-", "");
     if (input === crewInput && firstRosterPage.dataset.print === "true") {
         ink.textContent = "Βλ. φύλλο " + rosterNumber + " · " + crewNames().length + " εργαζόμενοι";
         ink.style.fontSize = "";

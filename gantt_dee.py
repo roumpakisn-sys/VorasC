@@ -13,17 +13,20 @@ MASOUTIS = "masoutis"
 GENERAL = "general"
 MANIFEST = "manifest"
 NEXT_STEP = "nextstep"
+TRUEWORK = "truework"
 TITLES = {
     MASOUTIS: "GLOBE ΔΕΕ ΜΑΣΟΥΤΗ",
     GENERAL: "ΔΕΕ GLOBE",
     MANIFEST: "ΔΕΕ MANIFEST",
     NEXT_STEP: "ΔΕΕ NEXT STEP",
+    TRUEWORK: "ΔΕΕ TRUEWORK",
 }
 SHEETS = {
     MASOUTIS: ("Επιβεβαίωση εργασίας", "Γενικός καθαρισμός", "Ομάδα και ώρες"),
     GENERAL: ("Επιβεβαίωση εργασίας", "Κατάστημα / κτίριο και ομάδα"),
     MANIFEST: ("Δελτίο εργασίας",),
     NEXT_STEP: ("Επιβεβαίωση εργασιών",),
+    TRUEWORK: ("Βεβαίωση παράδοσης έργου",),
 }
 MENU = (
     "<div class='gantt-dee-options'>"
@@ -48,6 +51,10 @@ def _template(variant):
     title = TITLES[variant]
     if variant == MANIFEST:
         sheets = _TEMPLATE.with_name("dee_manifest.html").read_text(encoding="utf-8")
+    elif variant == TRUEWORK:
+        background = _TEMPLATE.with_name("dee_truework.webp").read_bytes()
+        sheets = (_TEMPLATE.with_name("dee_truework.html").read_text(encoding="utf-8")
+                  .replace("{{background}}", b64encode(background).decode("ascii")))
     elif variant == NEXT_STEP:
         logo = _TEMPLATE.with_name("dee_nextstep_logo.webp").read_bytes()
         sheets = (_TEMPLATE.with_name("dee_nextstep.html").read_text(encoding="utf-8")
@@ -127,6 +134,9 @@ def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
         })
     elif variant == NEXT_STEP:
         fields["nextstep-supervisor"] = supervisor
+    elif variant == TRUEWORK:
+        fields["truework-supervisor"] = supervisor
+        fields["truework-phone"] = (group.get("ProjectDetails") or {}).get("contact_phone", "")
     else:
         fields["crew"] = ", ".join(staff)
     active_names = {
