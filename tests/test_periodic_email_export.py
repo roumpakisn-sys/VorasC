@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from periodic_email_export import email_rows, render_download, workbook_bytes
 from periodic_visits import combine_notes
+import placement_details
 
 
 class PeriodicEmailExportTests(unittest.TestCase):
@@ -66,6 +67,30 @@ class PeriodicEmailExportTests(unittest.TestCase):
         ]
         self.assertEqual([subject.rsplit(' ', 1)[1] for subject, _ in self.drafts(rows)],
                          ['1/12/2026', '18/12/2026'])
+
+    def test_same_day_chain_visits_have_their_own_address_in_both_columns(self):
+        first_task = {**self.task, 'address': 'Παλιά διεύθυνση 99'}
+        second_task = {**self.task, 'id': str(uuid4()), 'name': 'ΓΕΝΙΚΟΣ', 'address': 'Τσιμισκή 20'}
+        first = {**self.assignment, 'notes': placement_details.combine_notes(
+            self.assignment['notes'], {'address': 'Εγνατία 10'},
+        )}
+        second = {**self.assignment, 'employeeId': 'e2', 'notes': combine_notes('', {
+            **self.link, 'task_id': second_task['id'], 'visit_id': str(uuid4()),
+        })}
+        rows = email_rows([first_task, second_task], [first, second], self.month, {'project': 'EVEREST'}, self.staff)
+        self.assertEqual(len(rows), 2)
+        by_address = {address: next((s, b) for s, b in rows if address in s)
+                      for address in ('Εγνατία 10', 'Τσιμισκή 20')}
+        for address, work in (('Εγνατία 10', 'καθαριότητας υαλοπινάκων'), ('Τσιμισκή 20', 'γενικού')):
+            subject, body = by_address[address]
+            self.assertEqual(subject, f'Προγραμματισμός {work} // EVEREST ({address}) 18/12/2026')
+            self.assertIn(f'Διεύθυνση καταστήματος: {address}', body)
+            self.assertNotIn('Παλιά διεύθυνση 99', body)
+        self.assertIn('καθαρισμός υαλοπινάκων στην εγκατάσταση', by_address['Εγνατία 10'][1])
+        self.assertIn('γενικός στην εγκατάσταση', by_address['Τσιμισκή 20'][1])
+        subject, body = self.drafts([self.assignment])[0]
+        self.assertNotIn('Διεύθυνση καταστήματος', body)
+        self.assertNotIn('(', subject)
 
     def test_other_types_of_work_and_unassigned_visits_keep_their_own_wording(self):
         self.task['name'] = 'Καθαρισμός και έλεγχος φίλτρων'

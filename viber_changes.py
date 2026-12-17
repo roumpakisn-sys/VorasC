@@ -28,6 +28,33 @@ def save_publication(client, owner, day, snapshot, previous):
     return bool(rows and rows[0]["revision"] == revision)
 
 
+def compare_publication(previous, current, excluded_branches):
+    """Compare the selected portion of the last publication and prepare its correction."""
+    scope = previous["scope"]
+    partial_legacy = False
+    if "branch_keys" in scope:
+        selected = set(scope["branch_keys"]) - excluded_branches
+        field = "branch_key"
+    else:
+        # A project-wide publication cannot be split among locations after the fact.
+        published = set(scope.get("project_ids", ()))
+        skipped = {shift["project_id"] for shift in current["shifts"].values()
+                   if shift["project_id"] in published and shift["branch_key"] in excluded_branches}
+        selected = published - skipped
+        field = "project_id"
+        partial_legacy = any(
+            shift["project_id"] in skipped and shift["branch_key"] not in excluded_branches
+            for shift in current["shifts"].values()
+        )
+
+    before = {slot: shift for slot, shift in previous["shifts"].items() if shift.get(field) in selected}
+    after = {slot: shift for slot, shift in current["shifts"].items() if shift.get(field) in selected}
+    blocks = message_blocks({**previous, "shifts": before}, {**current, "shifts": after})
+    unchanged = {slot: shift for slot, shift in previous["shifts"].items() if slot not in before}
+    corrected = {**previous, "shifts": {**unchanged, **after}, "leaves": current["leaves"]}
+    return blocks, corrected, partial_legacy
+
+
 def _shared_assignments(old, new):
     return old["project_id"] == new["project_id"] and bool(set(old["ids"]).intersection(new["ids"]))
 

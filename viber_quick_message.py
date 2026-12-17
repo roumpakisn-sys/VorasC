@@ -1,8 +1,11 @@
 """Mount the selectable preview for the daily Viber message."""
 
+import json
 from pathlib import Path
 
-KEY = "viber_quick_projects"
+import placement_details
+
+KEY = "viber_quick_branches"
 ASSETS = Path(__file__).with_name("assets")
 HTML = """
 <div class="viber-quick">
@@ -51,11 +54,21 @@ CSS = """
 """
 
 
-def render(data):
+def branch_key(project_id, details):
+    address = placement_details.normalize(details)["address"]
+    return json.dumps([str(project_id), address], ensure_ascii=False, separators=(",", ":"))
+
+
+def render(data, day):
     import streamlit as st
+
+    widget_key = f"{KEY}_{day.isoformat()}"
+
+    def remember_selection():
+        st.session_state[KEY] = {"excluded": st.session_state[widget_key].get("excluded", [])}
 
     component = st.components.v2.component(
         "staffpro_viber_quick", html=HTML, css=CSS,
         js=(ASSETS / "viber_quick_message.js").read_text(encoding="utf-8"),
     )
-    component(data=data, key=KEY, default={"excluded": data["excluded"]}, on_excluded_change=lambda: None)
+    component(data=data, key=widget_key, default={"excluded": data["excluded"]}, on_excluded_change=remember_selection)

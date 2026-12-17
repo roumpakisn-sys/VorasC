@@ -13,14 +13,22 @@ export default function ({parentElement, data, setStateValue}) {
     }
 
     if (content.dataset.layout !== layout) {
-        const rows = entries.map(({project, heading, details}) => {
+        const seen = new Set();
+        const rows = entries.map(({branch, heading, details}) => {
             const row = document.createElement("article");
-            const label = document.createElement("label");
-            const checkbox = document.createElement("input");
-            checkbox.type = "checkbox";
-            checkbox.value = project;
-            label.append(checkbox, heading);
-            row.append(label, paragraph(details));
+            row.dataset.branch = branch;
+            if (seen.has(branch)) {
+                row.append(heading);
+            } else {
+                seen.add(branch);
+                const label = document.createElement("label");
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.value = branch;
+                label.append(checkbox, heading);
+                row.append(label);
+            }
+            row.append(paragraph(details));
             return row;
         });
         content.replaceChildren(paragraph(header), ...rows);
@@ -31,11 +39,13 @@ export default function ({parentElement, data, setStateValue}) {
         manual.hidden = true;
     }
 
-    const checkboxes = content.querySelectorAll("input");
+    const rows = content.querySelectorAll("article");
     function refreshChecks() {
-        for (const checkbox of checkboxes) {
-            checkbox.checked = !excluded.has(checkbox.value);
-            checkbox.closest("article").toggleAttribute("data-excluded", !checkbox.checked);
+        for (const row of rows) {
+            const checked = !excluded.has(row.dataset.branch);
+            const checkbox = row.querySelector("input");
+            if (checkbox) checkbox.checked = checked;
+            row.toggleAttribute("data-excluded", !checked);
         }
     }
     refreshChecks();
@@ -51,7 +61,7 @@ export default function ({parentElement, data, setStateValue}) {
     };
 
     parentElement.querySelector(".viber-copy button").onclick = async () => {
-        const selected = entries.filter(entry => !excluded.has(entry.project));
+        const selected = entries.filter(entry => !excluded.has(entry.branch));
         const blocks = selected.length ? selected.map(entry => entry.heading + "\n" + entry.details) : [empty];
         const text = [header, ...blocks, footer].filter(Boolean).join("\n\n")
             + (footer || !selected.length ? "\n" : "\n\n");

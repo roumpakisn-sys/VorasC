@@ -8,13 +8,24 @@ from unicodedata import combining, normalize
 
 from availability_rules import mins
 from gantt_email import day_with_article
-from periodic_visits import calendar_month_visits
+from periodic_visits import calendar_month_visits, task_address
+import placement_details
 
 
 _CLEANING_TASK = re.compile(
     r"(?:εργασίες )?(?:καθαρισμός|καθαρισμού|καθαριότητα|καθαριότητας)(?: (.+))?",
     re.IGNORECASE,
 )
+
+
+def _visit_address(task, rows):
+    addresses = {
+        " ".join(details["address"].split()) for row in rows
+        if (details := placement_details.split_notes(row.get("notes"))[1])["address"]
+    }
+    if not addresses:
+        return " ".join(task_address(task).split())
+    return addresses.pop() if len(addresses) == 1 else ""
 
 
 def email_rows(tasks, assignments, month, project_names, employees):
@@ -56,8 +67,12 @@ def email_rows(tasks, assignments, month, project_names, employees):
                         default=None)
             start_text = (f' με ώρα έναρξης {start // 60:02d}:{start % 60:02d}.' if start is not None else
                           '. Η ώρα έναρξης θα επιβεβαιωθεί.')
-            subject = f'Προγραμματισμός {visit_subject} // {project} {day.day}/{day.month}/{day.year}'
+            address = _visit_address(task, crew_rows)
+            location = f'{project} ({address})' if address else project
+            subject = f'Προγραμματισμός {visit_subject} // {location} {day.day}/{day.month}/{day.year}'
             intro = f'Θα θέλαμε να σας ενημερώσουμε ότι {day_with_article(day)} {visit_work}{start_text}'
+            if address:
+                intro += f'\nΔιεύθυνση καταστήματος: {address}'
             crew = []
             for employee_id in dict.fromkeys(row.get('employeeId') for row in crew_rows):
                 record = employee_by_id.get(employee_id, {})
