@@ -736,7 +736,12 @@ def render_management(is_admin):
         project_names[project['id']] = project['name']
         return True
 
-    def rename_project(project_id, current_name, new_name):
+    def project_id_by_name(name):
+        return next((pid for pid, candidate in project_names.items()
+                     if candidate.strip().casefold() == name.casefold()), None)
+
+    def save_project_name(task, current_name, new_name):
+        project_id = task['project_id']
         if not new_name:
             st.error('Συμπληρώστε όνομα έργου.')
             return
@@ -744,8 +749,34 @@ def render_management(is_admin):
             st.info('Το έργο έχει ήδη αυτό το όνομα.')
             return
         if not utils.supabase:
-            st.error('Απαιτείται σύνδεση στη βάση για μετονομασία.')
+            st.error('Απαιτείται σύνδεση στη βάση για ενημέρωση του έργου.')
             return
+
+        existing_id = project_id_by_name(new_name)
+        if existing_id and existing_id != project_id:
+            from assignment_store import AssignmentSaveError
+            from periodic_project_moves import reassign
+
+            try:
+                saved, affected = reassign(utils.supabase, task, existing_id, project_names[existing_id])
+            except AssignmentSaveError as exc:
+                st.error(str(exc))
+                return
+            saved = {**saved, 'startDate': as_day(saved['startDate'])}
+            st.session_state.recurring_patterns = [
+                saved if row['id'] == task['id'] else row for row in st.session_state.recurring_patterns
+            ]
+            st.session_state.assignments = [
+                {**row, 'projectId': existing_id} if row['id'] in affected else row
+                for row in st.session_state.assignments
+            ]
+            utils.mark_data_changed()
+            utils.touch_app_sync_state()
+            label = task_label({**task, 'project_id': existing_id}, project_names)
+            utils.log_activity('ΣΥΝΔΕΣΗ ΠΕΡΙΟΔΙΚΗΣ', 'recurring_patterns', f'{current_name} → {label}')
+            st.session_state.management_save_notice = (f'Η εργασία συνδέθηκε με «{label}».', '✅')
+            st.rerun()
+
         try:
             saved = utils.supabase.rpc('rename_project', {
                 'p_project_id': project_id, 'p_expected_name': current_name, 'p_new_name': new_name,
@@ -851,7 +882,7 @@ def render_management(is_admin):
             with st.form(form_key):
                 project_id = st.selectbox('Έργο', list(project_names), format_func=project_names.get)
                 new_project_name = st.text_input('Όνομα νέου έργου (προαιρετικό)',
-                                                 help='Συμπληρώστε το για να χρησιμοποιήσετε νέο έργο.')
+                                                 help='Αν υπάρχει το ίδιο όνομα, χρησιμοποιείται το υπάρχον έργο. Η διεύθυνση ξεχωρίζει το κατάστημα.')
                 work_fields = _work_fields_inputs()
                 name = work_fields['name']
                 frequency = st.selectbox('Συχνότητα', list(FREQUENCIES), format_func=FREQUENCIES.get)
@@ -864,8 +895,7 @@ def render_management(is_admin):
                     project = None
                     new_project_name = new_project_name.strip()
                     if new_project_name:
-                        project_id = next((pid for pid, project_name in project_names.items()
-                                           if project_name.strip().casefold() == new_project_name.casefold()), None)
+                        project_id = project_id_by_name(new_project_name)
                         if project_id is None:
                             project_id = str(uuid.uuid4())
                             project = {'id': project_id, 'name': new_project_name, 'color': '#4a86e8'}
@@ -957,10 +987,11 @@ def render_management(is_admin):
                     with st.form('periodic_rename_project_' + task['id']):
                         new_project_name = st.text_input(
                             'Όνομα έργου / πελάτη', value=project_name,
-                            help='Η μετονομασία ισχύει σε όλη την εφαρμογή για το ίδιο έργο.',
+                            help='Με υπάρχον όνομα αλυσίδας, η συγκεκριμένη εργασία συνδέεται με το έργο της αλυσίδας. '
+                                 'Ένα νέο όνομα μετονομάζει το τρέχον έργο σε όλη την εφαρμογή.',
                         ).strip()
-                        if st.form_submit_button('Μετονομασία έργου'):
-                            rename_project(task['project_id'], project_name, new_project_name)
+                        if st.form_submit_button('Αποθήκευση ονόματος έργου'):
+                            save_project_name(task, project_name, new_project_name)
                 with st.form('periodic_edit_' + task['id']):
                     work_fields = _work_fields_inputs(task)
                     edited_name = work_fields['name']

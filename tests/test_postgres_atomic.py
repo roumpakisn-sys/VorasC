@@ -43,6 +43,7 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
+        cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
         cls.db.execute((root / 'sql/gantt_bulk_delete.sql').read_text())
         cls.db.execute((root / 'sql/save_periodic_edit.sql').read_text())
@@ -163,6 +164,42 @@ class PostgresTests(unittest.TestCase):
             self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 0)
         finally:
             self.db.execute("alter table recurring_patterns drop constraint reject_periodic_edit")
+
+    def test_periodic_location_reassigns_linked_bars_to_existing_chain_atomically(self):
+        self.db.execute("insert into projects values ('chain', 'EVEREST', '#bbb')")
+        task_notes = json.dumps({'name': 'Υαλοπίνακες', 'address': 'Εγνατία 10'}, ensure_ascii=False)
+        duplicate = json.dumps({'name': 'Υαλοπίνακες', 'address': 'εγνατία 10'}, ensure_ascii=False)
+        self.db.execute('''insert into recurring_patterns values
+            ('source', 'p', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01'),
+            ('existing', 'chain', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01')''', (task_notes, duplicate))
+        self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]'")
+        self.db.execute("update assignments set is_cancelled=true, cancel_reason='Rain' where id='a'")
+        scope = [{'id': row['id'], 'notes': row['notes']} for row in self.expected()]
+        query = ('select reassign_periodic_project(%s::uuid,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)')
+        request = str(uuid.uuid4())
+        params = (request, 'source', 'p', task_notes, 'chain', 'EVEREST', json.dumps(scope), '["a"]')
+        with self.assertRaisesRegex(self.pg.Error, 'already exists at this address'):
+            self.db.execute(query, params)
+        self.assertEqual(self.db.execute('select distinct "projectId" from assignments').fetchall(), [('p',)])
+        self.db.execute("update recurring_patterns set notes=%s where id='existing'",
+                        (json.dumps({'name': 'Υαλοπίνακες', 'address': 'Τσιμισκή 20'}),))
+        with self.assertRaisesRegex(self.pg.Error, 'Linked assignments changed'):
+            self.db.execute(query, (*params[:6], '[]', params[7]))
+
+        result = self.db.execute(query, params).fetchone()[0]
+        self.assertEqual(result['pattern']['projectId'], 'chain')
+        self.assertEqual(result['pattern']['notes'], task_notes)
+        self.assertEqual(result['ids'], ['a'])
+        first, second = self.expected()
+        self.assertEqual((first['projectId'], first['is_cancelled'], first['cancel_reason']), ('chain', True, 'Rain'))
+        self.assertEqual(second['projectId'], 'p')
+        self.assertEqual(self.db.execute("select name from projects where id='p'").fetchone()[0], 'Project')
+        self.assertEqual(self.db.execute(query, params).fetchone()[0], result)
+        for role in ('anon', 'authenticated'):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s, 'public.reassign_periodic_project(uuid,text,text,text,text,text,jsonb,jsonb)', 'execute')",
+                (role,),
+            ).fetchone()[0])
 
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")

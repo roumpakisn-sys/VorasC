@@ -355,6 +355,14 @@ def read_scope(client, project, first):
     return [serial(row) for row in st.session_state.assignments
             if row['projectId'] == project and (first is None or row['date'] >= first)]
 def rename(name, params):
+    if name == 'reassign_periodic_project':
+        source = next(row for row in st.session_state.recurring_patterns if row['id'] == params['p_task_id'])
+        assert params['p_target_project'] == 'chain'
+        assert params['p_ids'] == ['future', 'past']
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data={
+            'request_id': params['p_request_id'], 'ids': params['p_ids'],
+            'pattern': {**source, 'projectId': 'chain'},
+        }))
     if name == 'save_periodic_edit':
         st.session_state.test_scope_first = params['p_from']
         return SimpleNamespace(execute=lambda: SimpleNamespace(data={
@@ -385,7 +393,9 @@ fake = SimpleNamespace(supabase=SimpleNamespace(table=lambda _: Query(), rpc=ren
     touch_app_sync_state=lambda: None, log_activity=lambda *args, **kwargs: None)
 with patch.dict('sys.modules', {'utils': fake}), patch.object(
     periodic_bar_updates, '_read_scope', side_effect=read_scope,
-), patch('periodic_email_export.render_download'), patch.object(
+), patch('periodic_email_export.render_download'), patch(
+    'periodic_project_moves._read_scope', side_effect=lambda client, project: read_scope(client, project, None),
+), patch.object(
     gantt_helpers, 'get_local_today', return_value=date(2026, 12, 17),
 ):
     periodic_visits.render_management(True)
@@ -452,7 +462,7 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         project_name = next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη')
         self.assertEqual(project_name.value, 'ISOMAT')
         project_name.set_value(' GOODYS ')
-        next(b for b in edit.button if b.label == 'Μετονομασία έργου').click().run()
+        next(b for b in edit.button if b.label == 'Αποθήκευση ονόματος έργου').click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state.projects, [{'id': 'p', 'name': 'GOODYS'}])
         renamed_task, = visits.get_targets(app.session_state.recurring_patterns)
@@ -474,6 +484,27 @@ with patch.dict('sys.modules', {'utils': fake}), patch.object(
         create_site('ΤΣΙΜΙΣΚΉ  20')
         self.assertTrue(app.error)
         self.assertEqual(len(app.session_state.recurring_patterns), 3)
+
+        first = next(task for task in tasks if task['address'] == 'Εγνατία 10')
+        other = next(task for task in tasks if task['address'] == 'Τσιμισκή 20')
+        other_link = visits.make_link(other['id'], 'p', app.session_state.recurring_patterns)
+        app.session_state.projects = [*app.session_state.projects, {'id': 'chain', 'name': 'EVEREST'}]
+        app.session_state.assignments = [*app.session_state.assignments, {
+            **app.session_state.assignments[0], 'id': 'another-location',
+            'notes': visits.combine_notes('', other_link),
+        }]
+        app.run()
+        edit, = [expander for expander in app.expander
+                 if expander.label.startswith('✏️ Επεξεργασία') and 'Εγνατία 10' in expander.label]
+        next(t for t in edit.text_input if t.label == 'Όνομα έργου / πελάτη').set_value(' everest ')
+        next(b for b in edit.button if b.label == 'Αποθήκευση ονόματος έργου').click().run()
+        self.assertFalse(app.exception)
+        saved = {task['id']: task for task in visits.get_targets(app.session_state.recurring_patterns)}
+        self.assertEqual((saved[first['id']]['project_id'], saved[first['id']]['address']), ('chain', 'Εγνατία 10'))
+        self.assertEqual(saved[other['id']]['project_id'], 'p')
+        self.assertEqual({row['id']: row['projectId'] for row in app.session_state.assignments},
+                         {'past': 'chain', 'future': 'chain', 'another-location': 'p'})
+        self.assertEqual([project['name'] for project in app.session_state.projects], ['GOODYS', 'EVEREST'])
 
     def test_management_creates_project_once_and_shows_previous_month_visits(self):
         source = """
