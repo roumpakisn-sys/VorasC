@@ -189,6 +189,7 @@ def _group_viber_assignments(assignments, day_assignments, *, periodic_patterns=
             "project": _project_name(project_id), "start": start, "end": end,
             "arrival": arrival, "employees": [], "notes": [],
             "slot": key, "project_id": str(project_id), "assignment_ids": [],
+            "branch_key": viber_quick_message.branch_key(project_id, details),
             "project_details": details,
             "support_roles": {key: [] for key in placement_roles.LABELS},
         })
@@ -215,25 +216,24 @@ st.divider()
 publication_area = st.container()
 st.subheader("🚀 Αυτόματο Μήνυμα (Γρήγορο)")
 
-day_assigns = sorted(
-    (row for row in st.session_state.assignments
-     if row.get("date") == target_date and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
-    key=lambda row: str(row.get("startTime", "23:59")),
-)
-day_groups = _group_viber_assignments(
-    day_assigns, day_assigns, periodic_patterns=st.session_state.get("recurring_patterns", ()),
-)
-unique_projects = {group["project_id"] for group in day_groups}
+def _day_schedule(day):
+    rows = sorted(
+        (row for row in st.session_state.assignments if row.get("date") == day
+         and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
+        key=lambda row: str(row.get("startTime") or ""),
+    )
+    groups = _group_viber_assignments(rows, rows, periodic_patterns=st.session_state.get("recurring_patterns", ()))
+    leaves = [row for row in st.session_state.leaves if row["startDate"] <= day <= row["endDate"]]
+    return groups, leaves
+
+
+day_groups, day_leaves = _day_schedule(target_date)
+branches = {group["branch_key"] for group in day_groups}
 excluded = set(st.session_state.get(viber_quick_message.KEY, {}).get("excluded") or ())
-selected_project_ids = sorted(unique_projects - excluded)
-groups = [group for group in day_groups if group["project_id"] not in excluded]
+groups = [group for group in day_groups if group["branch_key"] not in excluded]
 include_leaves = True
-if unique_projects:
+if branches:
     include_leaves = st.checkbox("🌴 Εμφάνιση Αδειών / Απουσιών στο τέλος", value=True, key="chk_include_leaves")
-day_leaves = [
-    row for row in st.session_state.leaves
-    if row["startDate"] <= target_date <= row["endDate"]
-]
 
 weekday_names = ("ΔΕΥΤΕΡΑ", "ΤΡΙΤΗ", "ΤΕΤΑΡΤΗ", "ΠΕΜΠΤΗ", "ΠΑΡΑΣΚΕΥΗ", "ΣΑΒΒΑΤΟ", "ΚΥΡΙΑΚΗ")
 
@@ -250,7 +250,7 @@ def _quick_entries(groups):
             notes = " | ".join(group["notes"])
             lines.append(f"📝 Σημείωση: {notes}")
         entries.append({
-            "project": group["project_id"],
+            "branch": group["branch_key"],
             "heading": f"⏰ *{group['start']} - {group['end']}* | 🏗️ {project}",
             "details": "\n".join(lines),
         })
@@ -268,7 +268,7 @@ def _leaves_footer(rows):
     return "\n".join(lines)
 
 
-def _publication_snapshot(groups, day_leaves, scope):
+def _publication_snapshot(groups, day_leaves, include_leaves):
     shifts = {}
     for group in groups:
         fields = {
@@ -284,32 +284,21 @@ def _publication_snapshot(groups, day_leaves, scope):
             fields["Σημείωση"] = " | ".join(sorted(group["notes"], key=str.casefold))
         shifts[json.dumps(group["slot"], ensure_ascii=False)] = {
             "project_id": group["project_id"],
+            "branch_key": group["branch_key"],
             "ids": group["assignment_ids"],
             "label": placement_details.project_label(group["project"], group["project_details"]),
             "fields": fields,
         }
 
     leaves = {}
-    if scope["include_leaves"]:
+    if include_leaves:
         for row in day_leaves:
             employee = _employee_name(row.get("employeeId"))
             substitute = _employee_name(row["substituteId"]) if row.get("substituteId") else ""
             label = f"{employee} (Αντικαταστάτης: {substitute})" if substitute else employee
             leaves.setdefault(str(row.get("employeeId")), set()).add(label)
+    scope = {"branch_keys": sorted({group["branch_key"] for group in groups}), "include_leaves": include_leaves}
     return {"scope": scope, "shifts": shifts, "leaves": {key: sorted(names) for key, names in leaves.items()}}
-
-
-def _snapshot_for_scope(day, scope):
-    rows = sorted(
-        (row for row in st.session_state.assignments if row.get("date") == day
-         and not row.get("is_cancelled") and not placement_confirmation.is_pending(row)),
-        key=lambda row: str(row.get("startTime") or ""),
-    )
-    selected = set(scope["project_ids"])
-    included = [row for row in rows if scope["all_projects"] or str(row.get("projectId")) in selected]
-    leaves = [row for row in st.session_state.leaves if row["startDate"] <= day <= row["endDate"]]
-    groups = _group_viber_assignments(included, rows, periodic_patterns=st.session_state.get("recurring_patterns", ()))
-    return _publication_snapshot(groups, leaves, scope)
 
 
 def _save_viber_snapshot(client, owner, day, snapshot, previous):
@@ -342,15 +331,21 @@ def _render_publication_changes():
             return
 
         previous = publications.get(target_date.isoformat())
-        current = None
+        correction = None
         changes = []
         for iso_day, publication in sorted(publications.items()):
             day = date.fromisoformat(iso_day)
             baseline = publication["snapshot"]
-            checked = _snapshot_for_scope(day, baseline["scope"])
-            blocks = viber_changes.message_blocks(baseline, checked)
+            compare_groups, compare_leaves = (day_groups, day_leaves) if day == target_date else _day_schedule(day)
+            checked = _publication_snapshot(compare_groups, compare_leaves, baseline["scope"].get("include_leaves", True))
+            blocks, updated, partial_legacy = viber_changes.compare_publication(
+                baseline, checked, excluded if day == target_date else set(),
+            )
             if day == target_date:
-                current = checked
+                correction = updated
+                if partial_legacy:
+                    st.caption("Η παλιά κοινοποίηση καταγράφηκε ανά έργο. Επίλεξε όλα τα υποκαταστήματα "
+                               "του έργου για σύγκριση ή σημείωσε ένα νέο πλήρες μήνυμα ως κοινοποιημένο.")
             if blocks:
                 changes.append(f"📅 *{weekday_names[day.weekday()]} {day:%d/%m/%Y}*\n\n" + "\n\n".join(blocks))
 
@@ -363,22 +358,17 @@ def _render_publication_changes():
         if changes:
             st.code("📱 *Αλλαγές προγράμματος*\n\n" + "\n\n".join(changes), language="markdown")
         elif publications:
-            st.info("Το πρόγραμμα συμφωνεί με την τελευταία καταχωρισμένη κοινοποίηση.")
+            st.info("Δεν βρέθηκαν αλλαγές στις βάρδιες που συγκρίθηκαν.")
         else:
             st.info("Όταν κοινοποιήσεις το πρόγραμμα, σημείωσέ το εδώ για την επόμενη σύγκριση.")
 
-        scope = {
-            "all_projects": len(selected_project_ids) == len(unique_projects),
-            "project_ids": selected_project_ids,
-            "include_leaves": include_leaves,
-        }
-        outgoing = _publication_snapshot(groups, day_leaves, scope)
+        outgoing = _publication_snapshot(groups, day_leaves, include_leaves)
         full, corrections = st.columns(2)
         full.button("Σημείωσε το πλήρες μήνυμα ως κοινοποιημένο", key="viber_sent_full",
                     on_click=_save_viber_snapshot, args=(client, owner, target_date, outgoing, previous))
         corrections.button("Σημείωσε τις διορθώσεις ως κοινοποιημένες", key="viber_sent_changes",
                            disabled=weekly or not changes,
-                           on_click=_save_viber_snapshot, args=(client, owner, target_date, current, previous))
+                           on_click=_save_viber_snapshot, args=(client, owner, target_date, correction, previous))
 
 
 with publication_area:
@@ -389,8 +379,8 @@ weekday = weekday_names[target_date.weekday()]
 viber_quick_message.render({
     "header": f"📅 *Πρόγραμμα Εργασιών | {weekday} | {target_date:%d/%m/%Y}* 📅",
     "entries": _quick_entries(day_groups),
-    "excluded": sorted(excluded & unique_projects),
+    "excluded": sorted(excluded & branches),
     "footer": footer,
     "empty": ("Δεν έχουν επιλεγεί/βρεθεί βάρδιες έργων." if footer else
               "Δεν υπάρχουν προγραμματισμένες βάρδιες/άδειες (ή δεν έχει επιλεγεί κανένα έργο)."),
-})
+}, target_date)

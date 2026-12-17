@@ -36,6 +36,7 @@ class ViberGroupingTests(unittest.TestCase):
              "_format_viber_employees", "_clean_viber_notes", "_format_viber_contacts",
              "_group_viber_assignments"),
             {"re": re, "placement_roles": placement_roles, "placement_details": placement_details,
+             "viber_quick_message": viber_quick_message,
              "utils": SimpleNamespace(
                 get_project_info=lambda pid: {"name": "Προηγούμενο" if pid == "previous" else "Έργο"},
                 get_employee_name=lambda eid: {"e1": "Άννα", "e2": "Ελένη"}.get(eid, "Χωρίς Προσωπικό"))})
@@ -187,10 +188,11 @@ class ViberGroupingTests(unittest.TestCase):
 
 @unittest.skipIf(AppTest is None, "Install Streamlit UI test dependencies")
 class ViberPageTests(unittest.TestCase):
-    def app(self, covered=True, contacts=None, notes=None, duplicate=False, site=None, more_projects=False):
+    def app(self, covered=True, contacts=None, notes=None, duplicate=False, site=None, more_projects=False, chain=False):
         app = AppTest.from_file(str(ROOT / "tests/fixtures/viber_export_app.py"))
         app.session_state["fixture_covered"] = covered
         app.session_state["fixture_more_projects"] = more_projects
+        app.session_state["fixture_chain"] = chain
         app.session_state["fixture_contacts"] = contacts or {}
         app.session_state["fixture_project_details"] = site or {}
         app.session_state["fixture_duplicate_worker"] = duplicate
@@ -206,15 +208,16 @@ class ViberPageTests(unittest.TestCase):
     def message(self, app):
         preview = self.preview(app)
         blocks = [entry["heading"] + "\n" + entry["details"] for entry in preview["entries"]
-                  if entry["project"] not in preview["excluded"]]
+                  if entry["branch"] not in preview["excluded"]]
         return "\n\n".join(filter(None, [preview["header"], *(blocks or [preview["empty"]]), preview["footer"]])) + "\n"
 
     def test_inline_project_selection_applies_to_every_shift_and_publication(self):
         app = self.app(more_projects=True)
         self.assertEqual(self.preview(app)["excluded"], [])
-        self.assertEqual([entry["project"] for entry in self.preview(app)["entries"]], ["p1", "p1", "p2"])
+        first, second = [viber_quick_message.branch_key(pid, {}) for pid in ("p1", "p2")]
+        self.assertEqual([entry["branch"] for entry in self.preview(app)["entries"]], [first, first, second])
         self.assertEqual(self.message(app).count("🏗️ Έργο"), 2)
-        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.session_state[viber_quick_message.KEY] = {"excluded": [first]}
         app.run()
         self.assertNotIn("🏗️ Έργο", self.message(app))
         self.assertIn("🏗️ Δεύτερο έργο", self.message(app))
@@ -223,8 +226,7 @@ class ViberPageTests(unittest.TestCase):
         app.button(key="viber_sent_full").click().run()
         publication, = app.session_state.fixture_publications.values()
         snapshot = publication["snapshot"]
-        self.assertEqual(snapshot["scope"]["project_ids"], ["p2"])
-        self.assertFalse(snapshot["scope"]["all_projects"])
+        self.assertEqual(snapshot["scope"]["branch_keys"], [second])
         self.assertEqual([shift["label"] for shift in snapshot["shifts"].values()], ["Δεύτερο έργο"])
 
         today = app.date_input[0].value
@@ -260,7 +262,7 @@ class ViberPageTests(unittest.TestCase):
 
     def test_project_and_leave_filters_still_control_message(self):
         app = self.app()
-        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.session_state[viber_quick_message.KEY] = {"excluded": [viber_quick_message.branch_key("p1", {})]}
         app.run()
         self.assertFalse(app.exception)
         self.assertNotIn("🏗️", self.message(app))
@@ -339,15 +341,95 @@ class ViberPageTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.code), 0)
 
-    def test_checkbox_filters_do_not_create_false_cancellations_and_week_can_show_updates(self):
+    def test_checkbox_filters_do_not_create_false_cancellations_in_daily_or_weekly_view(self):
         app = self.app()
         app.button(key="viber_sent_full").click().run()
-        app.session_state[viber_quick_message.KEY] = {"excluded": ["p1"]}
+        app.session_state[viber_quick_message.KEY] = {"excluded": [viber_quick_message.branch_key("p1", {})]}
         app.run()
         self.assertEqual(len(app.code), 0)
         rows = app.session_state.assignments
         app.session_state["assignments"] = [{**row, "startTime": "10:00"} for row in rows]
         app.checkbox(key="viber_weekly_changes").set_value(True).run()
         self.assertFalse(app.exception)
+        self.assertEqual(len(app.code), 0)
+        app.session_state[viber_quick_message.KEY] = {"excluded": []}
+        app.run()
         self.assertIn("Ωράριο: *09:00 - 12:00* → *10:00 - 12:00*", app.code[0].value)
         self.assertTrue(app.button(key="viber_sent_changes").disabled)
+
+    def test_branch_filters_control_all_shifts_and_save_only_explicit_publications(self):
+        app = self.app(chain=True)
+        egnatia, tsimiski, no_address = [
+            viber_quick_message.branch_key(project, {"address": address})
+            for project, address in (("p1", "Εγνατία 10"), ("p1", "Τσιμισκή 20"), ("p2", ""))
+        ]
+        self.assertEqual([entry["branch"] for entry in self.preview(app)["entries"]],
+                         [egnatia, tsimiski, egnatia, no_address])
+        for excluded, counts in [([tsimiski], (2, 0)), ([egnatia], (0, 1)), ([], (2, 1))]:
+            app.session_state[viber_quick_message.KEY] = {"excluded": [no_address, *excluded]}
+            app.run()
+            message = self.message(app)
+            self.assertEqual((message.count("Εγνατία 10"), message.count("Τσιμισκή 20")), counts)
+            self.assertEqual(app.session_state.fixture_publications, {})
+
+        app.session_state[viber_quick_message.KEY] = {"excluded": [tsimiski, no_address]}
+        app.run()
+        app.button(key="viber_sent_full").click().run()
+        first, = app.session_state.fixture_publications.values()
+        self.assertEqual(first["snapshot"]["scope"]["branch_keys"], [egnatia])
+        rows = app.session_state.assignments
+        app.session_state["assignments"] = [{**row, "endTime": "12:30"} if row["endTime"] == "12:00" else row
+                                            for row in rows]
+        app.session_state[viber_quick_message.KEY] = {"excluded": []}
+        app.run()
+        self.assertIn("Εγνατία 10", app.code[0].value)
+        self.assertNotIn("Τσιμισκή 20", app.code[0].value)
+        app.session_state[viber_quick_message.KEY] = {"excluded": [egnatia]}
+        app.run()
+        self.assertEqual(len(app.code), 0)
+        self.assertEqual(next(iter(app.session_state.fixture_publications.values())), first)
+
+    def test_acknowledging_one_branch_preserves_the_other_branches_previous_shifts(self):
+        app = self.app(chain=True)
+        app.button(key="viber_sent_full").click().run()
+        original, = deepcopy(list(app.session_state.fixture_publications.values()))
+        rows = app.session_state.assignments
+        app.session_state["assignments"] = [{**row, "endTime": "12:30"} if row["endTime"] == "12:00" else row
+                                            for row in rows]
+        tsimiski = viber_quick_message.branch_key("p1", {"address": "Τσιμισκή 20"})
+        app.session_state[viber_quick_message.KEY] = {"excluded": [tsimiski]}
+        app.run()
+        self.assertIn("Εγνατία 10", app.code[0].value)
+        self.assertNotIn("Τσιμισκή 20", app.code[0].value)
+        app.button(key="viber_sent_changes").click().run()
+        corrected, = app.session_state.fixture_publications.values()
+        self.assertEqual(corrected["snapshot"]["scope"], original["snapshot"]["scope"])
+        app.session_state[viber_quick_message.KEY] = {"excluded": []}
+        app.run()
+        self.assertIn("Τσιμισκή 20", app.code[0].value)
+        self.assertNotIn("Εγνατία 10", app.code[0].value)
+
+    def test_legacy_project_scope_is_compared_as_a_project_when_all_its_branches_are_selected(self):
+        app = self.app(chain=True)
+        app.button(key="viber_sent_full").click().run()
+        publications = deepcopy(app.session_state.fixture_publications)
+        record, = publications.values()
+        snapshot = record["snapshot"]
+        snapshot["scope"] = {"all_projects": False, "project_ids": ["p1"], "include_leaves": True}
+        snapshot["shifts"] = {slot: shift for slot, shift in snapshot["shifts"].items() if shift["project_id"] == "p1"}
+        for shift in snapshot["shifts"].values():
+            del shift["branch_key"]
+        app.session_state.fixture_publications = publications
+        rows = app.session_state.assignments
+        app.session_state["assignments"] = [{**row, "endTime": "12:30"} if row["endTime"] == "12:00" else row
+                                            for row in rows]
+        app.run()
+        self.assertIn("Εγνατία 10", app.code[0].value)
+        self.assertIn("Τσιμισκή 20", app.code[0].value)
+        app.session_state[viber_quick_message.KEY] = {
+            "excluded": [viber_quick_message.branch_key("p1", {"address": "Εγνατία 10"})],
+        }
+        app.run()
+        self.assertEqual(len(app.code), 0)
+        self.assertTrue(any("παλιά κοινοποίηση" in element.value for element in app.caption))
+        self.assertEqual(app.session_state.fixture_publications, publications)

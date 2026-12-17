@@ -20,6 +20,7 @@ import placement_roles
 import placement_details
 import viber_changes
 today = date.today()
+chain = st.session_state.get("fixture_chain") or st.query_params.get("sites") == "chain"
 empty = {"id": "empty", "employeeId": "", "projectId": "p1", "date": today,
          "startTime": "09:00", "endTime": "12:00", "arrivalTime": "",
          "notes": "[Άδεια: Μαρία]"}
@@ -38,6 +39,17 @@ if st.session_state.get("fixture_more_projects") or st.query_params.get("project
         {**empty, "id": "second-project", "employeeId": "e2", "projectId": "p2",
          "startTime": "15:00", "endTime": "17:00", "notes": "Κλειδιά δεύτερου έργου"},
     ])
+if chain:
+    assignments = [
+        {**empty, "id": "egnatia-am", "employeeId": "e2",
+         "notes": placement_details.combine_notes("", {"address": "Εγνατία 10"})},
+        {**empty, "id": "tsimiski", "employeeId": "e3",
+         "notes": placement_details.combine_notes("", {"address": "Τσιμισκή 20"})},
+        {**empty, "id": "egnatia-pm", "employeeId": "e2", "startTime": "13:00", "endTime": "16:00",
+         "notes": placement_details.combine_notes("", {"address": "Εγνατία 10", "contact_phone": "2310 123456"})},
+        {**empty, "id": "no-address", "employeeId": "e3", "projectId": "p2", "notes": "",
+         "startTime": "15:00", "endTime": "17:00"},
+    ]
 st.session_state.setdefault("authenticated", True)
 st.session_state.setdefault("current_user", "Admin")
 st.session_state.setdefault("fixture_publications", {})
@@ -48,7 +60,7 @@ names = {"e1": "Μαρία", "e2": "Άννα", "e3": "Ελένη"}
 fake_utils = SimpleNamespace(
     supabase=object(),
     init_data_and_sync=lambda: None, setup_shared_ui=lambda **kwargs: None,
-    get_project_info=lambda pid: {"name": "Δεύτερο έργο" if pid == "p2" else "Έργο"},
+    get_project_info=lambda pid: {"name": "Δεύτερο έργο" if pid == "p2" else "EVEREST" if chain else "Έργο"},
     get_employee_name=lambda eid: names.get(eid, "Χωρίς Προσωπικό"),
 )
 
@@ -69,6 +81,6 @@ def save_publication(client, owner, day, snapshot, previous):
 
 path = root / "pages/3_Viber_Export.py"
 fake_changes = SimpleNamespace(load_publications=load_publications, save_publication=save_publication,
-                               message_blocks=viber_changes.message_blocks)
+                               compare_publication=viber_changes.compare_publication)
 with patch.dict(sys.modules, {"utils": fake_utils, "viber_changes": fake_changes}):
     exec(compile(path.read_text(), str(path), "exec"), globals())
