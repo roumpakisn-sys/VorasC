@@ -385,7 +385,9 @@ fake = SimpleNamespace(supabase=SimpleNamespace(table=lambda _: Query(), rpc=ren
     touch_app_sync_state=lambda: None, log_activity=lambda *args, **kwargs: None)
 with patch.dict('sys.modules', {'utils': fake}), patch.object(
     periodic_bar_updates, '_read_scope', side_effect=read_scope,
-), patch.object(gantt_helpers, 'get_local_today', return_value=date(2026, 12, 17)):
+), patch('periodic_email_export.render_download'), patch.object(
+    gantt_helpers, 'get_local_today', return_value=date(2026, 12, 17),
+):
     periodic_visits.render_management(True)
 '''
         app = AppTest.from_string(source).run()
