@@ -149,6 +149,7 @@ def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
         fields["nextstep-supervisor"] = supervisor
     elif variant == TRUEWORK:
         fields["truework-supervisor"] = supervisor
+        fields["truework-time"] = "" if cancelled else start
         fields["truework-phone"] = (group.get("ProjectDetails") or {}).get("contact_phone", "")
     else:
         fields["crew"] = ", ".join(staff)

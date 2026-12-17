@@ -128,9 +128,11 @@ h1 { margin: 0; font-size: clamp(1.12rem, 3vw, 1.55rem); }
 .manifest-register .entry { height: 7.3mm; }
 .manifest-register [data-worker-row] :is(textarea,.ink) { text-align: left; }
 .truework-background { display: block; width: 100%; height: 100%; }
-.truework-sheet .entry { position: absolute; font-size: 8pt; }
+.truework-sheet .entry { position: absolute; font-size: 11pt; }
 .truework-sheet .entry :is(input,textarea,.ink) { padding: .2mm .7mm; }
-.truework-sheet .entry:has([data-bind="date"]) { font-size: 7pt; }
+.truework-sheet .entry:has(input) .ink { white-space: pre; overflow-wrap: normal; }
+.truework-sheet .entry:has([data-bind="date"]) { font-size: 10pt; }
+.truework-time-label { top: 61.1%; left: 50.77%; font-size: 11pt; font-weight: 700; }
 .nextstep-logo {
     top: 5mm; left: 50%; width: 66mm; transform: translateX(-50%); filter: grayscale(1);
 }
@@ -334,11 +336,13 @@ function updateInk(input) {
     ink.textContent = input === crewInput ? crewNames().join(", ") : input.value;
     ink.style.fontSize = "";
     let size = parseFloat(getComputedStyle(ink).fontSize);
-    while (ink.scrollHeight > ink.clientHeight + 1 && size > 9.5) {
+    const fits = () => ink.scrollHeight <= ink.clientHeight + 1
+        && ink.scrollWidth <= ink.clientWidth + 1;
+    while (!fits() && size > 9.5) {
         size -= 0.35;
         ink.style.fontSize = size + "px";
     }
-    if (ink.scrollHeight <= ink.clientHeight + 1) return true;
+    if (fits()) return true;
     const rosterNumber = firstRosterPage?.id.replace("sheet-", "");
     if (input === crewInput && firstRosterPage.dataset.print === "true") {
         ink.textContent = "Βλ. φύλλο " + rosterNumber + " · " + crewNames().length + " εργαζόμενοι";
@@ -376,15 +380,20 @@ window.addEventListener("beforeprint", () => {
     entryFields().forEach(updateInk);
 });
 
+function reportFieldOverflow(input, status) {
+    status.textContent = "Το πεδίο «" + input.getAttribute("aria-label") + "» χρειάζεται συντομότερο κείμενο.";
+    input.focus();
+}
+
+function checkPrintableFields(inputs, status) {
+    const overflow = inputs.find(input => !updateInk(input));
+    if (overflow) reportFieldOverflow(overflow, status);
+    return !overflow;
+}
+
 printButton.addEventListener("click", () => {
-    for (const input of entryFields()) {
-        if (input.closest(".sheet").dataset.print !== "true") continue;
-        if (!updateInk(input)) {
-            printStatus.textContent = "Το πεδίο «" + input.getAttribute("aria-label") + "» χρειάζεται συντομότερο κείμενο.";
-            input.focus();
-            return;
-        }
-    }
+    const inputs = entryFields().filter(input => input.closest(".sheet").dataset.print === "true");
+    if (!checkPrintableFields(inputs, printStatus)) return;
     updatePrintSelection();
     window.print();
 });

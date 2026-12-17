@@ -5,7 +5,30 @@
     const sheet = document.querySelector(".truework-sheet");
     const artwork = sheet.querySelector(".truework-background");
 
-    async function createPdf() {
+    function textFits(input, font, size, width, height) {
+        const textWidth = text => font.widthOfTextAtSize(text, size);
+        if (!input.matches("textarea")) return textWidth(input.value) <= width;
+
+        let lineCount = 0;
+        for (const paragraph of input.value.split(/\r?\n/)) {
+            let line = "";
+            lineCount++;
+            for (const word of paragraph.trim().split(/\s+/)) {
+                if (textWidth(word) > width) return false;
+                const combined = line ? line + " " + word : word;
+                if (textWidth(combined) <= width) {
+                    line = combined;
+                } else {
+                    lineCount++;
+                    line = word;
+                }
+            }
+        }
+        // pdf-lib places multiline baselines 1.2 font heights apart.
+        return lineCount * font.heightAtSize(size) * 1.2 <= height;
+    }
+
+    async function createPdf(inputs) {
         const pdf = await PDFDocument.create();
         pdf.setTitle("Βεβαίωση Παράδοσης Έργου TRUEWORK");
         pdf.registerFontkit(fontkit);
@@ -29,31 +52,55 @@
         const bounds = sheet.getBoundingClientRect();
         const scaleX = width / bounds.width;
         const scaleY = height / bounds.height;
-        for (const input of sheet.querySelectorAll(".entry :is(input, textarea)")) {
+        const timeLabel = sheet.querySelector(".truework-time-label");
+        const labelBox = timeLabel.getBoundingClientRect();
+        page.drawText(timeLabel.textContent, {
+            x: (labelBox.left - bounds.left) * scaleX,
+            y: (bounds.bottom - labelBox.bottom) * scaleY + 2,
+            size: 11,
+            font,
+        });
+        for (const input of inputs) {
+            const box = input.parentElement.getBoundingClientRect();
+            const fieldWidth = box.width * scaleX;
+            const fieldHeight = box.height * scaleY;
+            const preferred = parseFloat(getComputedStyle(input.nextElementSibling).fontSize) * scaleY;
+            let size = Math.round(preferred * 100) / 100;
+            while (size > 7.25 && !textFits(input, font, size, fieldWidth - 2, fieldHeight - 2)) {
+                size = Math.max(7.25, size - 0.25);
+            }
+            if (!textFits(input, font, size, fieldWidth - 2, fieldHeight - 2)) {
+                reportFieldOverflow(input, status);
+                return null;
+            }
+
             const field = form.createTextField(input.getAttribute("aria-label"));
             if (input.matches("textarea")) field.enableMultiline();
             field.setText(input.value);
-            const box = input.parentElement.getBoundingClientRect();
             field.addToPage(page, {
                 x: (box.left - bounds.left) * scaleX,
                 y: (bounds.bottom - box.bottom) * scaleY,
-                width: box.width * scaleX,
-                height: box.height * scaleY,
+                width: fieldWidth,
+                height: fieldHeight,
                 borderWidth: 0,
+                borderColor: undefined,
                 backgroundColor: undefined,
                 font,
             });
-            field.setFontSize(input.dataset.bind === "date" ? 7 : 8);
+            field.setFontSize(size);
         }
         form.updateFieldAppearances(font);
         return pdf.save();
     }
 
     button.addEventListener("click", async () => {
+        const inputs = entryFields(sheet);
+        if (!checkPrintableFields(inputs, status)) return;
         button.disabled = true;
         status.textContent = "Δημιουργία PDF…";
         try {
-            const data = await createPdf();
+            const data = await createPdf(inputs);
+            if (!data) return;
             const link = document.createElement("a");
             link.href = URL.createObjectURL(new Blob([data], {type: "application/pdf"}));
             link.download = "Βεβαίωση_Παράδοσης_Έργου_TRUEWORK.pdf";

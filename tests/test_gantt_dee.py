@@ -117,6 +117,13 @@ class GlobeFormTests(unittest.TestCase):
         self.assertEqual(data["fields"]["manifest-supervisor"], "Δοκιμή Επόπτη")
         self.assertEqual([row[0] for row in data["workers"]], [person["name"] for person in people.values()])
 
+    def test_truework_prefills_start_time_except_for_cancelled_work(self):
+        for cancelled, expected in ((False, "07:00"), (True, "")):
+            with self.subTest(cancelled=cancelled):
+                group = {**self.bar, "is_cancelled": cancelled}
+                data = gantt_dee.prefill(group, self.people, gantt_dee.TRUEWORK)
+                self.assertEqual(data["fields"]["truework-time"], expected)
+
     def test_truework_has_a_fillable_pdf_download_alongside_printing(self):
         for variant in gantt_dee.TITLES:
             with self.subTest(variant=variant):
