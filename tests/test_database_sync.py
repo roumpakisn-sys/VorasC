@@ -264,8 +264,8 @@ class PageInitializationTests(unittest.TestCase):
         original_index = self.state.assignments_by_date
         self.visit_page()
         self.assertIs(self.state.assignments_by_date, original_index)
-        self.cleanup_duplicates.assert_called_once()
-        self.cleanup_projects.assert_called_once()
+        self.cleanup_duplicates.assert_not_called()
+        self.cleanup_projects.assert_not_called()
         self.assertEqual(self.database.sync_data_incremental.call_count, 2)
 
     def test_incoming_changes_are_normalized_and_reindexed_on_navigation(self):
@@ -280,15 +280,19 @@ class PageInitializationTests(unittest.TestCase):
         self.assertEqual(self.state.assignments_by_date, {
             date(2026, 11, 20): [{"id": "added", "date": date(2026, 11, 20)}],
         })
-        self.assertEqual(self.cleanup_duplicates.call_count, 2)
+        self.cleanup_duplicates.assert_not_called()
 
-    def test_project_merges_schedule_one_follow_up_cleanup(self):
+    def test_navigation_never_runs_legacy_project_merge_or_shift_cleanup(self):
+        self.state.projects = [{"id": "p1", "name": "Έργο"}, {"id": "p2", "name": "Έργο"}]
+        original_projects = self.state.projects
         self.cleanup_projects.side_effect = lambda: self.state.update(projects=[{"id": "kept"}])
         self.visit_page()
-        self.cleanup_projects.side_effect = None
         self.visit_page()
         self.visit_page()
-        self.assertEqual(self.cleanup_duplicates.call_count, 2)
+        self.cleanup_projects.assert_not_called()
+        self.cleanup_duplicates.assert_not_called()
+        self.assertIs(self.state.projects, original_projects)
+        self.assertEqual(set(self.state.proj_map), {"p1", "p2"})
         self.assertFalse(self.state.data_dirty)
 
 
@@ -315,8 +319,8 @@ class PageInitializationTests(unittest.TestCase):
         self.database.sync_data_incremental.return_value = True
         self.visit_page()
         self.assertEqual(self.state.verified_sync_snapshot_for_user, "test-user")
-        self.cleanup_duplicates.assert_called_once()
-        self.cleanup_projects.assert_called_once()
+        self.cleanup_duplicates.assert_not_called()
+        self.cleanup_projects.assert_not_called()
         self.auto_extend.assert_called_once()
         self.visit_page()
         self.database.sync_data_incremental.assert_called_with()
@@ -337,6 +341,6 @@ class PageInitializationTests(unittest.TestCase):
         self.assertTrue(self.state.data_dirty)
         self.database.sync_data_incremental.return_value = True
         self.visit_page()
-        self.cleanup_duplicates.assert_called_once()
-        self.cleanup_projects.assert_called_once()
+        self.cleanup_duplicates.assert_not_called()
+        self.cleanup_projects.assert_not_called()
         self.auto_extend.assert_called_once()

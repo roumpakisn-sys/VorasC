@@ -1,164 +1,163 @@
-import threading
-import uuid
-from datetime import datetime
+"""Read-only review of possible duplicates; never delete or merge by inference.
 
-import streamlit as st
+An assignment ID can be referenced by attendance/history, and an identical
+project name is not proof of an identical site. Automatic maintenance must
+never rewrite IDs, delete rows, or replace the session's confirmed snapshot.
+"""
+from collections import defaultdict
+
+from availability_rules import as_day, mins
+import placement_details
 
 
-def cleanup_duplicates():
-    """Ο Σιωπηλός Καθαριστής: Εξολοθρεύει τα 'Φαντάσματα' με 100% ασφάλεια τύπων."""
-    import utils
+def _id(value):
+    return str(value) if value is not None else ""
 
-    if not st.session_state.get('assignments'):
-        return
 
-    seen_signatures = set()
-    duplicates_to_kill = []
-    clean_assignments = []
+def _time_label(minutes):
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
-    for a in st.session_state.get('assignments', []):
-        if not isinstance(a, dict):
+
+def _address(notes):
+    return placement_details.split_notes(notes if isinstance(notes, str) else "")[1]["address"]
+
+
+def duplicate_active_slots(assignments):
+    """Report distinct active, staffed IDs sharing the database's slot identity.
+
+    Cancelled history, empty bars, and a repeated copy of the same ID are not
+    active duplicate assignments. Different notes never justify deletion.
+    """
+    slots = defaultdict(dict)
+    for row in assignments:
+        if not isinstance(row, dict) or row.get("is_cancelled"):
             continue
+        row_id, project, employee = (_id(row.get(key)) for key in ("id", "projectId", "employeeId"))
+        day = as_day(row.get("date"))
+        start, end = (mins(value.strip() if isinstance(value, str) else value)
+                      for value in (row.get("startTime"), row.get("endTime")))
+        if not all(value.strip() for value in (row_id, project, employee)):
+            continue
+        if day is None or start is None or end is None or start == end:
+            continue
+        slots[(day, project, employee, start, end)][row_id] = row.get("notes")
+    duplicates = sorted((slot, entries) for slot, entries in slots.items() if len(entries) > 1)
+    return [
+        {"date": day, "project_id": project, "employee_id": employee,
+         "start": _time_label(start), "end": _time_label(end),
+         "ids": tuple(sorted(entries)),
+         "addresses": tuple(sorted({_address(notes) for notes in entries.values()} - {""}))}
+        for (day, project, employee, start, end), entries in duplicates
+    ]
 
-        sig = (
-            str(a.get('date', '')),
-            str(a.get('projectId', '')),
-            str(a.get('employeeId', '')),
-            str(a.get('startTime', ''))[:5] if a.get('startTime') else "",
-            str(a.get('endTime', ''))[:5] if a.get('endTime') else "",
-            str(a.get('notes', '')),
-        )
 
-        if sig in seen_signatures:
-            duplicates_to_kill.append(a)
-        else:
-            seen_signatures.add(sig)
-            clean_assignments.append(a)
+def homonymous_projects(projects):
+    """Same normalized name, different project IDs: candidates for review only."""
+    groups = defaultdict(dict)
+    for row in projects:
+        if not isinstance(row, dict):
+            continue
+        project_id = _id(row.get("id"))
+        name = str(row.get("name") or "").strip()
+        if project_id.strip() and name:
+            groups[name.casefold()][project_id] = name
+    return [
+        tuple({"id": project_id, "name": name} for project_id, name in sorted(entries.items()))
+        for _, entries in sorted(groups.items()) if len(entries) > 1
+    ]
 
-    if duplicates_to_kill:
-        st.session_state.assignments = clean_assignments
-        st.session_state.data_dirty = True
-        dup_ids = [d['id'] for d in duplicates_to_kill if d.get('id')]
 
-        if utils.supabase and dup_ids:
-            def delete_ghosts():
-                chunk_size = 100
-                for i in range(0, len(dup_ids), chunk_size):
-                    chunk = dup_ids[i:i + chunk_size]
-                    try:
-                        utils.supabase.table('assignments').delete().in_('id', chunk).execute()
-                        for rec_id in chunk:
-                            utils.track_deletion('assignments', rec_id)
-                    except Exception:
-                        pass
+def project_review_rows(project_groups, assignments, patterns):
+    """Show references and known addresses without changing any of them."""
+    candidates = {project["id"] for group in project_groups for project in group}
+    active, cancelled, series = defaultdict(set), defaultdict(set), defaultdict(set)
+    addresses = defaultdict(set)
+    for row in assignments:
+        if not isinstance(row, dict):
+            continue
+        project_id = _id(row.get("projectId"))
+        if project_id not in candidates:
+            continue
+        if row_id := _id(row.get("id")):
+            (cancelled if row.get("is_cancelled") else active)[project_id].add(row_id)
+        if address := _address(row.get("notes")):
+            addresses[project_id].add(address)
 
-                try:
-                    now_utc = datetime.utcnow().isoformat() + "Z"
-                    log_entry = {
-                        "id": str(uuid.uuid4()),
-                        "timestamp": now_utc,
-                        "username": "Σύστημα (Καθαριστής)",
-                        "action_type": "ΕΚΚΑΘΑΡΙΣΗ",
-                        "table_name": "assignments",
-                        "details": f"Διαγράφηκαν {len(dup_ids)} διπλότυπες βάρδιες",
-                    }
-                    utils.supabase.table("activity_logs").insert(log_entry).execute()
-                except Exception:
-                    pass
+    from periodic_visits import get_targets, task_address
+    targets = []
+    for pattern in patterns:
+        if not isinstance(pattern, dict):
+            continue
+        project_id = _id(pattern.get("projectId"))
+        if project_id not in candidates:
+            continue
+        if (pattern_id := _id(pattern.get("id"))).strip():
+            series[project_id].add(pattern_id)
+            targets.append(pattern)
+    for task in get_targets(targets):
+        if address := task_address(task):
+            addresses[_id(task["project_id"])].add(address)
 
-            threading.Thread(target=delete_ghosts, daemon=True).start()
+    return [
+        {"Έργο": project["name"], "ID έργου": project_id,
+         "Ενεργές εγγραφές": len(active[project_id]), "Ακυρωμένες εγγραφές": len(cancelled[project_id]),
+         "Περιοδικές / επαναλήψεις": len(series[project_id]),
+         "Γνωστές διευθύνσεις": " · ".join(sorted(addresses[project_id]))}
+        for group in project_groups for project in group for project_id in (project["id"],)
+    ]
+
+
+def build_review(assignments, projects, patterns, employees):
+    """Build the complete read-only report once per confirmed chart snapshot."""
+    duplicates = duplicate_active_slots(assignments)
+    project_groups = homonymous_projects(projects)
+    shift_rows = []
+    if duplicates:
+        project_names = {_id(p.get("id")): p.get("name") for p in projects if isinstance(p, dict)}
+        employee_names = {_id(e.get("id")): e.get("name") for e in employees if isinstance(e, dict)}
+        shift_rows = [
+            {"Ημερομηνία": item["date"].strftime("%d/%m/%Y"),
+             "Έργο": project_names.get(item["project_id"]) or item["project_id"],
+             "Εργαζόμενος": employee_names.get(item["employee_id"]) or item["employee_id"],
+             "Ωράριο": f'{item["start"]}–{item["end"]}',
+             "Ενεργές εγγραφές": len(item["ids"]),
+             "Διευθύνσεις": " · ".join(item["addresses"]),
+             "ID εγγραφών": " · ".join(item["ids"])}
+            for item in duplicates
+        ]
+    return {
+        "shift_rows": shift_rows,
+        "project_groups": len(project_groups),
+        "project_rows": project_review_rows(project_groups, assignments, patterns) if project_groups else [],
+    }
+
+
+def draw_review(review):
+    """Identical conditional, read-only indicators in Management and Gantt."""
+    import streamlit as st
+
+    if shift_rows := review["shift_rows"]:
+        with st.expander(f"⚠️ Πιθανές διπλές ενεργές βάρδιες ({len(shift_rows)})"):
+            st.caption("Έλεγχος του φορτωμένου προγράμματος μόνο για ενημέρωση. Δεν διαγράφηκε ή τροποποιήθηκε καμία βάρδια.")
+            st.dataframe(shift_rows, hide_index=True, width="stretch")
+    if review["project_groups"]:
+        with st.expander(f'⚠️ Ομώνυμα έργα προς έλεγχο ({review["project_groups"]} ομάδες)'):
+            st.caption("Το ίδιο όνομα δεν σημαίνει ίδιο υποκατάστημα. Δεν έγινε αυτόματη συγχώνευση ή διαγραφή.")
+            st.dataframe(review["project_rows"], hide_index=True, width="stretch")
+
+
+def render_review(assignments, projects, patterns, employees):
+    """Management's normal read-only panel; no UI on a clean snapshot."""
+    draw_review(build_review(assignments, projects, patterns, employees))
+
+
+# Compatibility with old imports or already-open sessions. These former
+# write paths are now strictly read-only, even if an old caller invokes them.
+def cleanup_duplicates():
+    import streamlit as st
+    return duplicate_active_slots(st.session_state.get("assignments", ()))
 
 
 def cleanup_projects():
-    """Συγχωνεύει τα διπλά έργα με προστασία από None."""
-    import utils
-
-    if not st.session_state.get('projects'):
-        return
-
-    name_map = {}
-    projects_to_kill = []
-    projects_to_keep = []
-    id_remap = {}
-
-    for p in st.session_state.get('projects', []):
-        if not isinstance(p, dict):
-            continue
-
-        name_lower = str(p.get('name') or '').strip().lower()
-
-        if not name_lower:
-            projects_to_keep.append(p)
-            continue
-
-        if name_lower in name_map:
-            keep_id = name_map[name_lower]
-            projects_to_kill.append(p)
-            pid = p.get('id')
-            if pid:
-                id_remap[pid] = keep_id
-        else:
-            pid = p.get('id')
-            if pid:
-                name_map[name_lower] = pid
-            projects_to_keep.append(p)
-
-    if projects_to_kill:
-        st.session_state.projects = projects_to_keep
-
-        assignments_to_update = []
-        for a in st.session_state.get('assignments', []):
-            if isinstance(a, dict) and a.get('projectId') in id_remap:
-                a['projectId'] = id_remap[a['projectId']]
-                assignments_to_update.append(a)
-
-        patterns_to_update = []
-        for pat in st.session_state.get('recurring_patterns', []):
-            if isinstance(pat, dict) and pat.get('projectId') in id_remap:
-                pat['projectId'] = id_remap[pat['projectId']]
-                patterns_to_update.append(pat)
-
-        st.session_state.data_dirty = True
-
-        if utils.supabase:
-            def merge_db():
-                for a in assignments_to_update:
-                    if a.get('id'):
-                        try:
-                            utils.supabase.table('assignments').update({'projectId': a['projectId']}).eq('id', a['id']).execute()
-                        except Exception:
-                            pass
-
-                for pat in patterns_to_update:
-                    if pat.get('id'):
-                        try:
-                            utils.supabase.table('recurring_patterns').update({'projectId': pat['projectId']}).eq('id', pat['id']).execute()
-                        except Exception:
-                            pass
-
-                chunk_size = 100
-                del_ids = [p['id'] for p in projects_to_kill if p.get('id')]
-                for i in range(0, len(del_ids), chunk_size):
-                    try:
-                        chunk = del_ids[i:i + chunk_size]
-                        utils.supabase.table('projects').delete().in_('id', chunk).execute()
-                        for rec_id in chunk:
-                            utils.track_deletion('projects', rec_id)
-                    except Exception:
-                        pass
-
-                try:
-                    now_utc = datetime.utcnow().isoformat() + "Z"
-                    log_entry = {
-                        "id": str(uuid.uuid4()),
-                        "timestamp": now_utc,
-                        "username": "Σύστημα (Καθαριστής)",
-                        "action_type": "ΕΚΚΑΘΑΡΙΣΗ",
-                        "table_name": "projects",
-                        "details": f"Συγχωνεύτηκαν {len(projects_to_kill)} διπλότυπα έργα",
-                    }
-                    utils.supabase.table("activity_logs").insert(log_entry).execute()
-                except Exception:
-                    pass
-
-            threading.Thread(target=merge_db, daemon=True).start()
+    import streamlit as st
+    return homonymous_projects(st.session_state.get("projects", ()))

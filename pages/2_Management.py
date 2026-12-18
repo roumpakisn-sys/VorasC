@@ -108,6 +108,9 @@ st.markdown('<div id="is_editing_flag" style="display:none;"></div>', unsafe_all
 if menu == "Διαχείριση Έργων":
     st.title("🏗️ Έργα")
     if is_full_admin:
+        from maintenance import render_review
+        render_review(st.session_state.get("assignments", ()), st.session_state.get("projects", ()),
+                      st.session_state.get("recurring_patterns", ()), st.session_state.get("employees", ()))
         with st.expander("Νέο Έργο"):
             with st.form("new_project_form", clear_on_submit=True):
                 p_name = st.text_input("Όνομα Έργου")
