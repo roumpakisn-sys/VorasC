@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import json
 from unittest.mock import patch
 
 from stadium_calendar import CalendarEntry, CalendarFeed, decode_calendar, encode_calendar, publish_calendar
@@ -61,3 +62,40 @@ class StadiumCalendarTests(unittest.TestCase):
         with patch("stadium_calendar._read_published", return_value=entries), \
                 patch("stadium_calendar.ScheduleCache.get", return_value=({CUP: backup, LEAGUE: league_update}, (CUP,))):
             self.assertEqual(CalendarFeed().get(), ({CUP: self.cup, LEAGUE: league_update}, (CUP,)))
+
+
+    def test_legacy_calendar_does_not_restore_unverified_league_and_roundtrip_conflicts(self):
+        old = json.loads(encode_calendar(self.entries))
+        old["version"] = 1
+        self.assertEqual(decode_calendar(json.dumps(old)), {CUP: self.entries[CUP]})
+        conflicting = Schedule(2026, (Fixture(date(2027, 1, 10), "", "Αντίπαλος", "",
+                                               conflicting_times=("19:00", "20:15")),))
+        current = {LEAGUE: CalendarEntry(conflicting, self.now)}
+        self.assertEqual(decode_calendar(encode_calendar(current)), current)
+
+    def test_fresh_club_only_cup_update_not_discarded_when_epo_unavailable(self):
+        fresh = Fixture(date(2027, 1, 20), "20:15", "ΑΕΚ", "Προημιτελικά")
+        club = Schedule(2026, (fresh,), from_backup=True, club_only=True)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "stadium-calendar.json"
+            path.write_text(encode_calendar(self.entries), encoding="utf-8")
+            with patch("stadium_calendar.ScheduleCache.get", return_value=({CUP: club}, (CUP,))):
+                publish_calendar(path)
+                updated = decode_calendar(path.read_bytes())
+        self.assertEqual(updated[CUP].schedule.fixtures, (*self.cup.fixtures, fresh))
+        self.assertTrue(updated[CUP].schedule.from_backup)
+        self.assertEqual(updated[LEAGUE], self.entries[LEAGUE])
+        with patch("stadium_calendar._read_published", return_value=self.entries), \
+                patch("stadium_calendar.ScheduleCache.get", return_value=({CUP: club}, (CUP,))):
+            schedules, failed = CalendarFeed().get(refresh=True)
+        self.assertEqual(schedules[CUP].fixtures, (*self.cup.fixtures, fresh))
+        self.assertIn(CUP, failed)
+
+    def test_failed_live_cache_does_not_override_newer_published_card(self):
+        current = Schedule(2026, (Fixture(date(2027, 1, 10), "21:00", "Αντίπαλος", ""),))
+        entries = {CUP: self.entries[CUP], LEAGUE: CalendarEntry(current, self.now)}
+        with patch("stadium_calendar._read_published", return_value=entries), \
+                patch("stadium_calendar.ScheduleCache.get", return_value=({LEAGUE: self.league}, (LEAGUE,))):
+            schedules, failed = CalendarFeed().get(refresh=True)
+        self.assertEqual(schedules[LEAGUE], current)
+        self.assertIn(LEAGUE, failed)

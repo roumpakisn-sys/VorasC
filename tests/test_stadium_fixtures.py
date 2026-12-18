@@ -1,6 +1,6 @@
 import ast
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from pathlib import Path
 from types import SimpleNamespace
@@ -44,6 +44,56 @@ class StadiumFixturesTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             fixtures.parse_schedule("<html><p>Προσωρινά μη διαθέσιμο</p></html>")
+
+    def test_league_only_aris_home_at_the_stadium_and_conflicting_times_one_card(self):
+        day = date(2026, 12, 20)
+        stadium = "Κλεάνθης Βικελίδης"
+        html = (card("20 Δεκεμβρίου 2026 19:00", stadium, away="Α.Ε.Κ.")
+                + card("20 Δεκεμβρίου 2026 20:15", stadium, away="ΠΑΕ ΑΕΚ")
+                + card("20 Δεκεμβρίου 2026 19:00", stadium, away="Α.Ε.Κ.")
+                + card("22 Δεκεμβρίου 2026 18:00", stadium, home="Άλλη ομάδα", away="ΑΡΗΣ")
+                + card("23 Δεκεμβρίου 2026 18:00", "Άλλο γήπεδο", away="ΠΑΟΚ"))
+        schedule = fixtures.parse_schedule(html)
+        self.assertEqual(len(schedule.fixtures), 1)
+        rows = fixtures.match_rows([], {"Πρωτάθλημα": schedule}, day, date.max)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["kickoff"], "")
+        self.assertEqual(rows[0]["conflicting_times"], ("19:00", "20:15"))
+        self.assertEqual(tracking.published_shift_hours(rows), {})
+        self.assertEqual(tracking.published_shift_hours(fixtures.match_rows([], {
+            "Πρωτάθλημα": fixtures.parse_schedule(card("20 Δεκεμβρίου 2026 20:15", stadium, away="Α.Ε.Κ."))
+        }, day, date.max)), {(day, "ΑΡΗΣ ΑΕΚ"): ("18:15", "22:15")})
+
+        page = Path(__file__).resolve().parents[1] / "pages" / "11_ΑΡΗΣ_ΓΗΠΕΔΟ.py"
+        render = next(node for node in ast.parse(page.read_text(encoding="utf-8")).body
+                      if isinstance(node, ast.FunctionDef) and node.name == "render_match_list")
+        ui = MagicMock()
+        ui.columns.return_value = (ui, ui)
+        ui.button.return_value = False
+        env = dict(date=date, escape=escape, st=ui, tracking=tracking)
+        exec(compile(ast.Module(body=[render], type_ignores=[]), str(page), "exec"), env)
+        env["render_match_list"](rows, {day: (tracking.MATCH_NO_SHIFT, None)}, {}, "upcoming")
+        self.assertEqual(len(ui.html.call_args_list), 1)
+        self.assertIn("Ώρα προς επιβεβαίωση (19:00 / 20:15)", ui.html.call_args.args[0])
+        self.assertEqual([call.args[0] for call in ui.button.call_args_list], [tracking.MATCH_NO_SHIFT])
+        self.assertIn("η βάρδια δεν αλλάζει", ui.caption.call_args.args[0])
+
+    def test_same_round_different_dates_pending_not_duplicate(self):
+        stadium = "Κλεάνθης Βικελίδης"
+        schedule = fixtures.parse_schedule(
+            card("20 Δεκεμβρίου 2026 19:00", stadium, away="ΑΕΚ")
+            + card("21 Δεκεμβρίου 2026 20:15", stadium, away="ΑΕΚ")
+        )
+        self.assertEqual(len(schedule.fixtures), 1)
+        self.assertEqual(fixtures.match_rows([], {"Πρωτάθλημα": schedule}, date(2026, 12, 1), date.max), [])
+        pending = fixtures.pending_match_rows({"Πρωτάθλημα": schedule})
+        self.assertEqual(pending[0]["conflicting_dates"], ("2026-12-20", "2026-12-21"))
+
+    def test_contradictory_home_status_fails_closed(self):
+        stadium = "Κλεάνθης Βικελίδης"
+        html = (card("20 Δεκεμβρίου 2026 19:00", stadium, away="ΑΕΚ")
+                + card("20 Δεκεμβρίου 2026 19:00", stadium, home="ΑΕΚ", away="ΑΡΗΣ"))
+        self.assertEqual(fixtures.parse_schedule(html).fixtures, ())
 
     def test_published_rescheduling_replaces_seeded_date_but_keeps_other_seasons(self):
         official = fixtures.parse_schedule(card("30 Νοεμβρίου 2026 <br>19:00", "Κλεάνθης Βικελίδης"))
@@ -132,6 +182,12 @@ class StadiumFixturesTests(unittest.TestCase):
                    deleted_match_shift_ids=lambda _: set(), utils=SimpleNamespace(save_assignment_batch=save),
                    st=SimpleNamespace(success=Mock()))
         exec(compile(ast.Module(body=[sync], type_ignores=[]), str(page), "exec"), env)
+        conflicting = fixtures.parse_schedule(
+            card("20 Δεκεμβρίου 2026 19:00", "Κλεάνθης Βικελίδης", away="Α.Ε.Κ.")
+            + card("20 Δεκεμβρίου 2026 20:15", "Κλεάνθης Βικελίδης", away="Α.Ε.Κ.")
+        )
+        self.assertEqual(env["sync_match_shift_hours"](scheduled, groups, {"Πρωτάθλημα": conflicting}, ()), set())
+        save.assert_not_called()
         self.assertEqual(env["sync_match_shift_hours"](scheduled, groups, {"Κύπελλο": cup, "Πρωτάθλημα": league}, ()), set(scheduled) - {date(2026, 12, 2)})
         self.assertEqual([call.args for call in save.call_args_list], expected)
 
@@ -269,3 +325,51 @@ class StadiumFixturesTests(unittest.TestCase):
             date(2026, 12, 24), "16:00", "ΠΑΕ ΑΡΗΣ", "ΠΑΕ ΝΙΚΗ ΒΟΛΟΥ 1924", "Άλλο γήπεδο", "Play offs",
         )
         self.assertEqual(stadium_cup.merge_cup_schedule([current]).fixtures, ())
+
+    def test_cup_tables_disagree_without_confirmation_and_notice_resolves(self):
+        stadium = stadium_cup.VENUE
+        day = date(2027, 1, 20)
+        first = stadium_cup.CupMatch(day, "19:00", "ΠΑΕ ΑΡΗΣ", "ΠΑΕ ΑΕΚ", stadium, "Προημιτελικά")
+        second = stadium_cup.CupMatch(day, "20:15", "ΑΡΗΣ", "Α.Ε.Κ.", stadium, "Προημιτελικά")
+        result = stadium_cup.merge_cup_schedule([first, second])
+        rows = fixtures.match_rows([], {"Κύπελλο": result}, day, day + timedelta(days=1))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["conflicting_times"], ("19:00", "20:15"))
+        result = stadium_cup.merge_cup_schedule([first, second], notices=([second],))
+        rows = fixtures.match_rows([], {"Κύπελλο": result}, day, day + timedelta(days=1))
+        self.assertEqual(rows[0]["kickoff"], "20:15")
+        self.assertEqual(rows[0]["other_reported_times"], ("19:00",))
+        result = stadium_cup.merge_cup_schedule([second], notices=([second], [first]))
+        rows = fixtures.match_rows([], {"Κύπελλο": result}, day, day + timedelta(days=1))
+        self.assertEqual(rows[0]["kickoff"], "20:15")
+        self.assertNotIn("other_reported_times", rows[0])
+
+    def test_club_cup_data_supplements_epo_and_excludes_away_even_when_epo_down(self):
+        stadium = stadium_cup.VENUE
+        day = date(2027, 1, 20)
+        first = stadium_cup.CupMatch(date(2026, 12, 23), "15:00", "ΑΡΗΣ", "Νίκη Βόλου", stadium, "Play offs")
+        club_html = (card("20 Ιανουαρίου 2027 20:15", stadium, away="ΑΕΚ", stage="Προημιτελικά")
+                     + card("21 Ιανουαρίου 2027 19:00", stadium, home="ΠΑΟΚ", away="ΑΡΗΣ", stage="Προημιτελικά"))
+        club = fixtures.parse_schedule(club_html)
+        official = stadium_cup.merge_cup_schedule([first], club_schedule=club)
+        self.assertEqual([(f.date, f.opponent) for f in official.fixtures], [
+            (first.day, first.away), (day, "ΑΕΚ")])
+        previous = stadium_cup.merge_cup_schedule([first])
+        def fetch(url):
+            if url == stadium_cup.CLUB_URL:
+                return url, club_html
+            raise TimeoutError
+        fallback = stadium_cup.fetch_cup_schedule(fetch)
+        self.assertTrue(fallback.club_only)
+        self.assertTrue(fallback.from_backup)
+        combined = fixtures.retain_verified(previous, fallback)
+        self.assertEqual([(f.date, f.opponent) for f in combined.fixtures], [
+            (first.day, first.away), (day, "ΑΕΚ")])
+
+    def test_official_away_evidence_cannot_reintroduce_static_cup_match(self):
+        away = stadium_cup.CupMatch(date(2026, 12, 23), "15:00", "Νίκη Βόλου", "ΑΡΗΣ",
+                                    stadium_cup.VENUE, "Play offs")
+        self.assertEqual(stadium_cup.merge_cup_schedule([away]).fixtures, ())
+        club = fixtures.parse_schedule(card("23 Δεκεμβρίου 2026 15:00", stadium_cup.VENUE,
+                                            home="Νίκη Βόλου", away="ΑΡΗΣ", stage="Play offs"))
+        self.assertEqual(stadium_cup.cup_backup(club).fixtures, ())
