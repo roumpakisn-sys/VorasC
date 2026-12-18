@@ -38,6 +38,8 @@ else:
     st.session_state["emp_map"] = {
         "e1": {"name": "Δοκιμή Α"},
         "e2": {"name": "Δοκιμή Β"},
+        "e3": {"name": "Δοκιμή Γάμμα"},
+        "e4": {"name": "Παλαιός Γάμμα", "status": "Ανενεργός"},
     }
     group = {
         "Project": "ΜΑΣΟΥΤΗΣ (259)" if variant == gantt_dee.MASOUTIS else "Δοκιμή",

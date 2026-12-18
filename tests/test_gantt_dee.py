@@ -124,14 +124,30 @@ class GlobeFormTests(unittest.TestCase):
                 data = gantt_dee.prefill(group, self.people, gantt_dee.TRUEWORK)
                 self.assertEqual(data["fields"]["truework-time"], expected)
 
-    def test_truework_prefills_each_supervisor_on_its_own_line(self):
+    def test_truework_prefills_distinct_bar_workers_on_separate_lines(self):
+        data = gantt_dee.prefill(self.bar, self.people, gantt_dee.TRUEWORK)
+        self.assertEqual(data["fields"]["truework-supervisor"], "Δοκιμή Α\nΔοκιμή Β")
+        self.assertEqual(data["supervisor"], "Δοκιμή Επόπτη")
+        # A different bar takes its own crew, even for the same project.
+        group = {**self.bar, "EmployeeIds": ["e2"]}
+        self.assertEqual(gantt_dee.prefill(group, self.people, gantt_dee.TRUEWORK)
+                         ["fields"]["truework-supervisor"], "Δοκιμή Β")
+        page = gantt_dee.editor_html(self.bar, self.people, gantt_dee.TRUEWORK)
+        payload = re.search(r'<script type="application/json" id="dee-prefill">(.*?)</script>', page, re.S)
+        self.assertEqual(json.loads(payload[1])["fields"]["truework-supervisor"], "Δοκιμή Α\nΔοκιμή Β")
+        self.assertIn('<textarea rows="4" data-bind="truework-supervisor" data-worker-name data-staff-lines', page)
+
+    def test_truework_without_workers_retains_the_supervisor_default(self):
         names = "Άννα Σταυρίδου, Μαρία Παπαδοπούλου; Νίκος Γεωργίου"
-        group = {**self.bar, "SupportRoles": {"supervisor": names}}
+        group = {**self.bar, "EmployeeIds": ["", "unknown"], "SupportRoles": {"supervisor": names}}
         data = gantt_dee.prefill(group, self.people, gantt_dee.TRUEWORK)
         self.assertEqual(data["fields"]["truework-supervisor"],
                          "Άννα Σταυρίδου\nΜαρία Παπαδοπούλου\nΝίκος Γεωργίου")
         page = gantt_dee.editor_html(group, self.people, gantt_dee.TRUEWORK)
         self.assertIn('<textarea rows="4" data-bind="truework-supervisor" data-worker-name data-staff-lines', page)
+        empty = {**group, "SupportRoles": {}}
+        self.assertEqual(gantt_dee.prefill(empty, self.people, gantt_dee.TRUEWORK)
+                         ["fields"]["truework-supervisor"], "")
 
     def test_truework_has_a_fillable_pdf_download_alongside_printing(self):
         for variant in gantt_dee.TITLES:
@@ -184,3 +200,5 @@ class GlobeFormTests(unittest.TestCase):
                 data = gantt_dee.prefill(group, people, variant)
                 self.assertEqual(set(data["activeNames"]), {"Δοκιμή Α", "Δοκιμή Β", "Νέος"})
                 self.assertEqual([row[0] for row in data["workers"]], ["Δοκιμή Α", "Παλαιός"])
+                if variant == gantt_dee.TRUEWORK:
+                    self.assertEqual(data["fields"]["truework-supervisor"], "Δοκιμή Α\nΠαλαιός")
