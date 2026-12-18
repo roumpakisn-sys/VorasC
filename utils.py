@@ -89,20 +89,31 @@ def touch_app_sync_state():
     except Exception as e:
         print(f"App sync state touch failed: {e}")
 
-def fetch_paginated(table):
-    if not supabase: return []
+def fetch_paginated(table, *, strict=False):
+    """Strict snapshot callers must never receive a silently truncated list."""
+    if not supabase:
+        if strict:
+            raise RuntimeError("Database client unavailable")
+        return []
     all_rows = []
     offset = 0
     limit = 1000
     while True:
         try:
-            data = supabase.table(table).select("*").range(offset, offset + limit - 1).execute().data
+            query = supabase.table(table).select("*")
+            if strict:
+                query = query.order("id")
+            data = query.range(offset, offset + limit - 1).execute().data
+            if strict and not isinstance(data, list):
+                raise ValueError(f"Invalid snapshot response for {table}")
             if data:
                 all_rows.extend(data)
             if not data or len(data) < limit:
                 break
             offset += limit
         except Exception:
+            if strict:
+                raise
             break
     return all_rows
 
@@ -253,12 +264,9 @@ def to_timestamp(iso_str):
     except Exception: return 0.0
 
 def get_db_current_time():
-    if not supabase: return datetime.utcnow().isoformat()
-    try:
-        res = supabase.rpc("get_server_time").execute()
-        if res.data: return res.data
-    except Exception: pass
-    return datetime.utcnow().isoformat()
+    # Keep one authoritative clock implementation.
+    import database
+    return database.get_db_current_time()
 
 def apply_delta_updates(table_name, local_list, delta_records, deleted_ids):
     if deleted_ids:
@@ -580,22 +588,36 @@ def init_data_and_sync():
                 st.session_state.assignments = remaining
                 mark_data_changed()
 
-    # Full sync μία φορά ανά χρήστη/session.
-    # Καλύπτει και περιπτώσεις όπου ο χρήστης μπαίνει από ήδη ανοιχτό tab
-    # και δεν περνά ξανά από το login form.
+    # Verify a complete snapshot for each signed-in user, including sessions
+    # already open when this release replaces the old best-effort full fetch.
     current_user = st.session_state.get("current_user")
-    if current_user and st.session_state.get("full_sync_done_for_user") != current_user:
-        st.session_state.last_sync_time = None
-        st.session_state.full_sync_done_for_user = current_user
-
+    needs_full = bool(supabase and current_user and
+                      st.session_state.get("verified_sync_snapshot_for_user") != current_user)
     skip_remote_sync = bool(st.session_state.pop("skip_remote_sync_once", False))
-
-    if not skip_remote_sync:
+    sync_failed = False
+    if needs_full or not skip_remote_sync:
         try:
             import database
-            database.sync_data_incremental()
-        except Exception as e:
-            print(f"Αποτροπή κρασαρίσματος από το Database Sync: {e}")
+            if needs_full:
+                synced = database.sync_data_incremental(force_full=True)
+                if synced:
+                    st.session_state.verified_sync_snapshot_for_user = current_user
+                    st.session_state.full_sync_done_for_user = current_user
+            else:
+                synced = database.sync_data_incremental()
+            sync_failed = synced is False
+        except Exception as exc:
+            print(f"Αποτροπή κρασαρίσματος από το Database Sync: {type(exc).__name__}")
+            sync_failed = True
+
+    if supabase and sync_failed:
+        if needs_full:
+            # Never operate on a partial initial load or another user's snapshot.
+            st.error("Δεν ολοκληρώθηκε η φόρτωση του προγράμματος. Δοκιμάστε ξανά.")
+            if st.button("Επανάληψη φόρτωσης", key="retry_full_schedule_sync"):
+                st.rerun()
+            st.stop()
+        st.warning("Η σύνδεση διακόπηκε προσωρινά. Εμφανίζεται το τελευταίο διαθέσιμο πρόγραμμα.")
 
     if 'view_week_date' not in st.session_state:
         st.session_state.view_week_date = date.today()
@@ -623,14 +645,18 @@ def init_data_and_sync():
                 valid_leaves.append(l)
         st.session_state.leaves = valid_leaves
 
-        cleanup_duplicates()
+        if not sync_failed:
+            cleanup_duplicates()
         projects_before_cleanup = st.session_state.get("projects")
-        cleanup_projects()
+        if not sync_failed:
+            cleanup_projects()
         rebuild_schedule_indexes()
-        # Merging projects can make two assignments duplicates for the next cleanup.
-        st.session_state.data_dirty = st.session_state.get("projects") is not projects_before_cleanup
+        # Retry deferred cleanup after a confirmed read, rather than writing
+        # against a stale snapshot while the connection is failing.
+        st.session_state.data_dirty = sync_failed or st.session_state.get("projects") is not projects_before_cleanup
 
-    if "last_auto_extend_check" not in st.session_state or time.time() - st.session_state.last_auto_extend_check > 3600:
+    if not sync_failed and ("last_auto_extend_check" not in st.session_state or
+                            time.time() - st.session_state.last_auto_extend_check > 3600):
         auto_extend_recurring_patterns()
         st.session_state.last_auto_extend_check = time.time()
 
