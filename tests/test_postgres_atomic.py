@@ -53,11 +53,13 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
         cls.db.execute((root / 'sql/prevent_overlapping_leaves.sql').read_text())
         cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
+        cls.db.execute((root / 'sql/reconcile_legacy_assignment_duplicates.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
         cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
+        cls.db.execute((root / 'sql/reconcile_legacy_assignment_duplicates.sql').read_text())
 
     @classmethod
     def tearDownClass(cls):
@@ -65,7 +67,7 @@ class PostgresTests(unittest.TestCase):
 
     def setUp(self):
         self.db.execute('drop trigger if exists injected_failure on assignments')
-        self.db.execute('truncate assignments, recurring_patterns, projects, employees, leaves, employee_availability_rules, deleted_records, assignment_write_receipts, stadium_attendance cascade')
+        self.db.execute('truncate assignments, recurring_patterns, projects, employees, leaves, employee_availability_rules, deleted_records, assignment_write_receipts, stadium_attendance, assignment_duplicate_archive cascade')
         self.db.execute("insert into projects values ('p', 'Project', '#aaa')")
         self.db.execute("insert into employees(id, name) values ('e', 'Employee'), ('e2', 'Second')")
         self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",notes)
@@ -732,6 +734,127 @@ class PostgresTests(unittest.TestCase):
             thread.join(timeout=10)
         self.assertEqual(sorted(results), ['rejected', 'saved'])
         self.assertEqual(self.db.execute("select count(*) from leaves").fetchone()[0], 1)
+
+    def legacy_copy(self, original_id, new_id, **changes):
+        # Only the isolated fixture simulates rows created before the guard.
+        self.db.execute("alter table assignments disable trigger assignments_no_duplicate_active_slot")
+        try:
+            self.db.execute("""
+                insert into assignments select r.*
+                from assignments a cross join lateral jsonb_populate_record(
+                    null::assignments, to_jsonb(a) || %s::jsonb) r
+                where a.id=%s""", (json.dumps({'id': new_id, **changes}), original_id))
+        finally:
+            self.db.execute("alter table assignments enable trigger assignments_no_duplicate_active_slot")
+
+    def repair_preview(self):
+        return self.db.execute("select reconcile_legacy_assignment_duplicates()").fetchone()[0]
+
+    def repair_apply(self, preview):
+        return self.db.execute("select reconcile_legacy_assignment_duplicates(true,%s)",
+                               (preview['digest'],)).fetchone()[0]
+
+    def archive_rows(self):
+        return self.db.execute("""select assignment_id, kept_assignment_id, removed_from_active_schedule, original_row
+                                  from assignment_duplicate_archive order by assignment_id""").fetchall()
+
+    def test_legacy_duplicate_repair_preserves_a_two_worker_bar_and_all_notes(self):
+        from placement_hours import counted_hours
+        from maintenance import duplicate_active_slots
+        self.db.execute("update assignments set notes='', recurring_id='series', updated_at='2026-09-15T13:28:00Z'")
+        self.legacy_copy('a', 'a-note', notes='Σημείωση Α', updated_at='2026-09-15T14:11:00Z')
+        self.legacy_copy('b', 'b-note', notes='Σημείωση Β', updated_at='2026-09-15T14:11:00Z')
+        before = self.expected()
+        self.assertEqual(len(duplicate_active_slots(before)), 2)
+        preview = self.repair_preview()
+        self.assertEqual((preview['duplicate_groups'], preview['safe_groups'], preview['would_remove']), (2,2,2))
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.archive_rows(), [])
+        result = self.repair_apply(preview)
+        self.assertEqual((result['removed'], result['archived'], result['needs_review']), (2,4,0))
+        after = self.expected()
+        self.assertEqual([(r['id'],r['employeeId'],r['notes'],r['recurring_id']) for r in after],
+                         [('a-note','e','Σημείωση Α','series'),('b-note','e2','Σημείωση Β','series')])
+        self.assertEqual(sum(counted_hours(r) for r in after), 6)
+        self.assertEqual(duplicate_active_slots(after), [])
+        self.assertEqual([r[3] for r in self.archive_rows()], before)
+        self.assertEqual(self.db.execute("select record_id from deleted_records order by record_id").fetchall(),
+                         [('a',),('b',)])
+        self.assertEqual(self.repair_preview()['would_remove'], 0)
+        self.assertEqual(self.repair_apply(self.repair_preview())['removed'], 0)
+        self.assertEqual(len(self.archive_rows()), 4)
+        with self.assertRaises(self.pg.errors.UniqueViolation):
+            self.db.execute("""insert into assignments(id,"employeeId","projectId",date,"startTime","endTime")
+                               values ('new','e','p','2026-11-12','09:00','12:00')""")
+
+    def test_repair_combines_all_distinct_plain_remarks_once_and_preserves_survivor(self):
+        self.db.execute("update assignments set notes='Παλαιά', updated_at='2026-11-01T10:00:00Z' where id='a'")
+        self.legacy_copy('a', 'a-new', notes='Νέα', updated_at='2026-11-02T10:00:00Z')
+        self.legacy_copy('a', 'a-old-copy', notes='Παλαιά', updated_at='2026-11-01T10:00:00Z')
+        self.legacy_copy('a', 'a-blank', notes='', updated_at='2026-11-03T10:00:00Z')
+        result = self.repair_apply(self.repair_preview())
+        self.assertEqual(result['removed'], 3)
+        rows = self.db.execute("""select id,notes,preserved_column from assignments
+                                  where "employeeId"='e'""").fetchall()
+        self.assertEqual(rows, [('a-new','Νέα | Παλαιά','keep me')])
+        self.assertEqual(len(self.archive_rows()), 4)
+
+    def test_repair_refuses_different_sites_series_structured_metadata_and_linked_rows(self):
+        # Identical slot but different sites/actual hours/series are not safe.
+        self.db.execute("update assignments set notes='[Διεύθυνση: Εγνατία 10]' where id='a'")
+        self.legacy_copy('a', 'a-address', notes='[Διεύθυνση: Τσιμισκή 20]')
+        self.legacy_copy('b', 'b-series', recurring_id='another-series')
+        self.db.execute("""insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",notes)
+                           values ('hours','e','p','2026-11-13','09:00','12:00','[Πραγματικές ώρες: 0]'),
+                                  ('attended','e','p','2026-11-14','09:00','12:00',''),
+                                  ('cancelled','e','p','2026-11-15','09:00','12:00','')""")
+        self.legacy_copy('hours', 'hours-different', notes='[Πραγματικές ώρες: 3]')
+        self.legacy_copy('attended', 'attended-copy')
+        self.db.execute("""insert into stadium_attendance
+            (assignment_id,project_id,employee_id,employee_name,work_date,arrival,departure,break_minutes,worked_minutes)
+            values ('attended','p','e','Test','2026-11-14','09:00','12:00',0,180)""")
+        self.db.execute("update assignments set is_cancelled=true,cancel_reason='Keep history' where id='cancelled'")
+        self.legacy_copy('cancelled','cancelled-copy',is_cancelled=False,cancel_reason='')
+        before = self.expected()
+        preview = self.repair_preview()
+        self.assertEqual((preview['duplicate_groups'],preview['safe_groups'],preview['needs_review']), (4,0,4))
+        self.assertEqual(self.repair_apply(preview)['removed'], 0)
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.archive_rows(), [])
+
+    def test_repair_requires_fresh_preview_and_rolls_back_if_logging_fails(self):
+        self.legacy_copy('a','a-copy',notes='new')
+        preview = self.repair_preview()
+        self.db.execute("update assignments set notes='edited by another user' where id='a-copy'")
+        before = self.expected()
+        with self.assertRaisesRegex(self.pg.Error, 'preview changed'):
+            self.repair_apply(preview)
+        with self.assertRaisesRegex(self.pg.Error, 'digest is required'):
+            self.db.execute("select reconcile_legacy_assignment_duplicates(true)")
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.archive_rows(), [])
+        self.db.execute("""create function fail_repair_log() returns trigger language plpgsql as $$
+            begin raise exception 'test deletion log failure'; end $$;
+            create trigger fail_repair_log before insert on deleted_records for each row execute function fail_repair_log();""")
+        try:
+            with self.assertRaisesRegex(self.pg.Error, 'test deletion log failure'):
+                self.repair_apply(self.repair_preview())
+            self.assertEqual(self.expected(), before)
+            self.assertEqual(self.archive_rows(), [])
+        finally:
+            self.db.execute("drop trigger fail_repair_log on deleted_records; drop function fail_repair_log()")
+
+    def test_repair_and_archive_are_admin_only(self):
+        for role in ('anon','authenticated','service_role'):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s,'public.reconcile_legacy_assignment_duplicates(boolean,text)','execute')",
+                (role,)).fetchone()[0])
+            self.assertFalse(self.db.execute(
+                "select has_table_privilege(%s,'public.assignment_duplicate_archive','select')",
+                (role,)).fetchone()[0])
+        self.assertTrue(self.db.execute(
+            "select relrowsecurity from pg_class where oid='public.assignment_duplicate_archive'::regclass"
+        ).fetchone()[0])
 
     def test_active_duplicate_rejects_reactivation_and_normalizes_time(self):
         insert = '''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",is_cancelled)
