@@ -1,115 +1,413 @@
 {
   "competitions": {
     "Κύπελλο": {
-      "fixtures": [
+      "club_only": false,
+      "excluded": [
         {
-          "date": "2026-09-16",
-          "kickoff": "16:45",
-          "opponent": "ΠΑΕ ΜΑΡΚΟ",
-          "round": "League Phase"
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-08-17",
+          "kickoff": "18:00",
+          "opponent": "ΠΑΕ ΑΣΑ 1904-2025",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-09-10",
+          "kickoff": "17:45",
+          "opponent": "ASTERAS AKTOR FC",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-10-28",
+          "kickoff": "17:30",
+          "opponent": "ΠΑΕ ΠΑΝΑΘΗΝΑΙΚΟΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-08-17",
+          "kickoff": "18:00",
+          "opponent": "ΑΝ. ΚΑΡΔΙΤΣΑΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "ΚΥΠΕΛΛΟ 2ος γύρος - Α' φάση",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-09-10",
+          "kickoff": "17:45",
+          "opponent": "ASTERAS AKTOR",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-10-28",
+          "kickoff": "18:00",
+          "opponent": "ΠΑΝΑΘΗΝΑΪΚΟΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
+        }
+      ],
+      "fixtures": [
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [
+            "16:45",
+            "18:00"
+          ],
+          "date": "2026-09-16",
+          "kickoff": "",
+          "opponent": "ΠΑΕ ΜΑΡΚΟ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-12-02",
           "kickoff": "19:00",
           "opponent": "ΠΑΕ ΠΑΝΣΕΡΡΑΙΚΟΣ 1946",
-          "round": "League Phase"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "League Phase",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-12-23",
           "kickoff": "15:00",
           "opponent": "Νίκη Βόλου",
-          "round": "Play offs"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "Play offs",
+          "snapshot": false
         }
       ],
       "from_backup": false,
       "season": 2026,
-      "updated_at": "2026-12-17T22:49:24.791679+00:00"
+      "updated_at": "2026-12-18T06:31:42.153501+00:00"
     },
     "Πρωτάθλημα": {
+      "club_only": false,
+      "excluded": [
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-08-22",
+          "kickoff": "20:00",
+          "opponent": "ΚΑΛΑΜΑΤΑ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "1η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-09-05",
+          "kickoff": "21:00",
+          "opponent": "Α.Ε.Κ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "3η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-09-13",
+          "kickoff": "21:00",
+          "opponent": "Π.Α.Ο.Κ.",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "4η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-10-18",
+          "kickoff": "20:00",
+          "opponent": "ΚΗΦΙΣΙΑ TUTU DEALS",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "7η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-11-01",
+          "kickoff": "17:00",
+          "opponent": "ΛΕΒΑΔΕΙΑΚΟΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "9η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-11-23",
+          "kickoff": "17:00",
+          "opponent": "ASTERAS AKTOR",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "11η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-12-06",
+          "kickoff": "17:30",
+          "opponent": "ΠΑΝΑΘΗΝΑΪΚΟΣ Α.Ο.",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "13η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": "2026-12-12",
+          "kickoff": "17:30",
+          "opponent": "Π.Ο.Τ. ΗΡΑΚΛΗΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "14η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΒΟΛΟΣ ELABET",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "17η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΑΤΡΟΜΗΤΟΣ ΑΘΗΝΩΝ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "19η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": null,
+          "kickoff": "",
+          "opponent": "Ο.Φ.Η.",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "21η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΟΛΥΜΠΙΑΚΟΣ Σ.Φ.Π.",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "23η Αγωνιστική",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
+          "date": null,
+          "kickoff": "",
+          "opponent": "ΠΑΝΑΙΤΩΛΙΚΟΣ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "25η Αγωνιστική",
+          "snapshot": false
+        }
+      ],
       "fixtures": [
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-08-30",
           "kickoff": "19:30",
           "opponent": "Ο.Φ.Η.",
-          "round": "2η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "2η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-09-19",
           "kickoff": "19:30",
           "opponent": "Π.Ο.Τ. ΗΡΑΚΛΗΣ",
-          "round": "5η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "5η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-10-11",
           "kickoff": "19:00",
           "opponent": "ΒΟΛΟΣ ELABET",
-          "round": "6η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "6η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-10-25",
           "kickoff": "19:30",
           "opponent": "ΑΤΡΟΜΗΤΟΣ ΑΘΗΝΩΝ",
-          "round": "8η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "8η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-11-07",
           "kickoff": "19:30",
           "opponent": "ΠΑΝΑΙΤΩΛΙΚΟΣ",
-          "round": "10η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "10η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-11-29",
           "kickoff": "19:00",
           "opponent": "ΟΛΥΜΠΙΑΚΟΣ Σ.Φ.Π.",
-          "round": "12η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "12η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-12-20",
           "kickoff": "19:30",
           "opponent": "Α.Ε.Κ.",
-          "round": "15η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "15η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2027-01-10",
           "kickoff": "19:30",
           "opponent": "Π.Α.Ο.Κ.",
-          "round": "16η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "16η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": null,
           "kickoff": "",
           "opponent": "ΚΗΦΙΣΙΑ TUTU DEALS",
-          "round": "18η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "18η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": null,
           "kickoff": "",
           "opponent": "ΠΑΝΑΘΗΝΑΪΚΟΣ Α.Ο.",
-          "round": "20η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "20η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": null,
           "kickoff": "",
           "opponent": "ΛΕΒΑΔΕΙΑΚΟΣ",
-          "round": "22η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "22η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": null,
           "kickoff": "",
           "opponent": "ASTERAS AKTOR",
-          "round": "24η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "24η Αγωνιστική",
+          "snapshot": false
         },
         {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": null,
           "kickoff": "",
           "opponent": "ΚΑΛΑΜΑΤΑ",
-          "round": "26η Αγωνιστική"
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "26η Αγωνιστική",
+          "snapshot": false
         }
       ],
       "from_backup": false,
       "season": 2026,
-      "updated_at": "2026-12-17T22:49:24.791638+00:00"
+      "updated_at": "2026-12-18T06:31:42.153483+00:00"
     }
   },
-  "version": 1
+  "version": 2
 }
