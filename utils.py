@@ -548,7 +548,7 @@ def auto_extend_recurring_patterns():
 
 def cleanup_duplicates():
     """
-    Wrapper για καθαρισμό διπλότυπων βαρδιών.
+    Παλαιό σημείο εισόδου: μόνο ανάγνωση και επισήμανση πιθανών διπλοτύπων.
 
     Η πραγματική υλοποίηση βρίσκεται στο maintenance.py.
     """
@@ -558,7 +558,7 @@ def cleanup_duplicates():
 
 def cleanup_projects():
     """
-    Wrapper για συγχώνευση διπλότυπων έργων.
+    Παλαιό σημείο εισόδου: μόνο ανάγνωση και επισήμανση ομώνυμων έργων.
 
     Η πραγματική υλοποίηση βρίσκεται στο maintenance.py.
     """
@@ -644,15 +644,10 @@ def init_data_and_sync():
                 valid_leaves.append(l)
         st.session_state.leaves = valid_leaves
 
-        if not sync_failed:
-            cleanup_duplicates()
-        projects_before_cleanup = st.session_state.get("projects")
-        if not sync_failed:
-            cleanup_projects()
+        # Navigation/sync must not delete assignments or merge project IDs.
+        # Management can review possible duplicates without changing the snapshot.
         rebuild_schedule_indexes()
-        # Retry deferred cleanup after a confirmed read, rather than writing
-        # against a stale snapshot while the connection is failing.
-        st.session_state.data_dirty = sync_failed or st.session_state.get("projects") is not projects_before_cleanup
+        st.session_state.data_dirty = sync_failed
 
     if not sync_failed and ("last_auto_extend_check" not in st.session_state or
                             time.time() - st.session_state.last_auto_extend_check > 3600):
