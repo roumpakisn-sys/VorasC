@@ -19,7 +19,7 @@ NEXT = "2026-11-20T11:00:30+00:00"
 
 
 class IncrementalSyncTests(unittest.TestCase):
-    def load(self, responses, *, deleted_at=None, page_size=500):
+    def load(self, responses, *, deleted_at=None, page_size=500, delete_between_pages=False):
         state = State(last_sync_time=PREVIOUS, assignments=[{"id": "removed"}], employees=[])
         barrier = Barrier(7, timeout=3)
         self.queries = {}
@@ -27,22 +27,29 @@ class IncrementalSyncTests(unittest.TestCase):
         def table(name):
             query = self.queries.setdefault(name, Mock())
 
-            def page(start, end):
-                if not start:
+            def page(start, end, cursor=None):
+                if cursor is None:
                     barrier.wait()
                 if name == "deleted_records":
                     value = [{
-                        "table_name": "assignments", "record_id": "removed", "deleted_at": deleted_at,
+                        "id": 1, "table_name": "assignments", "record_id": "removed", "deleted_at": deleted_at,
                     }]
                 else:
                     value = responses.get(name, [])
                 if isinstance(value, Exception):
                     raise value
-                return SimpleNamespace(execute=lambda: SimpleNamespace(
-                    data=[dict(row) for row in value[start:end + 1]],
-                ))
+                result = [dict(row) for row in value if cursor is None or row["id"] > cursor][start:end + 1]
+                if delete_between_pages and name == "assignments" and cursor is None:
+                    value.pop(0)
+                return SimpleNamespace(execute=lambda: SimpleNamespace(data=result))
 
-            query.select.return_value.gte.return_value.order.return_value.order.return_value.range.side_effect = page
+            ordered = query.select.return_value.gte.return_value.order.return_value
+            ordered.range.side_effect = page
+            def after_id(field, cursor):
+                self.assertEqual(field, "id")
+                return SimpleNamespace(range=lambda start, end: page(start, end, cursor))
+            ordered.gt.side_effect = after_id
+
             return query
 
         helpers = SimpleNamespace(
@@ -84,6 +91,12 @@ class IncrementalSyncTests(unittest.TestCase):
         module.sync_data_incremental(silent=True)
         self.assertEqual(state.last_sync_time, later)
         changed.assert_not_called()
+
+    def test_deletion_before_next_delta_page_does_not_skip_surviving_shift(self):
+        rows = [{"id": f"a{i}", "date": "2026-11-20"} for i in range(3)]
+        module, state, _ = self.load({"assignments": rows}, page_size=2, delete_between_pages=True)
+        self.assertTrue(module.sync_data_incremental(silent=True))
+        self.assertIn("a2", [row["id"] for row in state.assignments])
 
     def test_overlapping_reads_respect_deletion_and_later_reinsertion(self):
         for modified, expected in (("09:00:00", []), ("11:00:00", ["removed"])):
@@ -148,6 +161,7 @@ class FullSnapshotTests(unittest.TestCase):
                            assignments=[{"id": "old-assignment"}], projects=[{"id": "old-project"}],
                            leaves=[], recurring_patterns=[], evaluations=[])
         self.fail_page = True
+        self.delete_between_pages = False
         self.ranges = []
         self.orders = []
         self.fixtures = {
@@ -165,16 +179,21 @@ class FullSnapshotTests(unittest.TestCase):
                 self.orders.append((name, field))
                 return query
 
-            def page(start, end):
-                self.ranges.append((name, start, end))
-                if self.fail_page and name == "assignments" and start == 1000:
+            def page(start, end, cursor=None):
+                self.ranges.append((name, start, end, cursor))
+                if self.fail_page and name == "assignments" and cursor is not None:
                     raise ConnectionResetError("synthetic failure after first page")
-                return SimpleNamespace(execute=lambda: SimpleNamespace(
-                    data=deepcopy(self.fixtures[name][start:end + 1]),
-                ))
+                fixtures = self.fixtures[name]
+                rows = deepcopy([row for row in fixtures if cursor is None or row["id"] > cursor][start:end + 1])
+                if self.delete_between_pages and name == "assignments" and cursor is None:
+                    fixtures.pop(0)
+                return SimpleNamespace(execute=lambda: SimpleNamespace(data=rows))
 
             query.order.side_effect = ordered
             query.range.side_effect = page
+            query.gt.side_effect = lambda field, cursor: SimpleNamespace(
+                range=lambda start, end: page(start, end, cursor))
+
             return query
 
         self.client = SimpleNamespace(table=table, rpc=Mock(return_value=SimpleNamespace(
@@ -202,7 +221,7 @@ class FullSnapshotTests(unittest.TestCase):
             self.assertFalse(self.module.sync_data_incremental(silent=True, force_full=True))
         self.assertEqual(dict(self.state), dict(before))
         self.changed.assert_not_called()
-        self.assertIn(("assignments", 1000, 1999), self.ranges)
+        self.assertIn(("assignments", 0, 999, "a0999"), self.ranges)
         self.fail_page = False
         self.assertTrue(self.module.sync_data_incremental(silent=True, force_full=True))
         self.assertEqual(self.state.last_sync_time, NEXT)
@@ -212,6 +231,14 @@ class FullSnapshotTests(unittest.TestCase):
         self.assertEqual(self.state.employees, self.fixtures["employees"])
         self.assertEqual(set(self.orders), {(table, "id") for table in self.fixtures})
         self.changed.assert_called_once()
+
+    def test_deletion_during_full_load_does_not_skip_an_unchanged_shift(self):
+        self.fail_page = False
+        self.delete_between_pages = True
+        self.assertTrue(self.module.sync_data_incremental(silent=True, force_full=True))
+        self.assertIn("a1000", [row["id"] for row in self.state.assignments])
+        self.assertEqual(len({r["id"] for r in self.state.assignments}), 1001)
+        # A concurrent deletion from the first page is reconciled by the next delta.
 
     def test_initial_failure_does_not_publish_partial_data(self):
         self.state.last_sync_time = None

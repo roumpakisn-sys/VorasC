@@ -168,3 +168,60 @@ def load_recurring_context(client, employee_ids, start, end):
     records = [{'employeeId': eid, 'date': day, 'startTime': '00:00', 'endTime': '23:59'}
                for eid in set(employee_ids or []) if eid for day in (start, end)]
     return load_context(client, records)
+
+
+def recurring_frontier(client, series_id):
+    """Read the actual series and its last persisted date, including cancellations."""
+    if client is None:
+        raise AssignmentSaveError("Δεν υπάρχει σύνδεση στη Supabase.")
+    patterns = client.table("recurring_patterns").select("*").eq("id", series_id).limit(1).execute().data
+    if not isinstance(patterns, list) or len(patterns) > 1:
+        raise AssignmentSaveError("Δεν φορτώθηκε η επαναλαμβανόμενη σειρά.")
+    if not patterns:
+        return None, None
+    latest = (client.table("assignments").select("date").eq("recurring_id", series_id)
+              .order("date", desc=True).limit(1).execute().data)
+    if not isinstance(latest, list) or len(latest) > 1:
+        raise AssignmentSaveError("Δεν φορτώθηκε η τελευταία ημερομηνία της σειράς.")
+    if latest and not latest[0].get("date"):
+        raise AssignmentSaveError("Μη έγκυρη τελευταία ημερομηνία της σειράς.")
+    return patterns[0], latest[0]["date"] if latest else None
+
+
+def recurring_slot_id(series_id, day, slot):
+    """Same identity before availability substitution; never use the final worker."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"vorasc:recurring-extension:{series_id}:{day.isoformat()}:{slot}"))
+
+
+def save_recurring_extension(client, pattern, latest, proposed, context):
+    """Check the series frontier and save with the original availability snapshot.
+
+    Fixed slot IDs make simultaneous automatic extensions disjoint or conflicting
+    by primary key, even if one session substitutes an unavailable worker with
+    a blank placement. No upsert, overwrite, or destructive compensation.
+    """
+    if client is None or not proposed or len(proposed) > 5000:
+        raise AssignmentSaveError("Δεν μπορεί να αποθηκευτεί η αυτόματη επέκταση.")
+    if len({r["id"] for r in proposed}) != len(proposed):
+        raise AssignmentSaveError("Διπλά αναγνωριστικά επαναλαμβανόμενων βαρδιών.")
+    request_id = str(uuid.uuid4())
+    params = {
+        "p_request_id": request_id, "p_pattern": serial(pattern), "p_expected_latest": serial(latest),
+        "p_records": [{k: serial(v) for k, v in r.items() if k in (*EDIT_FIELDS, "id")} for r in proposed],
+        # If all intended workers were unavailable, keep the full validation
+        # snapshot anyway. Truly workerless patterns have an empty scope.
+        "p_context": serial(context) if context.get("employee_ids") else None,
+    }
+    try:
+        result = client.rpc("extend_recurring_series", params).execute().data
+        if confirmed_result(result, request_id, proposed):
+            return result["rows"]
+    except Exception:
+        pass
+    try:
+        result = client.rpc("assignment_write_result", {"p_request_id": request_id}).execute().data
+        if confirmed_result(result, request_id, proposed):
+            return result["rows"]
+    except Exception:
+        pass
+    raise AssignmentSaveError("Η αυτόματη επέκταση δεν επιβεβαιώθηκε. Θα ελεγχθεί ξανά από τη βάση.")

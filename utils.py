@@ -94,25 +94,22 @@ def fetch_paginated(table, *, strict=False):
         if strict:
             raise RuntimeError("Database client unavailable")
         return []
+    if strict:
+        from sync_pagination import read_id_pages
+        return read_id_pages(lambda: supabase.table(table).select("*"), 1000)
     all_rows = []
     offset = 0
     limit = 1000
     while True:
         try:
             query = supabase.table(table).select("*")
-            if strict:
-                query = query.order("id")
             data = query.range(offset, offset + limit - 1).execute().data
-            if strict and not isinstance(data, list):
-                raise ValueError(f"Invalid snapshot response for {table}")
             if data:
                 all_rows.extend(data)
             if not data or len(data) < limit:
                 break
             offset += limit
         except Exception:
-            if strict:
-                raise
             break
     return all_rows
 
