@@ -6,6 +6,7 @@ import uuid
 import scheduling
 import config
 import utils
+from sync_pagination import read_id_pages
 
 # Αναφορά στον έτοιμο Supabase Client από το utils
 supabase = utils.supabase
@@ -172,23 +173,18 @@ def sync_data_incremental(*, silent=False, force_full=False, lookback=None):
             lower_bound = min(lower_bound, confirmed_time - lookback)
         lower_bound = lower_bound.isoformat()
         tables_to_sync = TABLES_TO_SYNC
-        requests = [("deleted_records", "table_name, record_id, deleted_at", "deleted_at")]
+        requests = [("deleted_records", "id, table_name, record_id, deleted_at", "deleted_at")]
         requests.extend((table, "*", "updated_at") for table in tables_to_sync)
 
         def fetch_delta(request):
             table, columns, timestamp = request
-            records = []
-            while True:
-                start = len(records)
-                page = (
-                    supabase.table(table).select(columns).gte(timestamp, lower_bound)
-                    .order(timestamp).order("id").range(start, start + SYNC_PAGE_SIZE - 1).execute().data
-                )
-                if not isinstance(page, list):
-                    raise ValueError(f"Invalid delta response for {table}")
-                records.extend(page)
-                if len(page) < SYNC_PAGE_SIZE:
-                    return records
+            # A concurrent deletion (or a row changing its update timestamp)
+            # must not shift later rows out of the next page. Keep the time
+            # overlap, but page by the immutable primary key instead.
+            return read_id_pages(
+                lambda: supabase.table(table).select(columns).gte(timestamp, lower_bound),
+                SYNC_PAGE_SIZE,
+            )
 
         # Deletions and updates share the same cursor and can be fetched together.
         # Only the script thread applies the results, after all reads succeed.

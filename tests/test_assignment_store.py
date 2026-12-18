@@ -1,7 +1,8 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 
-from assignment_store import AssignmentSaveError, preserve_ids, save_changes
+from assignment_store import AssignmentSaveError, preserve_ids, save_changes, recurring_slot_id, save_recurring_extension
 from test_assignment_policy import row, context
 
 
@@ -23,7 +24,7 @@ class Client:
             if name == 'assignment_write_result':
                 if self.mode == 'all_offline': raise RuntimeError('offline')
                 return SimpleNamespace(data=self.receipt)
-            if name == 'save_assignment_changes':
+            if name in ('save_assignment_changes', 'extend_recurring_series'):
                 if self.mode in ('all_offline', 'rejected'): raise RuntimeError('failed')
                 self.receipt = dict(request_id=params['p_request_id'], rows=params['p_records'], deleted_ids=[])
                 if self.mode == 'lost_response': raise RuntimeError('lost response after commit')
@@ -100,3 +101,28 @@ class StoreTests(unittest.TestCase):
 
     def test_no_connection(self):
         with self.assertRaises(AssignmentSaveError): save_changes(None, [], [row()])
+
+
+class RecurringStoreTests(unittest.TestCase):
+    def test_slot_id_is_stable_across_availability_and_distinct_for_crew(self):
+        day = date(2026, 12, 18)
+        self.assertEqual(recurring_slot_id("series", day, 0), recurring_slot_id("series", day, 0))
+        self.assertNotEqual(recurring_slot_id("series", day, 0), recurring_slot_id("series", day, 1))
+        self.assertNotEqual(recurring_slot_id("series", day, 0), recurring_slot_id("another", day, 0))
+
+    def test_extension_preserves_original_context_even_for_blank_and_recovers_receipt(self):
+        c = Client(mode='lost_response')
+        pat = {'id': 'series', 'startDate': date(2026, 11, 12)}
+        blank = {**row(), 'id': 'slot', 'employeeId': '', 'recurring_id': 'series'}
+        self.assertEqual(save_recurring_extension(c, pat, None, [blank], c.ctx), [blank])
+        self.assertEqual([name for name, _ in c.calls], ['extend_recurring_series', 'assignment_write_result'])
+        params = c.calls[0][1]
+        self.assertEqual(params['p_pattern'], {'id': 'series', 'startDate': '2026-11-12'})
+        self.assertIsNone(params['p_expected_latest'])
+        self.assertEqual(params['p_context'], c.ctx)
+
+    def test_extension_never_falls_back_to_unprotected_insert(self):
+        c = Client(mode='all_offline')
+        with self.assertRaises(AssignmentSaveError):
+            save_recurring_extension(c, {'id': 'series'}, '2026-11-11', [row()], c.ctx)
+        self.assertEqual([name for name, _ in c.calls], ['extend_recurring_series', 'assignment_write_result'])

@@ -52,10 +52,12 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/stadium_attendance_absence.sql').read_text())
         cls.db.execute((root / 'sql/prevent_duplicate_assignments.sql').read_text())
         cls.db.execute((root / 'sql/prevent_overlapping_leaves.sql').read_text())
+        cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
+        cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
 
     @classmethod
     def tearDownClass(cls):
@@ -93,6 +95,96 @@ class PostgresTests(unittest.TestCase):
     def delete_gantt_bars(self, rows, request=None):
         return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
                                (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
+
+    def recurring_pattern(self):
+        self.db.execute("""insert into recurring_patterns values
+            ('series', 'p', 'Εβδομαδιαία', '', '2026-11-12')""")
+        return self.db.execute("select to_jsonb(p) from recurring_patterns p where id='series'").fetchone()[0]
+
+    def extend(self, pattern, latest, rows, context=None, request=None, db=None):
+        return (db or self.db).execute(
+            "select extend_recurring_series(%s::uuid,%s::jsonb,%s::date,%s::jsonb,%s::jsonb)",
+            (request or str(uuid.uuid4()), json.dumps(pattern), latest, json.dumps(rows),
+             json.dumps(context) if context else None)).fetchone()[0]
+
+    def recurring_rows(self):
+        return self.db.execute("""select id, "employeeId", date::text, is_cancelled
+                                   from assignments where recurring_id='series' order by id""").fetchall()
+
+    def recurring_record(self, row_id, worker='', day='2026-11-13'):
+        return {'id': row_id, 'employeeId': worker, 'projectId': 'p', 'recurring_id': 'series',
+                'date': day, 'startTime': '09:00', 'endTime': '12:00'}
+
+    def test_stale_extension_cannot_add_blank_to_already_staffed_occurrence(self):
+        pattern = self.recurring_pattern()
+        original = self.expected()
+        request = str(uuid.uuid4())
+        rows = [self.recurring_record('staffed', 'e')]
+        ctx = self.context(('e',))
+        saved = self.extend(pattern, None, rows, ctx, request)
+        self.assertEqual(self.extend(pattern, None, rows, ctx, request), saved)
+        with self.assertRaisesRegex(self.pg.Error, 'already extended'):
+            self.extend(pattern, None, [self.recurring_record('extra-empty')])
+        self.assertEqual(self.recurring_rows(), [('staffed', 'e', '2026-11-13', False)])
+        self.assertEqual([r for r in self.expected() if r['id'] in ('a', 'b')], original)
+        self.assertEqual(self.db.execute("select count(*) from deleted_records").fetchone()[0], 0)
+
+    def test_concurrent_empty_series_extensions_only_one_commits(self):
+        pattern = self.recurring_pattern()
+        barrier = threading.Barrier(2, timeout=5)
+        outcomes = []
+        def worker(row_id):
+            try:
+                with self.pg.connect(DSN, autocommit=True) as db:
+                    db.execute("set statement_timeout = '10s'")
+                    barrier.wait()
+                    self.extend(pattern, None, [self.recurring_record(row_id)], db=db)
+                outcomes.append('saved')
+            except self.pg.errors.SerializationFailure:
+                outcomes.append('frontier changed')
+            except Exception as exc:
+                outcomes.append(type(exc).__name__)
+        threads = [threading.Thread(target=worker, args=(row_id,)) for row_id in ('one', 'two')]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(15)
+            self.assertFalse(thread.is_alive())
+        self.assertCountEqual(outcomes, ['saved', 'frontier changed'])
+        self.assertEqual(len(self.recurring_rows()), 1)
+        self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 1)
+
+    def test_extension_preserves_cancelled_frontier_and_distinct_crew_slots(self):
+        pattern = self.recurring_pattern()
+        self.db.execute("update assignments set recurring_id='series', is_cancelled=true where id='a'")
+        before = self.expected()[0]
+        rows = [self.recurring_record('one', 'e'), self.recurring_record('two', 'e2'),
+                self.recurring_record('vacancy1'), self.recurring_record('vacancy2')]
+        self.extend(pattern, '2026-11-12', rows, self.context())
+        self.assertEqual(self.expected()[0], before)
+        self.assertEqual(len(self.recurring_rows()), 5)
+        with self.assertRaisesRegex(self.pg.Error, 'Unexpected recurring extension'):
+            self.extend(pattern, '2026-11-13', [self.recurring_record('older')])
+        self.assertEqual(len(self.recurring_rows()), 5)
+
+    def test_extension_rejects_changed_pattern_or_availability_snapshot(self):
+        pattern = self.recurring_pattern()
+        before = self.expected()
+        self.db.execute("update recurring_patterns set notes='changed' where id='series'")
+        with self.assertRaisesRegex(self.pg.Error, 'series changed'):
+            self.extend(pattern, None, [self.recurring_record('new')])
+        fresh = self.db.execute("select to_jsonb(p) from recurring_patterns p where id='series'").fetchone()[0]
+        ctx = self.context(('e',))
+        self.db.execute("insert into leaves values ('new-leave','e','2026-11-13','2026-11-13')")
+        with self.assertRaisesRegex(self.pg.Error, 'Availability changed'):
+            self.extend(fresh, None, [self.recurring_record('vacancy')], ctx)
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 0)
+        for role in ('anon', 'authenticated'):
+            self.assertFalse(self.db.execute(
+                "select has_function_privilege(%s, 'public.extend_recurring_series(uuid,jsonb,date,jsonb,jsonb)', 'execute')",
+                (role,),
+            ).fetchone()[0])
 
     def test_periodic_edit_commits_all_batches_and_can_replay_the_same_write(self):
         self.db.execute('''insert into recurring_patterns values (
