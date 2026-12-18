@@ -113,8 +113,17 @@ def check_dee(browser, url, variant):
         if variant == "truework":
             expect(frame.locator('[data-bind="truework-time"]')).to_have_value("07:00")
             names = frame.locator('[data-bind="truework-supervisor"]')
-            expect(names).to_have_value("Υπεύθυνος Α\nΥπεύθυνος Β")
-            names.fill("Δοκιμή 1\nΔοκιμή 2")
+            expect(names).to_have_value("Δοκιμή Α\nΔοκιμή Β")
+            # Add an unassigned active employee through the real directory:
+            # accent-insensitive lookup, no inactive suggestions, previous lines kept.
+            names.fill("Δοκιμή Α\nΔοκιμή Β\nγαμμα")
+            suggestions = frame.locator("#staff-suggestions [role=option]")
+            expect(suggestions).to_have_count(1)
+            expect(suggestions.first).to_have_text("Δοκιμή Γάμμα")
+            suggestions.first.click()
+            expect(names).to_have_value("Δοκιμή Α\nΔοκιμή Β\nΔοκιμή Γάμμα\n")
+            # Manual edits and names selected from the directory must both survive PDF export.
+            names.fill("Δοκιμή Α\nΧειροκίνητο Β\nΔοκιμή Γάμμα")
             with tempfile.TemporaryDirectory() as folder:
                 with page.expect_download(timeout=20000) as downloaded:
                     frame.locator("#fillable-pdf-button").click()
@@ -123,10 +132,13 @@ def check_dee(browser, url, variant):
                 fields = PdfReader(target).get_fields()
                 assert len(fields) == 15
                 values = [field.get("/V") for field in fields.values()]
-                assert "Δοκιμή 1\nΔοκιμή 2" in values
+                name_field = fields["Ονοματεπώνυμο υπευθύνου"]
+                assert name_field["/V"] == "Δοκιμή Α\nΧειροκίνητο Β\nΔοκιμή Γάμμα"
+                assert name_field["/Ff"] & (1 << 12)  # AcroForm multiline flag
+                assert not name_field["/Ff"] & 1  # not read-only
                 assert "Εγνατία 12" in values
                 assert "07:00" in values
-            print("PASS TRUEWORK editable PDF, 15 fields, edited address/time and multiline supervisors")
+            print("PASS TRUEWORK bar crew, active directory suggestions, manual edits and 15 editable PDF fields")
 
         # Verify the real print handler without sending anything to a printer.
         body = frame.locator("body")

@@ -148,8 +148,10 @@ def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
     elif variant == NEXT_STEP:
         fields["nextstep-supervisor"] = supervisor
     elif variant == TRUEWORK:
+        # The TRUEWORK name box represents the selected bar's crew. Keep the
+        # previous supervisor default only for bars without resolvable workers.
         fields["truework-supervisor"] = "\n".join(
-            name.strip() for name in re.split(r"[,;\n]+", supervisor) if name.strip()
+            staff or [name.strip() for name in re.split(r"[,;\n]+", supervisor) if name.strip()]
         )
         fields["truework-time"] = "" if cancelled else start
         fields["truework-phone"] = (group.get("ProjectDetails") or {}).get("contact_phone", "")
