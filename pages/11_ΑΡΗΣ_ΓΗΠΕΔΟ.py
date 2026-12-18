@@ -8,7 +8,7 @@ import streamlit as st
 
 import gantt_engine
 from gantt_helpers import get_local_today
-from stadium_calendar import CalendarFeed, READ_INTERVAL
+from stadium_calendar import CalendarFeed, READ_INTERVAL, CALENDAR_CACHE_VERSION
 import stadium_fixtures as fixtures
 import stadium_tracking as tracking
 import utils
@@ -66,7 +66,9 @@ summary_tab, attendance_tab, matches_tab = st.tabs(["Σύνοψη", "Παρου�
 
 
 @st.cache_resource(show_spinner=False)
-def stadium_calendar_cache():
+def stadium_calendar_cache(schema_version):
+    # Streamlit includes this argument in the resource key. A schema upgrade
+    # must not reuse a CalendarFeed with objects from the former model.
     return CalendarFeed()
 
 
@@ -80,7 +82,7 @@ def _on_date(rows, field="work_date"):
 
 @st.fragment(run_every=READ_INTERVAL)
 def render_summary():
-    schedules, _ = stadium_calendar_cache().get()
+    schedules, _ = stadium_calendar_cache(CALENDAR_CACHE_VERSION).get()
     month_matches = fixtures.match_rows(saved_matches, schedules, month_start, next_month)
     result = tracking.summary(attendance, tasks, month_matches, day)
     daily = result["daily"]
@@ -634,7 +636,7 @@ def render_match_panel():
     def panel():
         nonlocal initial_render
         refresh = st.button("Ανανέωση από ΕΠΟ και ΠΑΕ ΑΡΗΣ")
-        schedules, sources_failed = stadium_calendar_cache().get(refresh=refresh)
+        schedules, sources_failed = stadium_calendar_cache(CALENDAR_CACHE_VERSION).get(refresh=refresh)
         sync_shifts = initial_render or refresh
         initial_render = False
         render_matches(schedules, sources_failed, sync_shifts=sync_shifts)
