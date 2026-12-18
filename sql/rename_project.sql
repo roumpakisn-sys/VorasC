@@ -19,10 +19,13 @@ begin
         raise exception 'Project name changed' using errcode = 'P0002';
     end if;
 
+    -- Use the Unicode root locale even when the database LC_CTYPE is C.
+    -- Deterministic equality preserves accents; final sigma matches sigma.
     if exists (
         select 1 from public.projects
         where id <> p_project_id
-          and replace(lower(btrim(name)), 'ς', 'σ') = replace(lower(v_name), 'ς', 'σ')
+          and replace(lower(btrim(name) collate pg_catalog."und-x-icu"), 'ς', 'σ')
+              = replace(lower(v_name collate pg_catalog."und-x-icu"), 'ς', 'σ')
     ) then
         raise exception 'Project name already exists' using errcode = '23505';
     end if;
