@@ -1,5 +1,5 @@
 import streamlit as st
-import streamlit.components.v1 as components
+import streamlit_embeds
 from datetime import datetime, date, timedelta, timezone
 import uuid
 import textwrap
@@ -358,7 +358,7 @@ def _form_prefill_date(raw, fallback):
 
 
 def _scroll_to_placement_form(heading_id):
-    components.html(
+    streamlit_embeds.render_hidden_script(
         f"""<script>
         // {uuid.uuid4()}
         setTimeout(function () {{
@@ -373,8 +373,7 @@ def _scroll_to_placement_form(heading_id):
             heading.scrollIntoView({{behavior: 'smooth', block: 'start'}});
         }}, 200);
         </script>""",
-        height=0,
-        width=0,
+        kind="placement_scroll",
     )
 
 
@@ -461,7 +460,7 @@ if not presentation_mode:
                 "📥 Επικόλληση όλων των στοιχείων",
                 key="qa_paste_from_clipboard",
                 disabled=not clipboard,
-                use_container_width=True,
+                width="stretch",
                 help="Συμπληρώνει τη φόρμα, χωρίς να καταχωρεί εργασίες.",
             ):
                 st.session_state["qa_form_prefill"] = dict(clipboard)
@@ -609,9 +608,9 @@ if not presentation_mode:
                 add_confirmation = placement_confirmation.inputs(key=f"qa_customer_{qa_rc}")
                 c_add_save, c_add_copy = st.columns(2)
                 with c_add_save:
-                    submit_new = st.form_submit_button("✅ Καταχώρηση", use_container_width=True)
+                    submit_new = st.form_submit_button("✅ Καταχώρηση", width="stretch")
                 with c_add_copy:
-                    copy_new = st.form_submit_button("📋 Αντιγραφή στοιχείων", use_container_width=True)
+                    copy_new = st.form_submit_button("📋 Αντιγραφή στοιχείων", width="stretch")
                 add_spacing_key = f"desktop_add_{qa_rc}"
                 add_spacing_override = periodic_visits.spacing_review_control(add_spacing_key)
 
@@ -806,7 +805,7 @@ if not presentation_mode:
                     if st.button(
                         "📥 Επικόλληση όλων των στοιχείων",
                         key="edit_paste_from_clipboard", disabled=not edit_clip,
-                        use_container_width=True,
+                        width="stretch",
                         help="Συμπληρώνει τη φόρμα επεξεργασίας χωρίς αποθήκευση.",
                     ):
                         st.session_state["edit_form_prefill"] = dict(edit_clip)
@@ -825,10 +824,10 @@ if not presentation_mode:
                     move_spacing_key = f"desktop_move_{edit_key}"
                     move_spacing_override = periodic_visits.spacing_review_control(move_spacing_key, in_form=False)
                     qm_c1, qm_c2, qm_c3, qm_c4 = st.columns(4)
-                    move_m_day = qm_c1.button("⬅️ -1 Μέρα", use_container_width=True)
-                    move_p_day = qm_c2.button("➡️ +1 Μέρα", use_container_width=True)
-                    move_m_hour = qm_c3.button("🔼 -1 Ώρα", use_container_width=True)
-                    move_p_hour = qm_c4.button("🔽 +1 Ώρα", use_container_width=True)
+                    move_m_day = qm_c1.button("⬅️ -1 Μέρα", width="stretch")
+                    move_p_day = qm_c2.button("➡️ +1 Μέρα", width="stretch")
+                    move_m_hour = qm_c3.button("🔼 -1 Ώρα", width="stretch")
+                    move_p_hour = qm_c4.button("🔽 +1 Ώρα", width="stretch")
 
                     if any([move_m_day, move_p_day, move_m_hour, move_p_hour]):
                         delta_days = -1 if move_m_day else (1 if move_p_day else 0)
@@ -1051,11 +1050,11 @@ if not presentation_mode:
 
                         col_btn1, col_btn2, col_btn3 = st.columns(3)
                         with col_btn1:
-                            save_edit = st.form_submit_button("💾 Αποθήκευση", use_container_width=True)
+                            save_edit = st.form_submit_button("💾 Αποθήκευση", width="stretch")
                         with col_btn2:
-                            del_edit = st.form_submit_button("🗑️ Οριστική Διαγραφή", use_container_width=True)
+                            del_edit = st.form_submit_button("🗑️ Οριστική Διαγραφή", width="stretch")
                         with col_btn3:
-                            copy_edit = st.form_submit_button("📋 Αντιγραφή στοιχείων", use_container_width=True)
+                            copy_edit = st.form_submit_button("📋 Αντιγραφή στοιχείων", width="stretch")
                         edit_spacing_key = f"desktop_edit_{edit_key}"
                         edit_spacing_override = periodic_visits.spacing_review_control(edit_spacing_key)
 

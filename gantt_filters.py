@@ -259,7 +259,7 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
         c1, c2 = st.columns(2)
 
         with c1:
-            if st.button("Όλα", key="show_all_recurring_projects", use_container_width=True):
+            if st.button("Όλα", key="show_all_recurring_projects", width="stretch"):
                 for project_id in recurring_project_ids:
                     st.session_state[_checkbox_key(project_id)] = True
 
@@ -273,7 +273,7 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
                 st.rerun()
 
         with c2:
-            if st.button("Κανένα", key="hide_all_recurring_projects", use_container_width=True):
+            if st.button("Κανένα", key="hide_all_recurring_projects", width="stretch"):
                 for project_id in recurring_project_ids:
                     st.session_state[_checkbox_key(project_id)] = False
 

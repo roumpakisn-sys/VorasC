@@ -144,3 +144,32 @@ PostgreSQL και ολοκληρωμένη ανάγνωση. Η πλήρης φ�
 Αν η πρώτη φόρτωση αποτύχει, εμφανίζεται επιλογή επανάληψης πριν γίνει
 οποιαδήποτε αυτόματη εργασία. Δεν απαιτείται migration, ούτε αλλάζει ο
 μηχανισμός Realtime ή οι συναλλαγές αποθήκευσης.
+
+## Συμβατότητα HTML με Streamlit
+
+Οι τρεις ενσωματώσεις HTML (ρολόι, κύλιση στη φόρμα Gantt, ΔΕΕ) χρησιμοποιούν
+`st.iframe` όταν διατίθεται, με το παλιό API μόνο ως εφεδρεία για τη
+Streamlit 1.52.0. Το διαδραστικό component `st_click_detector` παραμένει
+αμετάβλητο. Τα ενεργά widgets χρησιμοποιούν `width="stretch"` αντί του
+παρωχημένου `use_container_width=True`, με μία εξαίρεση: το υπάρχον κουμπί
+εισόδου στο `streamlit_app.py` διατηρείται ανέπαφο μέχρι χωριστό έλεγχο
+ασφάλειας της σύνδεσης.
+
+Το CI ελέγχει Streamlit 1.52.0 / Python 3.11 και 1.68.0 / Python 3.14.
+Για τοπική εκτέλεση σε απομονωμένο περιβάλλον Python:
+
+```bash
+python -m pip install 'streamlit==1.68.0' 'st-click-detector==0.1.3' 'playwright==1.62.0' 'pypdf==6.21.4' openpyxl plotly streamlit-plotly-events
+python -m playwright install chromium
+python -m unittest discover -s tests -v
+python tests/browser/run_streamlit_browser_checks.py
+```
+
+Για τη δεύτερη έκδοση επαναλάβετε σε ξεχωριστό περιβάλλον με
+`streamlit==1.52.0`. Προαιρετικά το `VORASC_TEST_BROWSER` δείχνει σε ήδη
+εγκατεστημένο Chromium. Οι δοκιμές browser χρησιμοποιούν μόνο τοπικούς
+servers, συνθετικά στοιχεία και αποθήκευση στη μνήμη: έλεγχο ρολογιού,
+αλλαγής θέματος, κύλισης, πέντε παραλλαγών ΔΕΕ, επεξεργάσιμου PDF TRUEWORK,
+και επεξεργασίας μπάρας μέσω του υπάρχοντος component. Η εκτύπωση
+προσομοιώνεται· δεν απαιτείται Supabase. Δεν τροποποιούνται τα production
+dependencies, τα δεδομένα, οι κανόνες αποθήκευσης ή οι μεταναστεύσεις.

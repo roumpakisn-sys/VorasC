@@ -69,7 +69,7 @@ st.subheader("Υφιστάμενοι κανόνες")
 if current:
     st.dataframe(
         pd.DataFrame([{k: v for k, v in x.items() if k != "ID"} for x in current]),
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
     )
 else:
     st.info("Δεν έχουν καταχωρηθεί περιορισμοί ή προτιμήσεις για αυτόν τον εργαζόμενο.")
@@ -217,7 +217,7 @@ new_note = st.text_input(
     "Σημείωση (προαιρετική)", max_chars=250, key=f"av_new_note_{chosen}"
 )
 if st.button("💾 Αποθήκευση σε όλες τις επιλεγμένες ημέρες",
-             key=f"av_add_{chosen}", type="primary", use_container_width=True):
+             key=f"av_add_{chosen}", type="primary", width="stretch"):
     if new_scope == "range" and (
         first > last_day or (last_day - first).days > 30
     ):
@@ -336,7 +336,7 @@ if filtered:
     with col_save:
         save_edit = st.button(
             "💾 Αποθήκευση αλλαγών",
-            key=f"{edit_prefix}_save", use_container_width=True,
+            key=f"{edit_prefix}_save", width="stretch",
         )
     with col_delete:
         confirm_delete = st.checkbox(
@@ -346,7 +346,7 @@ if filtered:
             "🗑️ Διαγραφή κανόνα",
             key=f"{edit_prefix}_delete",
             disabled=not confirm_delete,
-            use_container_width=True,
+            width="stretch",
         )
 
     if save_edit:

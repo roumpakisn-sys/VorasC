@@ -200,13 +200,13 @@ def handle_click(event, safe_mapping, groups, *, enabled):
     if not group:
         return True
 
-    from streamlit.components.v1 import html
+    from streamlit_embeds import render_document
 
     @st.dialog(TITLES[variant], width="large")
     def show_dee():
         page = editor_html(group, state.get("emp_map", {}), variant,
                            periodic_patterns=state.get("recurring_patterns", ()))
-        html(page, height=680, scrolling=True)
+        render_document(page, title=TITLES[variant], height=680)
 
     show_dee()
     return True

@@ -1,6 +1,6 @@
 from datetime import date
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import uuid
 
 from assignment_store import AssignmentSaveError
@@ -69,36 +69,37 @@ class PeriodicMonthDeletionTests(unittest.TestCase):
         except ImportError:
             self.skipTest('Streamlit AppTest is unavailable')
 
-        app = AppTest.from_string("""
+        import streamlit as st
+
+        month = date(2027, 1, 1)
+        row = {'id': 'a', 'date': '2027-01-05'}
+        review = removal.MonthDeletion(month, 'request', [row], [row], {'t': 1})
+
+        def delete(client, approval):
+            assert approval == review
+            st.session_state.deleted_count += 1
+            return approval.rows
+
+        # Newer AppTest versions rerun only the fragment on a button click.
+        # Keep mocks alive across every run, not just during the initial script.
+        with patch.dict('sys.modules', {'utils': Mock()}), patch.object(
+            removal, 'preview', return_value=review
+        ), patch.object(removal, 'delete', side_effect=delete):
+            app = AppTest.from_string("""
 from datetime import date
-from unittest.mock import Mock, patch
 import streamlit as st
 import periodic_visits as visits
-import periodic_month_delete as removal
-
 st.session_state.setdefault('authenticated', True)
 st.session_state.setdefault('current_user', 'Admin')
 st.session_state.setdefault('deleted_count', 0)
-month = date(2027, 1, 1)
 task = {'id': 't', 'name': 'Υαλοπίνακες', 'project_id': 'p'}
-row = {'id': 'a', 'date': '2027-01-05'}
-review = removal.MonthDeletion(month, 'request', [row], [row], {'t': 1})
-
-def delete(client, approval):
-    assert approval == review
-    st.session_state.deleted_count += 1
-    return approval.rows
-
-with patch.dict('sys.modules', {'utils': Mock()}), patch.object(removal, 'preview', return_value=review), patch.object(
-    removal, 'delete', side_effect=delete
-):
-    visits.render_month_delete([task], month, date(2026, 12, 10), {'p': 'ISOMAT'})
+visits.render_month_delete([task], date(2027, 1, 1), date(2026, 12, 10), {'p': 'ISOMAT'})
 """).run()
-        self.assertFalse(app.exception)
-        app.button(key='periodic_review_delete').click().run()
-        self.assertFalse(app.exception)
-        self.assertEqual(app.session_state['deleted_count'], 0)
-        self.assertIn('01/2027', app.warning[0].value)
-        app.button(key='periodic_confirm_delete').click().run()
-        self.assertFalse(app.exception)
-        self.assertEqual(app.session_state['deleted_count'], 1)
+            self.assertFalse(app.exception)
+            app.button(key='periodic_review_delete').click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state['deleted_count'], 0)
+            self.assertIn('01/2027', app.warning[0].value)
+            app.button(key='periodic_confirm_delete').click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.session_state['deleted_count'], 1)

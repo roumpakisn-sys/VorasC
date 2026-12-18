@@ -11,7 +11,7 @@ def render_top_nav(go_prev_week, go_next_week, go_to_today):
     col_nav1, col_date, col_nav2, col_today, col_zoom, col_pres = st.columns([1, 2, 1, 1, 2, 2.5])
     with col_nav1:
         st.write("")
-        st.button("⬅️ Προηγούμενη", on_click=go_prev_week, use_container_width=True)
+        st.button("⬅️ Προηγούμενη", on_click=go_prev_week, width="stretch")
     with col_date:
         # --- Η ΑΠΟΛΥΤΗ ΛΥΣΗ ΓΙΑ ΤΟ RESET ΤΗΣ ΕΒΔΟΜΑΔΑΣ ---
         # Τροφοδοτούμε ρητά το ημερολόγιο με την αποθηκευμένη ημερομηνία (value)
@@ -29,10 +29,10 @@ def render_top_nav(go_prev_week, go_next_week, go_to_today):
         start_of_week = st.session_state.view_week_date - timedelta(days=st.session_state.view_week_date.weekday())
     with col_nav2:
         st.write("")
-        st.button("Επόμενη ➡️", on_click=go_next_week, use_container_width=True)
+        st.button("Επόμενη ➡️", on_click=go_next_week, width="stretch")
     with col_today:
         st.write("")
-        st.button("📅 Σήμερα", on_click=go_to_today, use_container_width=True)
+        st.button("📅 Σήμερα", on_click=go_to_today, width="stretch")
     with col_zoom:
         zoom_level = st.slider("🔍 Ζουμ Διαγράμματος (%)", min_value=50, max_value=200, value=100, step=5)
     with col_pres:
@@ -55,7 +55,7 @@ def render_export_section(export_data, start_of_week):
                 label="📥 Εξαγωγή (Excel)", data=buffer.getvalue(),
                 file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True
+                width="stretch"
             )
     else:
         st.caption(hint_text)
@@ -120,10 +120,10 @@ def render_edit_form(wk_groups, clicked_key, active_employee_ids):
         target_group = wk_groups[selected_key]
         st.markdown("⚡ **Γρήγορη Μετακίνηση** (Αντί για Drag & Drop)")
         qm_c1, qm_c2, qm_c3, qm_c4 = st.columns(4)
-        move_m_day = qm_c1.button("⬅️ -1 Μέρα", use_container_width=True)
-        move_p_day = qm_c2.button("➡️ +1 Μέρα", use_container_width=True)
-        move_m_hour = qm_c3.button("🔼 -1 Ώρα", use_container_width=True)
-        move_p_hour = qm_c4.button("🔽 +1 Ώρα", use_container_width=True)
+        move_m_day = qm_c1.button("⬅️ -1 Μέρα", width="stretch")
+        move_p_day = qm_c2.button("➡️ +1 Μέρα", width="stretch")
+        move_m_hour = qm_c3.button("🔼 -1 Ώρα", width="stretch")
+        move_p_hour = qm_c4.button("🔽 +1 Ώρα", width="stretch")
         
         if any([move_m_day, move_p_day, move_m_hour, move_p_hour]):
             delta_days = -1 if move_m_day else (1 if move_p_day else 0)

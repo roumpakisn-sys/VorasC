@@ -59,7 +59,7 @@ def render_gantt_html(fig, height=650, key="html_gantt_chart"):
         try:
             event = st.plotly_chart(
                 fig,
-                use_container_width=True,
+                width="stretch",
                 on_select="rerun",
                 selection_mode="points",
                 config=DEFAULT_PLOTLY_CONFIG,
@@ -73,7 +73,7 @@ def render_gantt_html(fig, height=650, key="html_gantt_chart"):
         except Exception:
             st.plotly_chart(
                 fig,
-                use_container_width=True,
+                width="stretch",
                 config={"displayModeBar": False},
             )
 

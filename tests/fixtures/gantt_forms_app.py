@@ -19,6 +19,7 @@ from st_click_detector import click_detector
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+import streamlit_embeds
 import placement_roles
 import placement_receipt
 import placement_details
@@ -166,3 +167,6 @@ else:
                 and ast.unparse(n.items[0].context_expr.func) == "st.expander"
                 and n.items[0].context_expr.args[0].value == "✏️ Επεξεργασία Μπάρας")
 exec(compile(ast.Module(body=[edit], type_ignores=[]), str(path), "exec"), globals())
+
+if st.session_state.get("save_calls"):
+    st.caption(f"Δοκιμαστικές αποθηκεύσεις: {len(st.session_state.save_calls)}")

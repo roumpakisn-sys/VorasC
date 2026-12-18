@@ -1,0 +1,179 @@
+"""Real Chromium tests, using only two synthetic local Streamlit fixtures.
+
+Run with Playwright's installed Chromium, or set VORASC_TEST_BROWSER to an
+existing Chromium executable (local development only).
+"""
+from contextlib import contextmanager
+from pathlib import Path
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+from pypdf import PdfReader
+import streamlit
+
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "tests" / "fixtures"
+
+
+@contextmanager
+def serve(filename):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    # Fixtures never import the live database/application entrypoint.
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "streamlit", "run", str(FIXTURES / filename),
+             "--server.address=127.0.0.1", f"--server.port={port}",
+             "--server.headless=true", "--browser.gatherUsageStats=false"],
+            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            for _ in range(60):
+                if proc.poll() is not None:
+                    raise RuntimeError("The synthetic Streamlit app exited early")
+                try:
+                    with urlopen(f"{url}/_stcore/health", timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("The synthetic Streamlit app did not start")
+            yield url
+        except BaseException:
+            log.seek(0)
+            print(log.read()[-12000:], file=sys.stderr)
+            raise
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def check_clock_and_scroll(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    try:
+        page.goto(url + "/?case=scripts")
+        clock = page.locator("#staff_pro_clock")
+        expect(clock).to_be_visible(timeout=20000)
+        first = clock.inner_text()
+        expect(clock).not_to_have_text(first, timeout=5000)
+        expect(page.locator("html")).to_have_attribute("data-staff-theme", re.compile(r"light|dark"))
+        page.get_by_role("button", name="Επανεκτέλεση").click()
+        expect(clock).to_have_count(1)
+        first = clock.inner_text()
+        expect(clock).not_to_have_text(first, timeout=5000)
+        heading = page.locator("#gantt-edit-placement")
+        expect(heading).not_to_be_in_viewport()
+        page.get_by_role("button", name="Μετάβαση στη φόρμα").click()
+        expect(heading).to_be_in_viewport(timeout=10000)
+        assert heading.evaluate("(e) => parseFloat(e.style.scrollMarginBlockStart) > 0")
+        if hasattr(streamlit, "iframe"):
+            for title in ("vorasc_internal_clock", "vorasc_internal_placement_scroll"):
+                frame = page.locator(f'iframe[title="{title}"]')
+                expect(frame).to_have_count(1)
+                assert frame.evaluate("(e) => e.closest('[data-testid=stElementContainer]').getBoundingClientRect().height") == 0
+        print("PASS clock keeps ticking across rerun; theme bridge; real scroll; hidden embeds have no visible layout")
+    finally:
+        page.close()
+
+
+def check_dee(browser, url, variant):
+    page = browser.new_page(accept_downloads=True, viewport={"width": 1280, "height": 1000})
+    try:
+        page.goto(url + f"/?case=dee&variant={variant}")
+        page.get_by_role("button", name="Άνοιγμα ΔΕΕ").click(timeout=20000)
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_be_visible(timeout=15000)
+        frame = dialog.frame_locator("iframe")
+        address = frame.locator('[data-bind="shop-address"]').first
+        expect(address).to_have_value("Εγνατία 10", timeout=20000)
+        expect(frame.locator('[data-bind="customer"]').first).to_have_value(
+            "ΜΑΣΟΥΤΗΣ (259)" if variant == "masoutis" else "Δοκιμή"
+        )
+        address.fill("Εγνατία 12")
+        for linked in frame.locator('[data-bind="shop-address"]').all():
+            expect(linked).to_have_value("Εγνατία 12")
+
+        if variant == "manifest":
+            expect(frame.locator('[data-bind="manifest-time"]')).to_have_value("07:00")
+        if variant == "truework":
+            expect(frame.locator('[data-bind="truework-time"]')).to_have_value("07:00")
+            names = frame.locator('[data-bind="truework-supervisor"]')
+            expect(names).to_have_value("Υπεύθυνος Α\nΥπεύθυνος Β")
+            names.fill("Δοκιμή 1\nΔοκιμή 2")
+            with tempfile.TemporaryDirectory() as folder:
+                with page.expect_download(timeout=20000) as downloaded:
+                    frame.locator("#fillable-pdf-button").click()
+                target = Path(folder) / "synthetic.pdf"
+                downloaded.value.save_as(target)
+                fields = PdfReader(target).get_fields()
+                assert len(fields) == 15
+                values = [field.get("/V") for field in fields.values()]
+                assert "Δοκιμή 1\nΔοκιμή 2" in values
+                assert "Εγνατία 12" in values
+                assert "07:00" in values
+            print("PASS TRUEWORK editable PDF, 15 fields, edited address/time and multiline supervisors")
+
+        # Verify the real print handler without sending anything to a printer.
+        body = frame.locator("body")
+        body.evaluate("(e) => { e.ownerDocument.defaultView.print = () => { e.dataset.printChecked = 'yes'; }; }")
+        frame.locator("#print-button").click()
+        expect(body).to_have_attribute("data-print-checked", "yes", timeout=10000)
+        height = dialog.locator("iframe").evaluate("(e) => e.getBoundingClientRect().height")
+        assert height == 680, height
+        print(f"PASS {variant}: dialog, editable linked address, printable fields, iframe height 680")
+    finally:
+        page.close()
+
+
+def check_gantt(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url)
+        # This is the existing click_detector component, not a mock HTML bridge.
+        frame = page.frame_locator("iframe").first
+        frame.get_by_text("bar-a · Έργο · Α, Β", exact=True).click(timeout=20000)
+        expect(page.get_by_text("Αλλαγή Ημερομηνίας", exact=True)).to_be_visible(timeout=20000)
+        page.get_by_role("textbox", name="Παρατηρήσεις (Προαιρετικό)", exact=True).fill("Δοκιμή συμβατότητας")
+        page.get_by_role("button", name="💾 Αποθήκευση", exact=True).click()
+        expect(page.get_by_text("Δοκιμαστικές αποθηκεύσεις: 1", exact=True)).to_be_visible(timeout=15000)
+        print("PASS real Gantt click detector opens edit form and calls in-memory save exactly once")
+    finally:
+        page.close()
+
+
+def main():
+    with sync_playwright() as playwright:
+        executable = os.environ.get("VORASC_TEST_BROWSER")
+        launch = {"headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
+        if executable:
+            launch["executable_path"] = executable
+        browser = playwright.chromium.launch(**launch)
+        try:
+            with serve("streamlit_embed_app.py") as url:
+                check_clock_and_scroll(browser, url)
+                for variant in ("masoutis", "general", "manifest", "nextstep", "truework"):
+                    check_dee(browser, url, variant)
+            with serve("gantt_forms_app.py") as url:
+                check_gantt(browser, url)
+        finally:
+            browser.close()
+    print(f"Streamlit {streamlit.__version__}: all browser compatibility checks passed")
+
+
+if __name__ == "__main__":
+    main()

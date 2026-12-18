@@ -38,7 +38,7 @@ def render_gantt_exports(html_chart, export_data, start_of_week):
         on_click="ignore",
         file_name=f"Gantt_Programma_{start_of_week.strftime('%d_%m_%Y')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
+        width="stretch",
         key="gantt_excel_export",
     )
 
@@ -91,6 +91,6 @@ def render_gantt_html_export(html_chart, start_of_week):
         on_click="ignore",
         file_name=f"gantt_programma_{start_of_week.strftime('%Y_%m_%d')}.html",
         mime="text/html",
-        use_container_width=True,
+        width="stretch",
         key="gantt_html_export",
     )
