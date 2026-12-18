@@ -257,6 +257,117 @@ class GanttLiveSyncTests(unittest.TestCase):
             self.assertEqual(build.call_count, 2)
             st.rerun.assert_not_called()
 
+    def test_maintenance_review_follows_the_confirmed_live_chart_snapshot(self):
+        try:
+            import gantt_live_view as live_view
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("streamlit", "st_click_detector", "pandas"):
+                raise
+            self.skipTest("Install the Gantt UI test dependencies")
+        from contextlib import nullcontext
+        from copy import deepcopy
+        from test_ui_storage import State
+
+        client = self.client(OLD)
+        monday = date(2026, 11, 16)
+        # Finding outside the selected week must still be visible, just as
+        # in Management. Filters must never hide a data integrity finding.
+        shift = {"id": "one", "date": date(2026, 12, 18), "projectId": "p1",
+                 "employeeId": "e", "startTime": "09:00", "endTime": "12:00", "notes": ""}
+        projects = [{"id": "p1", "name": "EVEREST"}, {"id": "p2", "name": "EVEREST"}]
+        assignments = [shift, {**shift, "id": "two"}]
+        st = self.view(OLD)
+        st.session_state = State(st.session_state, assignments=assignments, projects=projects,
+                                 employees=[{"id": "e", "name": "Δοκιμή"}], recurring_patterns=[],
+                                 clicked_key="editing")
+        st.expander = Mock(side_effect=lambda *a, **k: nullcontext())
+        st.dataframe = Mock()
+        original = deepcopy((assignments, projects))
+
+        def complete_sync():
+            st.session_state.assignments = [shift]
+            st.session_state.projects = [projects[0]]
+            st.session_state.last_sync_time = CURRENT
+            return True
+
+        refresh = Mock(side_effect=complete_sync)
+        with (
+            patch.object(live_view, "st", st),
+            patch.object(live_view.utils, "supabase", client),
+            patch.object(live_view, "week_data", return_value=({}, {}, [])) as week_data,
+            patch.object(live_view, "stadium_absences", return_value=()),
+            patch.object(live_view.gantt_notes, "chart_notes", return_value={}),
+            patch.object(live_view, "render_desktop_chart", return_value=None) as chart,
+            patch.object(live_view.gantt_html, "build_html_gantt", return_value="<div>chart</div>"),
+            patch.object(live_view.gantt_export, "render_gantt_exports"),
+            patch.object(live_view.maintenance, "build_review", wraps=live_view.maintenance.build_review) as build_review,
+            patch.object(live_view.maintenance, "draw_review", wraps=live_view.maintenance.draw_review) as draw_review,
+            patch.object(gantt_live_sync, "refresh_schedule", refresh),
+            patch.dict(sys.modules, streamlit=st),
+        ):
+            live_view.render(monday, 1, 700, None, search_prefix="gantt", detector_key="chart",
+                             desktop=True, initial_week=({}, {}, []), maintenance_review=True,
+                             can_refresh=lambda: not st.session_state.get("clicked_key"))
+            self.assertEqual(st.expander.call_count, 2)
+            self.assertEqual(draw_review.call_args.args[0]["shift_rows"][0]["Ημερομηνία"], "18/12/2026")
+            self.assertEqual(draw_review.call_args.args[0]["project_groups"], 1)
+            self.assertEqual((assignments, projects), original)
+
+            # An idle fragment tick reuses the already built review.
+            st.fragments[0]()
+            build_review.assert_called_once()
+
+            # An incoming revision waits while the edit form is open.
+            self.change()
+            st.fragments[0]()
+            refresh.assert_not_called()
+            self.assertEqual(draw_review.call_args.args[0]["project_groups"], 1)
+            st.session_state.clicked_key = None
+            before = st.expander.call_count
+            st.fragments[0]()
+            st.fragments[0]()
+            refresh.assert_called_once()
+            self.assertEqual(build_review.call_count, 2)
+            self.assertEqual(draw_review.call_args.args[0]["shift_rows"], [])
+            self.assertEqual(draw_review.call_args.args[0]["project_rows"], [])
+            self.assertEqual(st.expander.call_count, before)
+            week_data.assert_called_once()
+            self.assertEqual(chart.call_count, 5)
+            self.assertEqual(st.session_state.assignments, [shift])
+            st.rerun.assert_not_called()
+
+    def test_maintenance_review_not_rendered_for_viewer_or_presentation_mode(self):
+        try:
+            import gantt_live_view as live_view
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("streamlit", "st_click_detector", "pandas"):
+                raise
+            self.skipTest("Install the Gantt UI test dependencies")
+        from test_ui_storage import State
+
+        monday = date(2026, 11, 16)
+        for enabled, presentation in ((False, False), (True, True)):
+            with self.subTest(enabled=enabled, presentation=presentation):
+                st = self.view(OLD)
+                st.session_state = State(st.session_state, assignments=[], projects=[], employees=[])
+                with (
+                    patch.object(live_view, "st", st),
+                    patch.object(live_view.utils, "supabase", None),
+                    patch.object(live_view, "stadium_absences", return_value=()),
+                    patch.object(live_view.gantt_notes, "chart_notes", return_value={}),
+                    patch.object(live_view, "render_desktop_chart", return_value=None),
+                    patch.object(live_view.gantt_html, "build_html_gantt", return_value="<div>chart</div>"),
+                    patch.object(live_view.gantt_export, "render_gantt_exports"),
+                    patch.object(live_view.maintenance, "build_review") as build_review,
+                    patch.object(live_view.maintenance, "draw_review") as draw_review,
+                    patch.dict(sys.modules, streamlit=st),
+                ):
+                    live_view.render(monday, 1, 700, None, search_prefix="gantt", detector_key="chart",
+                                     desktop=True, initial_week=({}, {}, []), maintenance_review=enabled,
+                                     presentation_mode=presentation)
+                build_review.assert_not_called()
+                draw_review.assert_not_called()
+
     def test_drag_modes_rebuild_using_the_latest_week_and_clear_chart_caches(self):
         try:
             import gantt_live_view as live_view

@@ -20,6 +20,7 @@ import gantt_notes
 import gantt_search
 import gantt_staff_transfer
 import gantt_time_drag
+import maintenance
 import placement_confirmation
 import stadium_tracking
 import utils
@@ -85,7 +86,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
            search_prefix, detector_key, desktop=False, presentation_mode=False,
            initial_week=None, opening_search=None, on_click=None, can_refresh=None, only_pending=False,
            email_menu=False, staff_drag_token=None, time_drag_token=None, bulk_token=None, clear_selection=None,
-           linked_visits=False):
+           linked_visits=False, maintenance_review=False):
     state = st.session_state
     dee_menu = desktop and email_menu
     id_prefix = "bar_" if desktop else "mobile_bar_"
@@ -103,6 +104,12 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 start_of_week, zoom_factor, visible_project_ids, search_target,
                 presentation_mode=presentation_mode,
             )
+        # Keep the read-only review in the same live snapshot as the chart.
+        # It covers the full loaded programme, even when the week/filter hides
+        # a finding, and is rebuilt on data changes rather than every tick.
+        review = (maintenance.build_review(state.get("assignments", ()), state.get("projects", ()),
+                                           state.get("recurring_patterns", ()), state.get("employees", ()))
+                  if maintenance_review and not presentation_mode else None)
         visible_groups = placement_confirmation.chart_groups(groups, only_pending)
         focus = gantt_search.find_search_bar(visible_groups, search_target)
         missing_result = first_render and opening_search and not focus
@@ -143,6 +150,8 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 html = chart_html(focus)
             if missing_result:
                 st.info("Η τοποθέτηση έχει αλλάξει. Διάλεξε ξανά από τα αποτελέσματα.")
+            if review is not None:
+                maintenance.draw_review(review)
             if desktop:
                 clicked = render_desktop_chart(toolbar + html, detector_key)
             else:

@@ -314,6 +314,7 @@ gantt_live_view.render(
     only_pending=only_pending, email_menu=True, staff_drag_token=staff_drag_token,
     time_drag_token=time_drag_token, bulk_token=bulk_token, clear_selection=clear_bar_selection,
     linked_visits=is_full_admin and not (transfer_mode or time_mode or bulk_token),
+    maintenance_review=is_full_admin,
 )
 
 if st.session_state.get("clicked_key"):

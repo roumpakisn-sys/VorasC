@@ -107,35 +107,48 @@ def project_review_rows(project_groups, assignments, patterns):
     ]
 
 
-def render_review(assignments, projects, patterns, employees):
-    """A conditional, read-only panel in Management; no UI on a clean snapshot."""
-    import streamlit as st
-
+def build_review(assignments, projects, patterns, employees):
+    """Build the complete read-only report once per confirmed chart snapshot."""
     duplicates = duplicate_active_slots(assignments)
     project_groups = homonymous_projects(projects)
-    if not duplicates and not project_groups:
-        return
-
+    shift_rows = []
     if duplicates:
         project_names = {_id(p.get("id")): p.get("name") for p in projects if isinstance(p, dict)}
         employee_names = {_id(e.get("id")): e.get("name") for e in employees if isinstance(e, dict)}
-        with st.expander(f"⚠️ Πιθανές διπλές ενεργές βάρδιες ({len(duplicates)})"):
+        shift_rows = [
+            {"Ημερομηνία": item["date"].strftime("%d/%m/%Y"),
+             "Έργο": project_names.get(item["project_id"]) or item["project_id"],
+             "Εργαζόμενος": employee_names.get(item["employee_id"]) or item["employee_id"],
+             "Ωράριο": f'{item["start"]}–{item["end"]}',
+             "Ενεργές εγγραφές": len(item["ids"]),
+             "Διευθύνσεις": " · ".join(item["addresses"]),
+             "ID εγγραφών": " · ".join(item["ids"])}
+            for item in duplicates
+        ]
+    return {
+        "shift_rows": shift_rows,
+        "project_groups": len(project_groups),
+        "project_rows": project_review_rows(project_groups, assignments, patterns) if project_groups else [],
+    }
+
+
+def draw_review(review):
+    """Identical conditional, read-only indicators in Management and Gantt."""
+    import streamlit as st
+
+    if shift_rows := review["shift_rows"]:
+        with st.expander(f"⚠️ Πιθανές διπλές ενεργές βάρδιες ({len(shift_rows)})"):
             st.caption("Έλεγχος του φορτωμένου προγράμματος μόνο για ενημέρωση. Δεν διαγράφηκε ή τροποποιήθηκε καμία βάρδια.")
-            st.dataframe([
-                {"Ημερομηνία": item["date"].strftime("%d/%m/%Y"),
-                 "Έργο": project_names.get(item["project_id"]) or item["project_id"],
-                 "Εργαζόμενος": employee_names.get(item["employee_id"]) or item["employee_id"],
-                 "Ωράριο": f'{item["start"]}–{item["end"]}',
-                 "Ενεργές εγγραφές": len(item["ids"]),
-                 "Διευθύνσεις": " · ".join(item["addresses"]),
-                 "ID εγγραφών": " · ".join(item["ids"])}
-                for item in duplicates
-            ], hide_index=True, width="stretch")
-    if project_groups:
-        with st.expander(f"⚠️ Ομώνυμα έργα προς έλεγχο ({len(project_groups)} ομάδες)"):
+            st.dataframe(shift_rows, hide_index=True, width="stretch")
+    if review["project_groups"]:
+        with st.expander(f'⚠️ Ομώνυμα έργα προς έλεγχο ({review["project_groups"]} ομάδες)'):
             st.caption("Το ίδιο όνομα δεν σημαίνει ίδιο υποκατάστημα. Δεν έγινε αυτόματη συγχώνευση ή διαγραφή.")
-            st.dataframe(project_review_rows(project_groups, assignments, patterns),
-                         hide_index=True, width="stretch")
+            st.dataframe(review["project_rows"], hide_index=True, width="stretch")
+
+
+def render_review(assignments, projects, patterns, employees):
+    """Management's normal read-only panel; no UI on a clean snapshot."""
+    draw_review(build_review(assignments, projects, patterns, employees))
 
 
 # Compatibility with old imports or already-open sessions. These former
