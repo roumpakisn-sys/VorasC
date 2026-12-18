@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-from datetime import datetime, timedelta
+from datetime import timedelta
 import json
 from base64 import b64encode
 from html import escape
@@ -567,21 +567,21 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         
         if st.sidebar.button("🔄 Άμεση Ανανέωση", use_container_width=True):
             # Low-egress refresh με ασφαλές lookback.
-            # Δεν κατεβάζουμε όλη τη βάση. Γυρίζουμε προσωρινά το last_sync_time
-            # 24 ώρες πίσω, ώστε να πιάνονται σίγουρα οι πρόσφατες αλλαγές
-            # μεταξύ χρηστών ακόμη κι αν το session είχε μπερδεμένο timestamp.
+            # Read at least the last 24 hours without mutating the saved cursor
+            # before success, or skipping older outstanding changes.
             try:
                 import database
-                st.session_state.last_sync_time = (datetime.utcnow() - timedelta(hours=24)).isoformat() + "Z"
-                database.sync_data_incremental()
-                utils.mark_data_changed()
-                try:
-                    st.cache_data.clear()
-                except Exception:
-                    pass
-            except Exception as e:
-                st.warning(f"Δεν ολοκληρώθηκε η ανανέωση: {e}")
-            st.rerun()
+                if not database.sync_data_incremental(lookback=timedelta(hours=24)):
+                    st.warning("Δεν ολοκληρώθηκε η ανανέωση. Δοκιμάστε ξανά.")
+                else:
+                    utils.mark_data_changed()
+                    try:
+                        st.cache_data.clear()
+                    except Exception:
+                        pass
+                    st.rerun()
+            except Exception:
+                st.warning("Δεν ολοκληρώθηκε η ανανέωση. Δοκιμάστε ξανά.")
     else:
         st.sidebar.error("🔌 Εκτός Σύνδεσης (Τοπικά)")
         
@@ -598,6 +598,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         for key in [
             "last_sync_time",
             "full_sync_done_for_user",
+            "verified_sync_snapshot_for_user",
             "employees",
             "projects",
             "assignments",

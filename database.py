@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 import uuid
 import scheduling
 import config
@@ -55,20 +55,30 @@ def to_timestamp(iso_str):
     except Exception:
         return 0.0
 
-def get_db_current_time():
-    """
-    Ανακτά την ακριβή τρέχουσα ώρα του εξυπηρετητή (Supabase server time) 
-    χρησιμοποιώντας τη συνάρτηση RPC 'get_server_time' που δημιουργήσαμε στην PostgreSQL.
-    """
-    if not supabase:
-        return datetime.utcnow().isoformat()
+def _confirmed_timestamp(value):
+    """Only trust a timezone-bearing timestamp returned by the database."""
+    if not isinstance(value, str):
+        return None
     try:
-        res = supabase.rpc("get_server_time").execute()
-        if isinstance(res.data, str) and res.data:
-            return res.data
-    except Exception as e:
-        print(f"Error getting server time: {e}")
-    return datetime.utcnow().isoformat()
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return stamp.astimezone(timezone.utc) if stamp.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def get_db_current_time():
+    """Use the database clock, never a local fallback as a sync cursor."""
+    if not supabase:
+        return None
+    try:
+        stamp = _confirmed_timestamp(supabase.rpc("get_server_time").execute().data)
+        if stamp is not None:
+            return stamp.isoformat()
+        print("Error getting server time: invalid database timestamp")
+    except Exception as exc:
+        print(f"Error getting server time: {type(exc).__name__}")
+    return None
+
 
 def apply_delta_updates(table_name, local_list, delta_records, deleted_ids):
     """
@@ -103,64 +113,65 @@ def track_deletion(table_name, record_id):
     except Exception as e:
         print(f"Error logging deletion: {e}")
 
-def sync_data_incremental(*, silent=False):
+TABLES_TO_SYNC = ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations")
+DATE_FIELDS = {
+    "assignments": ("date",),
+    "leaves": ("startDate", "endDate"),
+    "recurring_patterns": ("startDate",),
+}
+
+
+def _normalize_rows(table, rows):
+    for row in rows:
+        for field in DATE_FIELDS.get(table, ()):
+            parsed = utils.safe_date_parse(row.get(field))
+            if parsed:
+                row[field] = parsed
+    return rows
+
+
+def sync_data_incremental(*, silent=False, force_full=False, lookback=None):
+    """Publish a complete snapshot and advance the cursor only on success.
+
+    A failed read or unconfirmed clock leaves the previous session intact.
+    Manual lookback is an input to the read, not a mutation of its saved cursor.
     """
-    Ο έξυπνος μηχανισμός Delta Updates.
-    Φέρνει τις πρόσφατες αλλαγές μετά τον τελευταίο συγχρονισμό, με μικρή
-    επικάλυψη για εγγραφές που ολοκλήρωσαν την αποθήκευση μετά την ανάγνωση.
-    """
-    # Ενεργοποίηση της "αόρατης" λειτουργίας για το Auto-Polling
     if not silent:
         inject_silent_refresh_css()
 
     if not supabase:
-        return
+        return False
 
-    last_sync = st.session_state.get("last_sync_time", None)
+    last_sync = _confirmed_timestamp(st.session_state.get("last_sync_time"))
     current_db_time = get_db_current_time()
+    confirmed_time = _confirmed_timestamp(current_db_time)
+    if confirmed_time is None:
+        return False
 
-    # --- FULL FETCH (Εκτελείται ΜΟΝΟ κατά την πρώτη είσοδο στην εφαρμογή) ---
-    if not last_sync:
-        with st.spinner("Φόρτωση δεδομένων..."):
-            st.session_state.employees = utils.fetch_paginated("employees")
-            st.session_state.projects = utils.fetch_paginated("projects")
-            
-            # ΔΙΟΡΘΩΣΗ: Πλέον χρησιμοποιούμε τον έξυπνο μεταφραστή για να μη «σκάει» με παλιές ημερομηνίες
-            assigns = utils.fetch_paginated("assignments")
-            for a in assigns:
-                d = utils.safe_date_parse(a.get('date'))
-                if d: a['date'] = d
-            st.session_state.assignments = assigns
-            
-            leaves = utils.fetch_paginated("leaves")
-            for l in leaves:
-                sd = utils.safe_date_parse(l.get('startDate'))
-                if sd: l['startDate'] = sd
-                ed = utils.safe_date_parse(l.get('endDate'))
-                if ed: l['endDate'] = ed
-            st.session_state.leaves = leaves
-            
-            patterns = utils.fetch_paginated("recurring_patterns")
-            for p in patterns:
-                sd = utils.safe_date_parse(p.get('startDate'))
-                if sd: p['startDate'] = sd
-            st.session_state.recurring_patterns = patterns
-            
-            try:
-                st.session_state.evaluations = utils.fetch_paginated("evaluations")
-            except Exception:
-                st.session_state.evaluations = []
-                
-            st.session_state.last_sync_time = current_db_time
-            utils.mark_data_changed()
-            return
-
-    # --- INCREMENTAL SYNC (Delta Updates) ---
+    full = force_full or last_sync is None or last_sync > confirmed_time
     try:
+        # A previous release could store an unconfirmed local time. Rebuild if
+        # the cursor is invalid or ahead of the actual database clock.
+        if full:
+            with st.spinner("Φόρτωση δεδομένων..."):
+                pending = {
+                    table: _normalize_rows(table, utils.fetch_paginated(table, strict=True))
+                    for table in TABLES_TO_SYNC
+                }
+                # No table is published until every page of every table succeeded.
+                for table, rows in pending.items():
+                    st.session_state[table] = rows
+                st.session_state.last_sync_time = current_db_time
+                utils.mark_data_changed()
+            return True
+
         # A row's updated_at can precede its transaction's commit. Re-read a
         # small window so overlapping saves do not leave a session behind.
-        lower_bound = (datetime.fromisoformat(last_sync) - SYNC_OVERLAP).isoformat()
-        tables_to_sync = ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations")
+        lower_bound = last_sync - SYNC_OVERLAP
+        if lookback is not None:
+            lower_bound = min(lower_bound, confirmed_time - lookback)
+        lower_bound = lower_bound.isoformat()
+        tables_to_sync = TABLES_TO_SYNC
         requests = [("deleted_records", "table_name, record_id, deleted_at", "deleted_at")]
         requests.extend((table, "*", "updated_at") for table in tables_to_sync)
 
@@ -171,8 +182,10 @@ def sync_data_incremental(*, silent=False):
                 start = len(records)
                 page = (
                     supabase.table(table).select(columns).gte(timestamp, lower_bound)
-                    .order(timestamp).order("id").range(start, start + SYNC_PAGE_SIZE - 1).execute().data or []
+                    .order(timestamp).order("id").range(start, start + SYNC_PAGE_SIZE - 1).execute().data
                 )
+                if not isinstance(page, list):
+                    raise ValueError(f"Invalid delta response for {table}")
                 records.extend(page)
                 if len(page) < SYNC_PAGE_SIZE:
                     return records
@@ -202,16 +215,7 @@ def sync_data_incremental(*, silent=False):
                     or to_timestamp(row.get("updated_at")) > deleted_rows[str(row["id"])]
                 ]
 
-            date_fields = {
-                "assignments": ("date",),
-                "leaves": ("startDate", "endDate"),
-                "recurring_patterns": ("startDate",),
-            }.get(table, ())
-            for row in delta_records:
-                for field in date_fields:
-                    parsed = utils.safe_date_parse(row.get(field))
-                    if parsed:
-                        row[field] = parsed
+            _normalize_rows(table, delta_records)
 
             local_rows = st.session_state.get(table, [])
             updated = apply_delta_updates(table, local_rows, delta_records, deleted_rows.keys())
@@ -224,8 +228,11 @@ def sync_data_incremental(*, silent=False):
             utils.mark_data_changed()
 
         st.session_state.last_sync_time = current_db_time
+        return True
 
-    except Exception as e:
-        print(f"Incremental Sync Error: {e}")
-        pass
+    except Exception as exc:
+        # Do not log request content, employee data or credentials.
+        kind = "Full Sync Error" if full else "Incremental Sync Error"
+        print(f"{kind}: {type(exc).__name__}")
+        return False
 
