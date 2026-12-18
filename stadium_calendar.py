@@ -8,7 +8,10 @@ from threading import Lock
 from time import monotonic
 from urllib.request import urlopen
 
-from stadium_fixtures import Fixture, Schedule, ScheduleCache, SOURCES, retain_verified, deduplicate_fixtures
+from stadium_fixtures import (
+    Fixture, Schedule, ScheduleCache, SOURCES, retain_verified, deduplicate_fixtures,
+    is_current_schedule,
+)
 
 
 PUBLISHED_URL = "https://raw.githubusercontent.com/roumpakisn-sys/VorasC/stadium-calendar/stadium-calendar.json"
@@ -16,6 +19,9 @@ READ_INTERVAL = 5 * 60
 PUBLISH_HEARTBEAT = timedelta(minutes=30)
 STALE_AFTER = timedelta(minutes=45)
 CALENDAR_VERSION = 2
+# Cache-resource key, independent of the public JSON format. Bump when the
+# in-memory schedule model or its verification rules change.
+CALENDAR_CACHE_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -113,9 +119,21 @@ class CalendarFeed:
 
     def get(self, *, refresh=False):
         with self._lock:
+            # Never merge old in-memory cards under newer verification rules.
+            # Incompatible entries are temporary cache only, not saved matches.
+            for cache in (self._published, self._manual):
+                outdated = [kind for kind, entry in cache.items()
+                            if not is_current_schedule(entry.schedule)]
+                for kind in outdated:
+                    del cache[kind]
+                if outdated:
+                    self._next_read = 0
             if monotonic() >= self._next_read:
                 try:
-                    self._published.update(_read_published())
+                    self._published.update({
+                        kind: entry for kind, entry in _read_published().items()
+                        if is_current_schedule(entry.schedule)
+                    })
                 except (OSError, HTTPException, ValueError, LookupError, TypeError):
                     pass
                 self._next_read = monotonic() + READ_INTERVAL
@@ -139,7 +157,11 @@ class CalendarFeed:
             failed = ()
             if refresh or needs_live:
                 live, failed = self._live.get(refresh=refresh)
+                failed = set(failed)
                 for kind, schedule in live.items():
+                    if not is_current_schedule(schedule):
+                        failed.add(kind)
+                        continue
                     existing = schedules.get(kind)
                     if existing is None or (refresh or kind in needs_live):
                         # A failed live read may return an older in-process cache.

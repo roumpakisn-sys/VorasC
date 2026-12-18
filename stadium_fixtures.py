@@ -1,7 +1,7 @@
 """Published Aris football fixtures from the official club and EPO schedules."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import date
 from html.parser import HTMLParser
 from http.client import HTTPException
@@ -47,6 +47,25 @@ class Schedule:
     club_only: bool = False
     # Fresh official club rows about a fixture that is away or at another ground.
     excluded: tuple[Fixture, ...] = ()
+
+
+def is_current_schedule(schedule):
+    """Reject pre-upgrade in-memory objects, not just missing optional values.
+
+    Older league cards were accepted by venue alone. Filling in new attributes
+    on those cards would silently label potentially away fixtures as verified.
+    Check the actual dataclass fields rather than class identity, because a
+    Streamlit hot reload can leave instances of an equivalent old class alive.
+    """
+    def has_schema(value, model):
+        return (is_dataclass(value) and not isinstance(value, type)
+                and {field.name for field in fields(model)} <=
+                    {field.name for field in fields(value)}
+                and all(hasattr(value, field.name) for field in fields(model)))
+
+    return (has_schema(schedule, Schedule)
+            and all(has_schema(fixture, Fixture)
+                    for fixture in (*schedule.fixtures, *schedule.excluded)))
 
 
 class FixtureParser(HTMLParser):
@@ -271,7 +290,12 @@ class ScheduleCache:
 
     def get(self, *, refresh=False):
         with self._lock:
-            if refresh or monotonic() >= self._valid_until:
+            # A hot upgrade may leave an older ScheduleCache instance alive.
+            outdated = [kind for kind, schedule in self._schedules.items()
+                        if not is_current_schedule(schedule)]
+            for kind in outdated:
+                del self._schedules[kind]
+            if refresh or outdated or monotonic() >= self._valid_until:
                 failures = []
                 with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
                     requests = {kind: pool.submit(fetch_schedule, url) for kind, url in SOURCES.items()}
@@ -279,6 +303,9 @@ class ScheduleCache:
                         try:
                             schedule = request.result()
                         except (OSError, HTTPException, ValueError, LookupError):
+                            failures.append(kind)
+                            continue
+                        if not is_current_schedule(schedule):
                             failures.append(kind)
                             continue
                         if schedule.from_backup:
@@ -291,6 +318,8 @@ class ScheduleCache:
 
 def match_rows(saved, schedules, start, end):
     """Use published dates for each covered season, with saved dates outside that coverage."""
+    schedules = {kind: schedule for kind, schedule in schedules.items()
+                 if is_current_schedule(schedule)}
     rows = []
     for row in saved:
         day = date.fromisoformat(str(row["match_date"]))
@@ -316,6 +345,8 @@ def pending_match_rows(schedules):
     """Return announced home fixtures that do not yet have a date."""
     rows = []
     for kind, schedule in schedules.items():
+        if not is_current_schedule(schedule):
+            continue
         for fixture in deduplicate_fixtures(schedule.fixtures):
             if fixture.date is None:
                 row = {"match_date": None, "competition": kind, "opponent": fixture.opponent, "round": fixture.round}
