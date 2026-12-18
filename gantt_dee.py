@@ -121,13 +121,8 @@ def prefill(group, employees_by_id, variant=MASOUTIS, *, periodic_patterns=()):
     ]
     cancelled = bool(group.get("is_cancelled"))
     start = group["StartTime"]
-    actual = group.get("ActualHours")
-    if variant == NEXT_STEP:
-        from placement_hours import counted_hours
-
-        scheduled_end = group["EndTime"]
-        if actual is None and start and scheduled_end:
-            actual = counted_hours({"startTime": start, "endTime": scheduled_end})
+    # NEXT STEP hours are confirmed on the document, not taken from the schedule.
+    actual = None if variant == NEXT_STEP else group.get("ActualHours")
     hours = f"{actual:g}".replace(".", ",") if actual is not None else ""
     workers = [[worker, day, "" if cancelled else start, "", "" if cancelled else hours] for worker in staff]
 

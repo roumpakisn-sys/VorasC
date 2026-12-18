@@ -173,14 +173,23 @@ class GlobeFormTests(unittest.TestCase):
         data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
         self.assertEqual(data["fields"]["customer"], "Δοκιμαστικό έργο")
         self.assertEqual(data["fields"]["nextstep-supervisor"], "Δοκιμή Επόπτη")
-        self.assertEqual(data["workers"][0], ["Δοκιμή Α", "14/12/2026", "07:00", "", "2,5"])
+        self.assertEqual(data["workers"][0], ["Δοκιμή Α", "14/12/2026", "07:00", "", ""])
 
-    def test_nextstep_prefills_scheduled_hours_when_actual_hours_are_missing(self):
-        group = {**self.bar, "StartTime": "22:30", "EndTime": "02:00", "ActualHours": None}
-        data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
-        self.assertEqual(data["workers"][0][2:], ["22:30", "", "3,5"])
-        cancelled = gantt_dee.prefill({**group, "is_cancelled": True}, self.people, gantt_dee.NEXT_STEP)
-        self.assertEqual(cancelled["workers"][0][2:], ["", "", ""])
+    def test_nextstep_hours_are_always_manual_but_other_templates_keep_their_defaults(self):
+        for actual in (None, 0, 2.5):
+            for cancelled in (False, True):
+                with self.subTest(actual=actual, cancelled=cancelled):
+                    group = {**self.bar, "StartTime": "22:30", "EndTime": "02:00",
+                             "ActualHours": actual, "is_cancelled": cancelled}
+                    data = gantt_dee.prefill(group, self.people, gantt_dee.NEXT_STEP)
+                    self.assertEqual(data["workers"], [
+                        [name, "14/12/2026", "" if cancelled else "22:30", "", ""]
+                        for name in ("Δοκιμή Α", "Δοκιμή Β")
+                    ])
+                    expected = "" if cancelled or actual is None else f"{actual:g}".replace(".", ",")
+                    for variant in gantt_dee.TITLES.keys() - {gantt_dee.NEXT_STEP}:
+                        other = gantt_dee.prefill(group, self.people, variant)
+                        self.assertTrue(all(row[4] == expected for row in other["workers"]))
 
     def test_globe_templates_share_the_bar_address_across_sheets(self):
         for variant, sheet_count in ((gantt_dee.MASOUTIS, 3), (gantt_dee.GENERAL, 2)):

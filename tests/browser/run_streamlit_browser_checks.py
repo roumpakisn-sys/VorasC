@@ -110,6 +110,28 @@ def check_dee(browser, url, variant):
 
         if variant == "manifest":
             expect(frame.locator('[data-bind="manifest-time"]')).to_have_value("07:00")
+        if variant == "nextstep":
+            # Keep the existing crew/start-time defaults, but leave worked hours
+            # (including the total) empty until the user enters actual values.
+            names = frame.get_by_role("textbox", name="Ονοματεπώνυμο εργαζομένου", exact=True)
+            starts = frame.get_by_role("textbox", name="Ώρα έναρξης", exact=True)
+            hours = frame.get_by_role("textbox", name="Ώρες εργασίας", exact=True)
+            total = frame.locator(".nextstep-hours output")
+            expect(names.nth(0)).to_have_value("Δοκιμή Α")
+            expect(names.nth(1)).to_have_value("Δοκιμή Β")
+            expect(starts.nth(0)).to_have_value("07:00")
+            for field in hours.all():
+                expect(field).to_have_value("")
+            expect(total).to_have_text("")
+            hours.nth(0).fill("2,5")
+            hours.nth(1).fill("1,75")
+            expect(total).to_have_text("4,25")
+            hours.nth(0).fill("")
+            hours.nth(1).fill("")
+            expect(total).to_have_text("")
+            hours.nth(0).fill("2,5")
+            hours.nth(1).fill("1,75")
+            print("PASS NEXT STEP empty worked hours, manual entries and automatic total")
         if variant == "truework":
             expect(frame.locator('[data-bind="truework-time"]')).to_have_value("07:00")
             names = frame.locator('[data-bind="truework-supervisor"]')
