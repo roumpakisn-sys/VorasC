@@ -7,13 +7,16 @@ from http.client import HTTPException
 import re
 from urllib.parse import urljoin, urlsplit
 
-from stadium_fixtures import Fixture, Schedule, TEAM_NAMES, _fixture_date, season_for
+from stadium_fixtures import (
+    Fixture, Schedule, TEAM_NAMES, VENUE, _fixture_date, season_for,
+    fixture_matches, deduplicate_fixtures, parse_schedule,
+)
 from stadium_tracking import _normalized_label
 
 
 TABLE_URL = "https://www.epo.gr/el/competition/5/matches"
 NEWS_URL = "https://www.epo.gr/el/news"
-VENUE = "ΚΛΕΑΝΘΗΣ ΒΙΚΕΛΙΔΗΣ"
+CLUB_URL = "https://arisfc.com.gr/el/season/kypello-ellados.html"
 PLAYOFF_NOTICE_2026 = (
     "https://www.epo.gr/el/arthra/superbet-kypello-elladas-programma-ton-play-offs"
 )
@@ -44,21 +47,37 @@ CONFIRMED_PLAYOFF_2026 = CupMatch(
 )
 
 
-def cup_backup(club_schedule=None):
+def _confirmed_fixture():
     confirmed = CONFIRMED_PLAYOFF_2026
-    season = season_for(confirmed.day)
-    if club_schedule and club_schedule.season > season:
-        return replace(club_schedule, from_backup=True)
+    return Fixture(confirmed.day, confirmed.kickoff, confirmed.away, confirmed.phase, snapshot=True)
 
-    dated = Fixture(confirmed.day, confirmed.kickoff, confirmed.away, confirmed.phase)
-    fixtures = [dated]
-    if club_schedule and club_schedule.season == season:
-        fixtures.extend(
-            fixture for fixture in club_schedule.fixtures
-            if _team_key(fixture.opponent) != _team_key(confirmed.away)
-            or (fixture.date != confirmed.day and _phase(fixture.round) != confirmed.phase)
-        )
-    return Schedule(season, tuple(fixtures), from_backup=True)
+
+def _club_phase(fixture):
+    phase = _phase(fixture.round)
+    if not phase and "ΑΓΩΝΙΣΤΙΚΗ ΗΜΕΡΑ" in _normalized_label(fixture.round):
+        phase = "League Phase"
+    return replace(fixture, round=phase or fixture.round)
+
+
+def _club_cup_schedule(schedule):
+    return replace(schedule, fixtures=tuple(map(_club_phase, schedule.fixtures)),
+                   excluded=tuple(map(_club_phase, schedule.excluded)))
+
+
+def cup_backup(club_schedule=None):
+    """The snapshot fills a gap, never overrules a newer official club fixture."""
+    dated = _confirmed_fixture()
+    season = season_for(dated.date)
+    if not club_schedule or club_schedule.season < season:
+        return Schedule(season, (dated,), from_backup=True)
+    club = _club_cup_schedule(club_schedule)
+    if club.season > season:
+        return replace(club, from_backup=True, club_only=True)
+    covered = (*club.fixtures, *club.excluded)
+    fixtures = club.fixtures
+    if not any(fixture_matches(dated, fixture) for fixture in covered):
+        fixtures = (*fixtures, dated)
+    return replace(club, fixtures=deduplicate_fixtures(fixtures), from_backup=True, club_only=True)
 
 
 class EpoPage(HTMLParser):
@@ -204,42 +223,89 @@ def _article_matches(page):
                            match["away"], match["venue"], phase)
 
 
-def _team_key(value):
-    key = re.sub(r"\b(?:ΠΑΕ|FC|\d{4})\b", "", _normalized_label(value))
-    return "".join(char for char in key if char.isalnum())
+def _aris_match(match):
+    home = _normalized_label(match.home) in TEAM_NAMES
+    away = _normalized_label(match.away) in TEAM_NAMES
+    if not home and not away:
+        return None
+    fixture = Fixture(match.day, match.kickoff, match.away if home else match.home, match.phase)
+    return fixture, home and VENUE in _normalized_label(match.venue)
 
 
-def _same_match(first, second):
-    if _team_key(first.away) != _team_key(second.away):
-        return False
-    if first.day and first.day == second.day:
-        return True
-    return bool(first.phase and first.phase == second.phase)
+def _same_cup_fixture(first, second, *, opposite=False):
+    # A two-legged tie can contain an away match and a legitimate home match.
+    # Do not let an away leg with another date eliminate the home leg.
+    same_round = not opposite or first.round in ("League Phase", "Play offs")
+    return fixture_matches(first, second, same_round=same_round)
 
 
-def merge_cup_schedule(matches):
-    """Prefer newer notices to cards for the same fixture in the active season."""
-    season = max((season_for(match.day) for match in matches if match.day), default=None)
+def _filter_cards(cards):
+    positive = tuple(f for f, home in cards if home)
+    negative = tuple(f for f, home in cards if not home)
+    return tuple(f for f in positive if not any(
+        _same_cup_fixture(f, n, opposite=True) for n in negative)), negative
+
+
+def merge_cup_schedule(matches, *, notices=(), club_schedule=None):
+    """EPO notices supersede tables; equally credible conflicting cards stay unresolved.
+
+    Notices are ordered newest first, in separate batches per announcement.
+    The club is an independent official source, not a prerequisite for EPO.
+    """
+    season = max((season_for(match.day) for match in (*matches, *(m for batch in notices for m in batch))
+                  if match.day), default=None)
     if season is None or season < season_for(CONFIRMED_PLAYOFF_2026.day):
         raise ValueError("Το πρόγραμμα Κυπέλλου της ΕΠΟ δεν αναγνωρίστηκε.")
-    current = []
-    for match in (*matches, CONFIRMED_PLAYOFF_2026):
-        if match.day and season_for(match.day) != season:
-            continue
-        if _normalized_label(match.home) not in TEAM_NAMES:
-            continue
-        duplicate = next((index for index, earlier in enumerate(current) if _same_match(match, earlier)), None)
-        if duplicate is None:
-            current.append(match)
-            continue
-        earlier = current[duplicate]
-        if match.day and match.day == earlier.day:
-            current[duplicate] = replace(earlier, venue=earlier.venue or match.venue,
-                                         kickoff=earlier.kickoff or match.kickoff)
-    kept = [Fixture(match.day, match.kickoff, match.away, match.phase)
-            for match in current if VENUE in _normalized_label(match.venue)]
-    return Schedule(season, tuple(sorted(kept, key=lambda match: (match.date or date.max, match.kickoff, match.opponent))))
 
+    def current_cards(items):
+        return [card for match in items if not match.day or season_for(match.day) == season
+                if (card := _aris_match(match)) is not None]
+
+    # The first relevant announcement wins over older notices; disagreements
+    # within one announcement are consolidated without choosing a time.
+    announced, announced_excluded = [], []
+    for batch in notices:
+        positive, negative = _filter_cards(current_cards(batch))
+        for fixture, home in [(f, True) for f in deduplicate_fixtures(positive)] + [(f, False) for f in negative]:
+            if any(_same_cup_fixture(fixture, f, opposite=home != earlier_home)
+                   for f, earlier_home in announced + announced_excluded):
+                continue
+            (announced if home else announced_excluded).append((fixture, home))
+
+    all_table_cards = current_cards(matches)
+    if club_schedule and club_schedule.season == season:
+        club = _club_cup_schedule(club_schedule)
+        all_table_cards += [(f, True) for f in club.fixtures] + [(f, False) for f in club.excluded]
+
+    verified_announced = []
+    for fixture, _ in announced:
+        matching = [(f, home) for f, home in all_table_cards
+                    if _same_cup_fixture(fixture, f, opposite=not home)]
+        if any(not home for _, home in matching):
+            # Without proof that one publication is newer, do not list a fixture
+            # with disputed home/venue status.
+            announced_excluded.append((fixture, False))
+            continue
+        times = tuple(sorted({time for f, _ in matching for time in
+                              (f.kickoff, *f.conflicting_times) if time and time != fixture.kickoff}))
+        dates = tuple(sorted({day for f, _ in matching for day in
+                              (f.date, *f.conflicting_dates) if day and day != fixture.date}))
+        verified_announced.append((replace(fixture, other_reported_times=times,
+                                           other_reported_dates=dates), True))
+    announced = verified_announced
+    authoritative = announced + announced_excluded
+    table = [(f, home) for f, home in all_table_cards if not any(
+        _same_cup_fixture(f, earlier, opposite=home != earlier_home)
+        for earlier, earlier_home in authoritative)]
+    positive, negative = _filter_cards(table)
+    dated = _confirmed_fixture()
+    covered = [*authoritative, *table]
+    if season == season_for(dated.date) and not any(
+        _same_cup_fixture(dated, f, opposite=not home) for f, home in covered
+    ):
+        positive = (*positive, dated)
+    return Schedule(season, deduplicate_fixtures([*(f for f, _ in announced), *positive]),
+                    excluded=tuple(f for f, _ in announced_excluded) + negative)
 
 def _read_pages(fetch, urls):
     result = {}
@@ -255,9 +321,17 @@ def _read_pages(fetch, urls):
 
 
 def fetch_cup_schedule(fetch):
-    """Discover published phases and recent fixture notices on the official EPO site."""
+    """Discover published phases, recent EPO notices, and the club Cup cards."""
     news = [NEWS_URL, *(f"{NEWS_URL}?page={page}" for page in range(1, 4))]
-    first_pages = _read_pages(fetch, [TABLE_URL, *news, PLAYOFF_NOTICE_2026])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        epo_request = pool.submit(_read_pages, fetch, [TABLE_URL, *news, PLAYOFF_NOTICE_2026])
+        club_request = pool.submit(fetch, CLUB_URL)
+        first_pages = epo_request.result()
+        try:
+            _, html = club_request.result()
+            club = parse_schedule(html)
+        except (OSError, HTTPException, ValueError, LookupError):
+            club = None
     phase_urls = dict.fromkeys(urljoin(TABLE_URL, phase) for page in first_pages.values() for phase in page.phases)
     article_urls = dict.fromkeys(urljoin(NEWS_URL, path) for url, page in first_pages.items()
                                 if urlsplit(url).path == "/el/news" for path in page.articles)
@@ -265,8 +339,16 @@ def fetch_cup_schedule(fetch):
     remaining = [url for url in (*recent_notices, *phase_urls) if url not in first_pages]
     detail_pages = _read_pages(fetch, remaining)
     pages = first_pages | detail_pages
-    announcements = [match for url in recent_notices if url in pages for match in _article_matches(pages[url])]
+    announcements = [list(_article_matches(pages[url])) for url in recent_notices if url in pages]
     cards = [match for page in (*first_pages.values(), *detail_pages.values()) for match in _table_matches(page)]
-    playoff_page = first_pages.get(PLAYOFF_NOTICE_2026)
-    confirmed = list(_article_matches(playoff_page)) if playoff_page is not None else []
-    return merge_cup_schedule([*announcements, *cards, *confirmed])
+    if PLAYOFF_NOTICE_2026 not in recent_notices and PLAYOFF_NOTICE_2026 in first_pages:
+        announcements.append(list(_article_matches(first_pages[PLAYOFF_NOTICE_2026])))
+    try:
+        # If the club already has a newer season, do not resurrect last season's EPO calendar.
+        if club and club.season > max((season_for(m.day) for m in
+                                      (*cards, *(m for batch in announcements for m in batch))
+                                      if m.day), default=0):
+            return cup_backup(club)
+        return merge_cup_schedule(cards, notices=announcements, club_schedule=club)
+    except ValueError:
+        return cup_backup(club)

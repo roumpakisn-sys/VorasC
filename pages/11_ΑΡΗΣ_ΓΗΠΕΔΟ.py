@@ -369,12 +369,22 @@ def render_match_list(rows, readiness, attendance_by_day, section):
             match_day = date.fromisoformat(row["match_date"]) if row["match_date"] else None
             opponent = escape(row.get("opponent") or "Αντίπαλος προς ανακοίνωση")
             competition = escape(row["competition"])
+            if row.get("manual_home_date"):
+                competition += " · Χειροκίνητη ημερομηνία (προς επιβεβαίωση)"
             if match_day is None:
                 if match_round := row.get("round"):
                     competition += f" · {escape(match_round)}"
                 schedule = "<span>Ημερομηνία και ώρα προς ανακοίνωση</span>"
+                if row.get("conflicting_dates"):
+                    alternatives = " / ".join(date.fromisoformat(value).strftime("%d/%m/%Y")
+                                              for value in row["conflicting_dates"])
+                    schedule = f"<span>Ημερομηνία προς επιβεβαίωση ({escape(alternatives)})</span>"
             else:
-                kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
+                if row.get("conflicting_times"):
+                    times = escape(" / ".join(row["conflicting_times"]))
+                    kickoff = f"Ώρα προς επιβεβαίωση ({times})"
+                else:
+                    kickoff = escape(row.get("kickoff") or "Ώρα προς ανακοίνωση")
                 schedule = f'<time datetime="{match_day.isoformat()}">{match_day:%d/%m/%Y}</time><span>{kickoff}</span>'
 
             with st.container(key=f"stadium_match_row_{section}_{index}"):
@@ -393,6 +403,17 @@ def render_match_list(rows, readiness, attendance_by_day, section):
                 """)
                 if match_day is None:
                     continue
+                if row.get("conflicting_times"):
+                    actions.caption("Αντικρουόμενες επίσημες ώρες — η βάρδια δεν αλλάζει μέχρι επιβεβαίωση.")
+                if row.get("other_reported_times") or row.get("other_reported_dates"):
+                    alternate = [*row.get("other_reported_times", ()), *(
+                        date.fromisoformat(value).strftime("%d/%m/%Y")
+                        for value in row.get("other_reported_dates", ()))]
+                    actions.warning("Η ώρα/ημερομηνία της ανακοίνωσης ΕΠΟ διαφέρει από άλλο "
+                                    f"επίσημο πρόγραμμα ({' / '.join(alternate)}). Ελέγξτε πριν τη βάρδια.")
+                if row.get("shift_time_mismatch"):
+                    actions.warning(f"Η υπάρχουσα βάρδια είναι {row['shift_time_mismatch']}. "
+                                    "Έλεγξε το νέο ωράριο.")
                 if match_day not in readiness:
                     actions.caption("Ετοιμότητα προς επιβεβαίωση")
                     continue
@@ -407,7 +428,8 @@ def render_match_list(rows, readiness, attendance_by_day, section):
                         assignment_id = str(bar["AssignmentIds"][0]) if bar else None
                         state.stadium_gantt_target = (match_day, assignment_id)
                         st.switch_page("pages/1_Gantt_Dashboard.py")
-                if status == tracking.MATCH_NO_SHIFT and actions.button(
+                if (status == tracking.MATCH_NO_SHIFT and not any(row.get(field) for field in
+                        ("conflicting_times", "other_reported_times", "other_reported_dates"))) and actions.button(
                     "Δημιούργησε βάρδια", key=f"{button_key}_create", width="stretch", type="primary",
                 ):
                     if row.get("kickoff") and row.get("opponent"):
@@ -493,7 +515,8 @@ def render_matches(schedules, sources_failed, *, sync_shifts):
         }
         </style>
     """)
-    st.caption("Κλεάνθης Βικελίδης · Επίσημα προγράμματα ΠΑΕ ΑΡΗΣ και ΕΠΟ")
+    st.caption("Εντός έδρας στο Κλεάνθης Βικελίδης · Επίσημα προγράμματα ΠΑΕ ΑΡΗΣ και ΕΠΟ "
+               "· Έλεγχος ανά 15΄")
     if sources_failed:
         st.warning(
             f"Προσωρινή αδυναμία ενημέρωσης ({', '.join(sources_failed)}). "
@@ -515,6 +538,32 @@ def render_matches(schedules, sources_failed, *, sync_shifts):
         match_day: tracking.stadium_bars(groups, match_day, include_unstaffed=True)
         for match_day, groups in groups_by_day.items()
     }
+    # Refresh the cards without writing staffing in the background. If a
+    # published kickoff differs from a linked bar, make the difference visible.
+    occupied = {str(row["id"]) for row in state.assignments}
+    per_day = Counter(row["match_date"] for row in upcoming)
+    mismatch_by_match = {}
+    for row in (*upcoming, *season_matches):
+        if not row.get("kickoff") or not row.get("opponent") or not row.get("match_date"):
+            continue
+        match_day, title = tracking.match_shift_key(row)
+        if match_day < current_day or not bars.get(match_day):
+            continue
+        match_key = (match_day, title, row["competition"], row["kickoff"])
+        if match_key in mismatch_by_match:
+            if mismatch_by_match[match_key]:
+                row["shift_time_mismatch"] = mismatch_by_match[match_key]
+            continue
+        mismatch_by_match[match_key] = ""
+        try:
+            expected = tracking.match_shift_hours(match_day, row["kickoff"])
+            bar = tracking.find_match_bar(match_day, title, groups_by_day[match_day].values(),
+                                          occupied, deleted_match_shift_ids,
+                                          single_fixture=per_day[row["match_date"]] == 1)
+        except Exception:
+            continue
+        if bar and (bar["StartTime"], bar["EndTime"]) != expected:
+            row["shift_time_mismatch"] = mismatch_by_match[match_key] = f"{bar['StartTime']}–{bar['EndTime']}"
     extra_days = {
         match_day for match_day, groups in bars.items()
         if not month_start <= match_day < next_month and groups and all(bar["HasAssignedEmployee"] for bar in groups)
@@ -571,7 +620,7 @@ def render_matches(schedules, sources_failed, *, sync_shifts):
         if kind not in schedules or schedules[kind].season != fixtures.season_for(day)
     ]
     if fallback:
-        with st.expander("Χειροκίνητη καταχώριση ημερομηνίας εφεδρείας"):
+        with st.expander("Χειροκίνητη καταχώριση εντός έδρας αγώνα (εφεδρεία)"):
             with st.form("stadium_match"):
                 competition = st.selectbox("Διοργάνωση για την επιλεγμένη ημερομηνία", fallback)
                 if st.form_submit_button("Καταχώριση αγώνα"):
@@ -584,7 +633,7 @@ def render_match_panel():
     @st.fragment(run_every=READ_INTERVAL)
     def panel():
         nonlocal initial_render
-        refresh = st.button("Ανανέωση από ΠΑΕ ΑΡΗΣ")
+        refresh = st.button("Ανανέωση από ΕΠΟ και ΠΑΕ ΑΡΗΣ")
         schedules, sources_failed = stadium_calendar_cache().get(refresh=refresh)
         sync_shifts = initial_render or refresh
         initial_render = False
