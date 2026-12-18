@@ -54,6 +54,8 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/prevent_overlapping_leaves.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
+        cls.db.execute((root / 'sql/rename_project.sql').read_text())
+        cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
 
     @classmethod
     def tearDownClass(cls):
@@ -179,9 +181,22 @@ class PostgresTests(unittest.TestCase):
         query = ('select reassign_periodic_project(%s::uuid,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)')
         request = str(uuid.uuid4())
         params = (request, 'source', 'p', task_notes, 'chain', 'EVEREST', json.dumps(scope), '["a"]')
-        with self.assertRaisesRegex(self.pg.Error, 'already exists at this address'):
-            self.db.execute(query, params)
-        self.assertEqual(self.db.execute('select distinct "projectId" from assignments').fetchall(), [('p',)])
+        before = self.expected()
+        for name, address in (
+            ('Υαλοπίνακες', 'εγνατία 10'),
+            ('ΥΑΛΟΠΊΝΑΚΕΣ', 'ΕΓΝΑΤΊΑ 10'),
+            ('υαλοπίνακεσ', '  εγνατία   10  '),
+        ):
+            with self.subTest(name=name, address=address):
+                self.db.execute("update recurring_patterns set notes=%s where id='existing'",
+                                (json.dumps({'name': name, 'address': address}, ensure_ascii=False),))
+                with self.assertRaisesRegex(self.pg.errors.UniqueViolation, 'already exists at this address'):
+                    self.db.execute(query, params)
+                self.assertEqual(self.expected(), before)
+                self.assertEqual(self.db.execute(
+                    "select \"projectId\", notes from recurring_patterns where id='source'"
+                ).fetchone(), ('p', task_notes))
+                self.assertEqual(self.db.execute("select count(*) from assignment_write_receipts").fetchone()[0], 0)
         self.db.execute("update recurring_patterns set notes=%s where id='existing'",
                         (json.dumps({'name': 'Υαλοπίνακες', 'address': 'Τσιμισκή 20'}),))
         with self.assertRaisesRegex(self.pg.Error, 'Linked assignments changed'):
@@ -204,11 +219,12 @@ class PostgresTests(unittest.TestCase):
 
     def test_periodic_settings_save_chain_and_bar_edits_together_or_roll_back(self):
         self.db.execute("insert into projects values ('chain', 'EVEREST', '#bbb')")
-        original = json.dumps({'name': 'Glass', 'address': 'Egnatia 10'})
-        changed = json.dumps({'name': 'Glass', 'address': 'Venizelou 11'})
+        original = json.dumps({'name': 'Υαλοπίνακες', 'address': 'Εγνατία 10'}, ensure_ascii=False)
+        duplicate = json.dumps({'name': 'ΥΑΛΟΠΊΝΑΚΕΣ', 'address': 'εγνατία 10'}, ensure_ascii=False)
+        changed = json.dumps({'name': 'Υαλοπίνακες', 'address': 'Εγνατία 11'}, ensure_ascii=False)
         self.db.execute('''insert into recurring_patterns values
             ('source', 'p', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01'),
-            ('existing', 'chain', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01')''', (original, original))
+            ('existing', 'chain', 'Μηνιαίος στόχος επισκέψεων', %s, '2026-01-01')''', (original, duplicate))
         self.db.execute("update assignments set notes='[Περιοδική επίσκεψη: YQ==]'")
         self.db.execute("update assignments set is_cancelled=true, cancel_reason='Rain' where id='a'")
         before = self.expected()
@@ -249,8 +265,18 @@ class PostgresTests(unittest.TestCase):
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
         before = self.expected()
-        with self.assertRaises(self.pg.errors.UniqueViolation):
-            self.db.execute("select rename_project('p', 'Project', ' υφαντης ')")
+        for existing, new in (
+            ('ΥΦΑΝΤΗΣ', ' υφαντης '),
+            ('ΥΦΑΝΤΗΣ', 'υφαντησ'),
+            ('ΆΛΦΑ ΑΒΕΕ', 'άλφα αβεε'),
+            ('EVEREST ΕΓΝΑΤΊΑ', 'everest εγνατία'),
+        ):
+            with self.subTest(existing=existing, new=new):
+                self.db.execute("update projects set name=%s where id='other'", (existing,))
+                with self.assertRaisesRegex(self.pg.errors.UniqueViolation, 'Project name already exists'):
+                    self.db.execute("select rename_project('p', 'Project', %s)", (new,))
+                self.assertEqual(self.db.execute("select name from projects where id='p'").fetchone()[0], 'Project')
+                self.assertEqual(self.expected(), before)
         with self.assertRaises(self.pg.errors.NoDataFound):
             self.db.execute("select rename_project('p', 'Old name', 'GOODYS')")
         result = self.db.execute("select rename_project('p', 'Project', ' GOODYS ')").fetchone()[0]

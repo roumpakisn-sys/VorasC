@@ -41,16 +41,18 @@ begin
     end if;
 
     v_settings := v_pattern.notes::jsonb;
+    -- Explicit deterministic Unicode collation keeps case and whitespace
+    -- normalization independent of the database default, without losing accents.
     if exists (
         select 1 from public.recurring_patterns p
         cross join lateral (
             select case when pg_input_is_valid(p.notes, 'jsonb') then p.notes::jsonb else '{}'::jsonb end as data
         ) settings
         where p."projectId"::text = p_target_project and p.type = v_pattern.type
-          and replace(lower(btrim(settings.data->>'name')), 'ς', 'σ')
-              = replace(lower(btrim(v_settings->>'name')), 'ς', 'σ')
-          and regexp_replace(replace(lower(btrim(coalesce(settings.data->>'address', ''))), 'ς', 'σ'), '[[:space:]]+', ' ', 'g')
-              = regexp_replace(replace(lower(btrim(coalesce(v_settings->>'address', ''))), 'ς', 'σ'), '[[:space:]]+', ' ', 'g')
+          and replace(lower(btrim(settings.data->>'name') collate pg_catalog."und-x-icu"), 'ς', 'σ')
+              = replace(lower(btrim(v_settings->>'name') collate pg_catalog."und-x-icu"), 'ς', 'σ')
+          and regexp_replace(replace(lower(btrim(coalesce(settings.data->>'address', '')) collate pg_catalog."und-x-icu"), 'ς', 'σ'), '[[:space:]]+', ' ', 'g')
+              = regexp_replace(replace(lower(btrim(coalesce(v_settings->>'address', '')) collate pg_catalog."und-x-icu"), 'ς', 'σ'), '[[:space:]]+', ' ', 'g')
     ) then
         raise exception using errcode = '23505', message = 'Periodic task already exists at this address';
     end if;
