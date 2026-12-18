@@ -355,7 +355,7 @@ def build_report(*, first_render):
                        "Οι ώρες τους εξαιρέθηκαν από τα σύνολα.")
         for title, table in tables:
             st.subheader(title)
-            st.dataframe(table, use_container_width=True, hide_index=True)
+            st.dataframe(table, width="stretch", hide_index=True)
 
     return draw
 

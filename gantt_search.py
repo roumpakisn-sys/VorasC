@@ -99,5 +99,5 @@ def render_schedule_search(state, today, on_open, *, key, label='🔎 Αναζή
             page = 1
         first = (page - 1) * page_size
         for day, assignment_id, label in matches[first:first + page_size]:
-            st.button(label, key=f'{key}_result_{assignment_id}', use_container_width=True,
+            st.button(label, key=f'{key}_result_{assignment_id}', width="stretch",
                       on_click=on_open, args=(day, assignment_id))

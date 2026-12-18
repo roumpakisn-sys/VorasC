@@ -1,5 +1,5 @@
 import streamlit as st
-import streamlit.components.v1 as components
+import streamlit_embeds
 from datetime import timedelta
 import json
 from base64 import b64encode
@@ -198,6 +198,40 @@ def render_aris_stadium_header():
 
 def install_control_style():
     install_stylesheet("controls", Path(__file__).with_name("staff_controls.css").read_text(encoding="utf-8"))
+
+
+def render_clock():
+    """Render the existing clock and theme bridge without a visible iframe."""
+    streamlit_embeds.render_hidden_script("""
+    <script>
+    const doc = window.parent.document;
+
+    // 1. Ψηφιακό Ρολόι
+    let clockDiv = doc.getElementById("staff_pro_clock");
+    if (!clockDiv) {
+        clockDiv = doc.createElement("div");
+        clockDiv.id = "staff_pro_clock";
+        doc.body.appendChild(clockDiv);
+        clockDiv.style.cssText = "position: fixed; top: 12px; right: 300px; font-size: 18px; font-weight: bold; color: var(--staff-heading, #1e293b); z-index: 999999; background: var(--staff-surface, #ffffff); padding: 6px 14px; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); border: 1px solid var(--staff-border, #cbd5e1); font-family: 'Courier New', Courier, monospace; letter-spacing: 2px;";
+    }
+    const app = doc.querySelector('[data-testid="stApp"]');
+    function updateClock() {
+        // Streamlit updates the app's color scheme when the theme setting changes.
+        if (app) {
+            const scheme = doc.defaultView.getComputedStyle(app).colorScheme;
+            if (doc.documentElement.dataset.staffTheme !== scheme) {
+                doc.documentElement.dataset.staffTheme = scheme;
+            }
+        }
+        const now = new Date();
+        const dateOptions = { day: 'numeric', month: 'long', year: 'numeric' };
+        clockDiv.innerHTML = now.toLocaleDateString('el-GR', dateOptions) + " | " + now.toLocaleTimeString('el-GR', {hour12: false});
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    </script>
+    """, kind="clock")
 
 
 def setup_shared_ui(show_menu=False, menu_options=None):
@@ -507,36 +541,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
         .replace("__SIDEBAR_ICONS__", _sidebar_icon_styles(menu_options if show_menu else None)),
     )
     
-    components.html("""
-    <script>
-    const doc = window.parent.document;
-    
-    // 1. Ψηφιακό Ρολόι
-    let clockDiv = doc.getElementById("staff_pro_clock");
-    if (!clockDiv) {
-        clockDiv = doc.createElement("div");
-        clockDiv.id = "staff_pro_clock";
-        doc.body.appendChild(clockDiv);
-        clockDiv.style.cssText = "position: fixed; top: 12px; right: 300px; font-size: 18px; font-weight: bold; color: var(--staff-heading, #1e293b); z-index: 999999; background: var(--staff-surface, #ffffff); padding: 6px 14px; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); border: 1px solid var(--staff-border, #cbd5e1); font-family: 'Courier New', Courier, monospace; letter-spacing: 2px;";
-    }
-    const app = doc.querySelector('[data-testid="stApp"]');
-    function updateClock() {
-        // Streamlit updates the app's color scheme when the theme setting changes.
-        if (app) {
-            const scheme = doc.defaultView.getComputedStyle(app).colorScheme;
-            if (doc.documentElement.dataset.staffTheme !== scheme) {
-                doc.documentElement.dataset.staffTheme = scheme;
-            }
-        }
-        const now = new Date();
-        const dateOptions = { day: 'numeric', month: 'long', year: 'numeric' };
-        clockDiv.innerHTML = now.toLocaleDateString('el-GR', dateOptions) + " | " + now.toLocaleTimeString('el-GR', {hour12: false});
-    }
-    updateClock();
-    setInterval(updateClock, 1000);
-
-    </script>
-    """, height=0, width=0)
+    render_clock()
 
     install_progress()
     background_saves.render_progress(st)
@@ -552,11 +557,11 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     
     col_u, col_r = st.sidebar.columns(2)
     with col_u:
-        if st.button("⏪ Undo", disabled=len(st.session_state.get('undo_stack', [])) == 0, use_container_width=True):
+        if st.button("⏪ Undo", disabled=len(st.session_state.get('undo_stack', [])) == 0, width="stretch"):
             utils.perform_undo()
             st.rerun()
     with col_r:
-        if st.button("⏩ Redo", disabled=len(st.session_state.get('redo_stack', [])) == 0, use_container_width=True):
+        if st.button("⏩ Redo", disabled=len(st.session_state.get('redo_stack', [])) == 0, width="stretch"):
             utils.perform_redo()
             st.rerun()
             
@@ -565,7 +570,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     if utils.supabase:
         st.sidebar.success("☁️ Cloud Sync (Incremental)")
         
-        if st.sidebar.button("🔄 Άμεση Ανανέωση", use_container_width=True):
+        if st.sidebar.button("🔄 Άμεση Ανανέωση", width="stretch"):
             # Low-egress refresh με ασφαλές lookback.
             # Read at least the last 24 hours without mutating the saved cursor
             # before success, or skipping older outstanding changes.
@@ -592,7 +597,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
 
     st.sidebar.write("---")
     st.sidebar.markdown(f"👤 Συνδεδεμένος ως: **{st.session_state.get('current_user', 'Άγνωστος')}**")
-    if st.sidebar.button("🚪 Αποσύνδεση", use_container_width=True):
+    if st.sidebar.button("🚪 Αποσύνδεση", width="stretch"):
         # Καθαρό logout: δεν αφήνουμε cached δεδομένα/χρόνους sync
         # να περάσουν στον επόμενο χρήστη στο ίδιο browser/session.
         for key in [

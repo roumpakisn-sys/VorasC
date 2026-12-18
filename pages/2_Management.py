@@ -163,9 +163,9 @@ elif menu == "Προσωπικό":
         st.write("")
         col_btn1, col_btn2 = st.columns([1, 1])
         with col_btn1:
-            submit_emp = st.button("Προσθήκη Υπαλλήλου", type="primary", use_container_width=True)
+            submit_emp = st.button("Προσθήκη Υπαλλήλου", type="primary", width="stretch")
         with col_btn2:
-            clear_emp = st.button("🧹 Καθαρισμός", key="btn_clear_emp", use_container_width=True)
+            clear_emp = st.button("🧹 Καθαρισμός", key="btn_clear_emp", width="stretch")
 
         if clear_emp:
             st.session_state.emp_reset_counter += 1
@@ -512,7 +512,7 @@ elif menu == "Σύνολο Αδειών":
     st.write(f"### Σύνολο Αδειών για: {period_label}")
     st.caption(f"Περίοδος υπολογισμού: {period_start.strftime('%d/%m/%Y')} - {period_end.strftime('%d/%m/%Y')}")
     st.info("Το πραγματικό υπόλοιπο αφαιρεί μόνο τις Κανονικές Άδειες. Οι Αναρρωτικές εμφανίζονται ξεχωριστά και δεν μειώνουν το υπόλοιπο.")
-    st.dataframe(pd.DataFrame(table_data), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(table_data), width="stretch", hide_index=True)
 
 
 # --- VIEW: WORK HOURS ---
@@ -548,7 +548,7 @@ elif menu == "Ώρες Εργασιών":
             st.write(f"### Σύνολο Ωρών για: {selected_month_name} {selected_year}")
             if names:
                 st.warning(f"Οι βάρδιες με αντικρουόμενες πραγματικές ώρες εξαιρέθηκαν από τα σύνολα για {names}.")
-            st.dataframe(table, use_container_width=True, hide_index=True)
+            st.dataframe(table, width="stretch", hide_index=True)
 
         return draw
 
@@ -622,9 +622,9 @@ elif menu == background_saves.RECURRING_MENU:
             st.info("ℹ️ Η εργασία θα δημιουργήσει βάρδιες για 1 χρόνο. Στη συνέχεια θα επεκτείνεται αυτόματα.")
             col_btn1, col_btn2 = st.columns([1, 1])
             with col_btn1:
-                submit_r = st.button("Καταχώρηση Επαναλαμβανόμενης Εργασίας", type="primary", key="btn_new_r", use_container_width=True)
+                submit_r = st.button("Καταχώρηση Επαναλαμβανόμενης Εργασίας", type="primary", key="btn_new_r", width="stretch")
             with col_btn2:
-                if st.button("🧹 Καθαρισμός", key="btn_clear_r", use_container_width=True):
+                if st.button("🧹 Καθαρισμός", key="btn_clear_r", width="stretch"):
                     st.session_state.rec_reset_counter += 1
                     st.rerun()
 
@@ -751,7 +751,7 @@ elif menu == background_saves.RECURRING_MENU:
                 with c_ref1:
                     st.caption("💡 Η αυτόματη ανανέωση είναι προσωρινά ανενεργή για να μην διακόπτεται η πληκτρολόγηση σας. Αν περιμένετε αλλαγές από άλλον χρήστη, πατήστε ανανέωση.")
                 with c_ref2:
-                    if st.button("🔄 Ανανέωση Λίστας", use_container_width=True, key=f"btn_sync_rec_{rc}"):
+                    if st.button("🔄 Ανανέωση Λίστας", width="stretch", key=f"btn_sync_rec_{rc}"):
                         st.session_state.last_sync_time = None
                         st.rerun()
 
@@ -839,11 +839,11 @@ elif menu == background_saves.RECURRING_MENU:
                     st.markdown("---")
                     col_b1, col_b2 = st.columns(2)
                     with col_b1:
-                        save_rec = st.button("💾 Αποθήκευση Αλλαγών", type="primary", use_container_width=True, key=f"btn_save_rec_{selected_pattern_id}_{rc}")
+                        save_rec = st.button("💾 Αποθήκευση Αλλαγών", type="primary", width="stretch", key=f"btn_save_rec_{selected_pattern_id}_{rc}")
                     with col_b2:
                         del_rec = st.button(
                             "🛑 Διακοπή επαναλήψεων (διατήρηση ιστορικού)",
-                            use_container_width=True,
+                            width="stretch",
                             key=f"btn_del_rec_{selected_pattern_id}_{rc}"
                         )
 
@@ -1196,7 +1196,7 @@ elif menu == "Αξιολόγηση Προσωπικού":
         st.write("### Φόρμα Βαθμολόγησης")
     with col_reset:
         if is_full_admin:
-            if st.button("🔄 Επαναφορά Βαθμολογιών", use_container_width=True):
+            if st.button("🔄 Επαναφορά Βαθμολογιών", width="stretch"):
                 import database
                 database.sync_data_incremental()
                 evals_to_delete = [e['id'] for e in month_evals]
@@ -1237,7 +1237,7 @@ elif menu == "Αξιολόγηση Προσωπικού":
             c5.write(f"\n**{((dc + dw + db) / 3.0):.2f}**")
 
         st.markdown("---")
-        submit_eval = st.form_submit_button("💾 Αποθήκευση Αξιολογήσεων", type="primary", use_container_width=True, disabled=is_readonly)
+        submit_eval = st.form_submit_button("💾 Αποθήκευση Αξιολογήσεων", type="primary", width="stretch", disabled=is_readonly)
 
         if submit_eval and not is_readonly:
             updates_made, actions = False, []
@@ -1284,7 +1284,7 @@ elif menu == "Καταγραφή Κινήσεων":
 
     col_b1, col_b2 = st.columns([1, 4])
     with col_b1:
-        if st.button("🔄 Ανανέωση Ιστορικού", use_container_width=True):
+        if st.button("🔄 Ανανέωση Ιστορικού", width="stretch"):
             import database
             st.session_state.last_sync_time = None
             database.sync_data_incremental()
@@ -1329,5 +1329,5 @@ elif menu == "Καταγραφή Κινήσεων":
                 "Πίνακας": TABLE_NAMES_GR.get(log.get('table_name', ''), log.get('table_name', '-')),
                 "Λεπτομέρειες": utils.parse_old_log_details(log.get('table_name', ''), log.get('details', '-'))
             })
-        st.dataframe(pd.DataFrame(log_data), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(log_data), width="stretch", hide_index=True)
 
