@@ -3,7 +3,37 @@
 from calendar import monthrange
 from datetime import timedelta
 
+from availability_rules import as_day
+import placement_details
+
 DAY_NAMES = ('Δευτέρα', 'Τρίτη', 'Τετάρτη', 'Πέμπτη', 'Παρασκευή', 'Σάββατο', 'Κυριακή')
+
+
+def series_notes(text, address, original=''):
+    """Keep the other placement metadata when editing the two visible inputs."""
+    _, details = placement_details.split_notes(original)
+    _, opponent = placement_details.split_match_link(original)
+    details['address'] = address.strip()
+    notes = placement_details.combine_notes(text, details)
+    return placement_details.with_match_link(notes, opponent) if opponent else notes
+
+
+def address_changes(pattern, assignments, address, today):
+    """Only update active occurrences that still inherit the series address."""
+    _, defaults = placement_details.split_notes(pattern.get('notes'))
+    first = max(today, as_day(pattern.get('startDate')) or today)
+    for row in assignments:
+        if (row.get('recurring_id') != pattern['id'] or row.get('projectId') != pattern['projectId']
+                or row.get('is_cancelled')):
+            continue
+        day = as_day(row.get('date'))
+        if day is None or day < first:
+            continue
+        _, details = placement_details.split_notes(row.get('notes'))
+        if details['address'] != defaults['address'] or details['address'] == address.strip():
+            continue
+        details['address'] = address.strip()
+        yield row, {**row, 'notes': placement_details.combine_notes(row.get('notes'), details)}
 
 
 def recurring_dates(frequency, anchor, first, last, weekdays):

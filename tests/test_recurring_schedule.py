@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import unittest
 
 from greek_holidays import holiday_name, official_holiday_name
-from recurring_schedule import recurring_dates
+from recurring_schedule import address_changes, recurring_dates, series_notes
+import placement_details
 from test_assignment_policy import row
 from test_placement_details import chart
 from test_regression_smoke import get_source_functions
@@ -16,6 +17,35 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecurringScheduleTests(unittest.TestCase):
+    def test_address_change_only_affects_current_and_future_inherited_shifts(self):
+        today = date(2026, 11, 16)
+        pattern = dict(id='s', projectId='p', notes='Κλειδιά', startDate=today - timedelta(days=8))
+        shift = {**row(), 'recurring_id': 's', 'notes': 'Πίσω είσοδος', 'date': today}
+        other = [
+            dict(shift, id='old', date=today - timedelta(days=1)),
+            dict(shift, id='cancel', is_cancelled=True),
+            dict(shift, id='series', recurring_id='second'),
+            dict(shift, id='project', projectId='other'),
+            dict(shift, id='manual', notes=series_notes('', 'Άλλη διεύθυνση')),
+        ]
+        changes = list(address_changes(pattern, [shift, *other], 'Εγνατία 24', today))
+        self.assertEqual(len(changes), 1)
+        old, new = changes[0]
+        self.assertEqual(old['notes'], 'Πίσω είσοδος')
+        self.assertEqual(list(address_changes(pattern, [new, *other], 'Εγνατία 24', today)), [])
+        _, groups, _ = chart([new])
+        group, = groups.values()
+        self.assertIn('📍 Εγνατία 24', group['ProjectDisplay'])
+        self.assertEqual(group['Notes'], 'Πίσω είσοδος')
+
+    def test_series_notes_keep_hidden_phone_and_match_across_edits(self):
+        original = placement_details.combine_notes('Αρχικό [Αγώνας Άρη: Α]', {'contact_phone': '123'})
+        changed = series_notes('Νέο', 'Οδός 1 [Β]', original)
+        self.assertEqual(placement_details.split_notes(changed),
+                         ('Νέο', {'contact_phone': '123', 'address': 'Οδός 1 [Β]'}))
+        self.assertEqual(series_notes('Αρχικό', '', changed), original)
+        self.assertEqual(series_notes('  Κλειδιά  ', '   '), '  Κλειδιά  ')
+
     def test_weekly_series_keeps_epiphany_on_its_weekday(self):
         days = recurring_dates('Εβδομαδιαία', date(2026, 12, 30), date(2026, 12, 31),
                                date(2027, 1, 21), [])
