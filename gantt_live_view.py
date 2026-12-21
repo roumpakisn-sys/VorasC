@@ -58,15 +58,21 @@ def stadium_absences(start_of_week):
     return absent
 
 
+def _visible_week(by_day, start_of_week, visible_project_ids, search_target):
+    # Keep search, duplicate checks and editing on the complete session snapshot.
+    week = {}
+    for offset in range(7):
+        day = start_of_week + timedelta(days=offset)
+        if day in by_day:
+            week[day] = by_day[day]
+    filtered = gantt_filters.apply_recurring_project_visibility_filter(week, visible_project_ids)
+    return gantt_search.reveal_search_project(filtered, week, search_target)
+
+
 def week_data(start_of_week, zoom_factor, visible_project_ids, search_target, *,
               presentation_mode=False):
     state = st.session_state
-    assignments = gantt_filters.apply_recurring_project_visibility_filter(
-        state.assignments_by_date, visible_project_ids,
-    )
-    assignments = gantt_search.reveal_search_project(
-        assignments, state.assignments_by_date, search_target,
-    )
+    assignments = _visible_week(state.assignments_by_date, start_of_week, visible_project_ids, search_target)
     _, groups, export_data = gantt_engine.generate_gantt_chart(
         start_of_week, zoom_factor, presentation_mode, state.get("local_gantt_version", 0),
         assignments, state.leaves, state.employees, state.projects,
@@ -107,8 +113,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         # Keep the read-only review in the same live snapshot as the chart.
         # It covers the full loaded programme, even when the week/filter hides
         # a finding, and is rebuilt on data changes rather than every tick.
-        review = (maintenance.build_review(state.get("assignments", ()), state.get("projects", ()),
-                                           state.get("recurring_patterns", ()), state.get("employees", ()))
+        review = (maintenance.session_review(state)
                   if maintenance_review and not presentation_mode else None)
         visible_groups = placement_confirmation.chart_groups(groups, only_pending)
         focus = gantt_search.find_search_bar(visible_groups, search_target)
@@ -174,6 +179,14 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             if desktop:
                 export_html = gantt_time_drag.without_controls(html) if time_drag_token else html
                 gantt_export.render_gantt_exports(export_html, export_data, start_of_week)
+                synced = gantt_live_sync._parse_timestamp(state.get("last_sync_time"))
+                if utils.supabase is not None and synced and not presentation_mode:
+                    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+                    try:
+                        stamp = synced.astimezone(ZoneInfo("Europe/Athens")).strftime("%d/%m %H:%M:%S")
+                    except ZoneInfoNotFoundError:
+                        stamp = synced.strftime("%d/%m %H:%M:%S %z")
+                    st.caption(f"Τελευταίος επιτυχής συγχρονισμός προγράμματος · {stamp}")
             if staff_drag_token:
                 def reset_transfer():
                     clear_selection()

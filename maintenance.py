@@ -132,6 +132,20 @@ def build_review(assignments, projects, patterns, employees):
     }
 
 
+def session_review(state):
+    """Reuse only this user's last report until a local write or sync changes the schedule."""
+    version = state.get("local_gantt_version")
+    key = (state.get("current_user"), version)
+    cached = state.get("schedule_review_cache")
+    if version is not None and cached is not None and cached[0] == key:
+        return cached[1]
+    report = build_review(state.get("assignments", ()), state.get("projects", ()),
+                          state.get("recurring_patterns", ()), state.get("employees", ()))
+    if version is not None:
+        state["schedule_review_cache"] = (key, report)
+    return report
+
+
 def draw_review(review):
     """Identical conditional, read-only indicators in Management and Gantt."""
     import streamlit as st

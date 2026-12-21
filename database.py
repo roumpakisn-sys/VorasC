@@ -155,10 +155,11 @@ def sync_data_incremental(*, silent=False, force_full=False, lookback=None):
         # the cursor is invalid or ahead of the actual database clock.
         if full:
             with st.spinner("Φόρτωση δεδομένων..."):
-                pending = {
-                    table: _normalize_rows(table, utils.fetch_paginated(table, strict=True))
-                    for table in TABLES_TO_SYNC
-                }
+                # Share the bounded delta pool. Pages within a table remain sequential.
+                def fetch_table(table):
+                    return _normalize_rows(table, utils.fetch_paginated(table, strict=True))
+
+                pending = dict(zip(TABLES_TO_SYNC, _sync_reads.map(fetch_table, TABLES_TO_SYNC)))
                 # No table is published until every page of every table succeeded.
                 for table, rows in pending.items():
                     st.session_state[table] = rows

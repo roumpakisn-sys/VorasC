@@ -8,15 +8,24 @@ def _search_text(value):
                    if not unicodedata.combining(c))
 
 
-def find_placements(assignments_by_date, projects, employees, query, from_date=None):
+def _name_masks(names, words):
+    # A query may match partly in the project name and partly in the worker name.
+    masks = {}
+    for key, name in names.items():
+        text = _search_text(name)
+        masks[key] = sum(1 << i for i, word in enumerate(words) if word in text)
+    return masks
+
+
+def _matching_rows(assignments_by_date, projects, employees, query, from_date):
     words = _search_text(query).split()
     if not words:
         return []
-
     project_names = {pid: row.get('name') or 'Άγνωστο έργο' for pid, row in projects.items()}
     employee_names = {eid: row.get('name') or 'Άγνωστος εργαζόμενος' for eid, row in employees.items()}
-    project_text = {pid: _search_text(name) for pid, name in project_names.items()}
-    employee_text = {eid: _search_text(name) for eid, name in employee_names.items()}
+    project_masks = _name_masks(project_names, words)
+    employee_masks = _name_masks(employee_names, words)
+    required = (1 << len(words)) - 1
     results = []
     for day in sorted(assignments_by_date):
         if from_date is not None and day < from_date:
@@ -27,18 +36,41 @@ def find_placements(assignments_by_date, projects, employees, query, from_date=N
             if not assignment_id:
                 continue
             pid, eid = row.get('projectId'), row.get('employeeId')
-            searchable = f'{project_text.get(pid, "")} {employee_text.get(eid, "")}'
-            if not all(word in searchable for word in words):
+            if (project_masks.get(pid, 0) | employee_masks.get(eid, 0)) != required:
                 continue
             project = project_names.get(pid, 'Άγνωστο έργο')
             employee = employee_names.get(eid, 'Άγνωστος εργαζόμενος' if eid else 'Χωρίς προσωπικό')
             start = str(row.get('startTime') or '')[:5]
             end = str(row.get('endTime') or '')[:5]
-            cancelled = ' · Ακυρωμένη' if row.get('is_cancelled') else ''
-            label = f'{day:%d/%m/%Y} · {start}–{end} · {project} · {employee}{cancelled}'
-            matches.append((start, project.casefold(), employee.casefold(), str(assignment_id), label))
-        results.extend((day, assignment_id, label) for _, _, _, assignment_id, label in sorted(matches))
+            matches.append((start, project.casefold(), employee.casefold(), str(assignment_id),
+                            project, employee, end, bool(row.get('is_cancelled'))))
+        for start, _, _, ident, project, employee, end, cancelled in sorted(matches):
+            results.append((day, ident, start, end, project, employee, cancelled))
     return results
+
+
+def _labelled(rows):
+    for day, ident, start, end, project, employee, cancelled in rows:
+        suffix = ' · Ακυρωμένη' if cancelled else ''
+        yield day, ident, f'{day:%d/%m/%Y} · {start}–{end} · {project} · {employee}{suffix}'
+
+
+def find_placements(assignments_by_date, projects, employees, query, from_date=None):
+    rows = _matching_rows(assignments_by_date, projects, employees, query, from_date)
+    return list(_labelled(rows))
+
+
+def _session_matches(state, query, from_date):
+    # Keep one result set per session. Page changes only format the 12 visible rows.
+    version = state.get('local_gantt_version')
+    key = (state.get('current_user'), version, query, from_date)
+    cached = state.get('schedule_search_cache')
+    if version is not None and cached is not None and cached[0] == key:
+        return cached[1]
+    matches = _matching_rows(state.assignments_by_date, state.proj_map, state.emp_map, query, from_date)
+    if version is not None:
+        state['schedule_search_cache'] = (key, matches)
+    return matches
 
 
 def reveal_search_project(filtered, unfiltered, target):
@@ -69,6 +101,23 @@ def find_search_bar(groups, target):
 def render_schedule_search(state, today, on_open, *, key, label='🔎 Αναζήτηση σε όλο το πρόγραμμα'):
     import streamlit as st
 
+    opened = f'{key}_opened'
+
+    def select(day, ident):
+        on_open(day, ident)
+        state[opened] = True
+
+    @st.fragment
+    def search():
+        # A result changes the week and editor outside the fragment. Query/page edits don't.
+        if state.pop(opened, False):
+            st.rerun()
+        _render_results(st, state, today, select, key, label)
+
+    search()
+
+
+def _render_results(st, state, today, on_open, key, label):
     page_key = f'{key}_page'
 
     def reset_page():
@@ -78,11 +127,11 @@ def render_schedule_search(state, today, on_open, *, key, label='🔎 Αναζή
         query = st.text_input('Εργαζόμενος ή έργο', placeholder='π.χ. Μαρία ή ISOMAT',
                               key=f'{key}_query', on_change=reset_page)
         if not query.strip():
+            state.pop('schedule_search_cache', None)
             return
         include_past = st.checkbox('Να εμφανίζονται και παλιότερες τοποθετήσεις',
                                    key=f'{key}_past', on_change=reset_page)
-        matches = find_placements(state.assignments_by_date, state.proj_map, state.emp_map,
-                                  query, from_date=None if include_past else today)
+        matches = _session_matches(state, query, None if include_past else today)
         if not matches:
             st.info('Δεν βρέθηκαν τοποθετήσεις για αυτή την αναζήτηση.')
             return
@@ -98,6 +147,6 @@ def render_schedule_search(state, today, on_open, *, key, label='🔎 Αναζή
         else:
             page = 1
         first = (page - 1) * page_size
-        for day, assignment_id, label in matches[first:first + page_size]:
+        for day, assignment_id, label in _labelled(matches[first:first + page_size]):
             st.button(label, key=f'{key}_result_{assignment_id}', width="stretch",
                       on_click=on_open, args=(day, assignment_id))

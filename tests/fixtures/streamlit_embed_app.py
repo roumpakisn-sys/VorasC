@@ -32,6 +32,27 @@ if case == "scripts":
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(path), "exec"), globals())
         _scroll_to_placement_form("gantt-edit-placement")
     st.html('<div style="height:1200px">Μετά τη φόρμα</div>')
+elif case == "search":
+    from gantt_search import render_schedule_search
+    from gantt_export import render_gantt_html_export
+
+    state = st.session_state
+    state.runs = state.get("runs", 0) + 1
+    state.local_gantt_version = 1
+    state.proj_map = {"p": {"name": "Δοκιμή"}}
+    state.emp_map = {"e": {"name": "Μαρία"}}
+    day = date(2026, 12, 21)
+    state.assignments_by_date = {day: [
+        {"id": "a", "projectId": "p", "employeeId": "e", "startTime": "09:00", "endTime": "12:00"},
+    ]}
+    st.caption(f"Full renders {state.runs}")
+    st.caption(f"Selected {state.get('selected', 'none')}")
+
+    def select(day, ident):
+        state.selected = ident
+
+    render_schedule_search(state, day, select, key="desk", label="Αναζήτηση βάρδιας")
+    render_gantt_html_export("<p>Test chart</p><aside class='gantt-day-notes'>Private note</aside>", day)
 else:
     variant = st.query_params.get("variant", gantt_dee.TRUEWORK)
     assert variant in gantt_dee.TITLES

@@ -91,6 +91,28 @@ def check_clock_and_scroll(browser, url):
         page.close()
 
 
+def check_search_and_download(browser, url):
+    page = browser.new_page(accept_downloads=True)
+    try:
+        page.goto(url + "/?case=search")
+        page.get_by_text("Αναζήτηση βάρδιας", exact=True).click(timeout=20000)
+        field = page.get_by_placeholder("π.χ. Μαρία ή ISOMAT")
+        field.fill("μαρια δοκιμη")
+        field.press("Enter")
+        result = page.get_by_role("button", name=re.compile("Δοκιμή · Μαρία"))
+        expect(result).to_be_visible(timeout=10000)
+        expect(page.get_by_text("Full renders 1", exact=True)).to_be_visible()
+        result.click()
+        expect(page.get_by_text("Selected a", exact=True)).to_be_visible(timeout=10000)
+        with page.expect_download(timeout=15000) as download:
+            page.get_by_text("🌐 Εξαγωγή Gantt σε HTML", exact=True).click()
+        html = download.value.path().read_text(encoding="utf-8")
+        assert "Test chart" in html and "Private note" not in html
+        print("PASS search runs in isolation, result opens on full page and deferred HTML excludes notes")
+    finally:
+        page.close()
+
+
 def check_dee(browser, url, variant):
     page = browser.new_page(accept_downloads=True, viewport={"width": 1280, "height": 1000})
     try:
@@ -200,6 +222,7 @@ def main():
         try:
             with serve("streamlit_embed_app.py") as url:
                 check_clock_and_scroll(browser, url)
+                check_search_and_download(browser, url)
                 for variant in ("masoutis", "general", "manifest", "nextstep", "truework"):
                     check_dee(browser, url, variant)
             with serve("gantt_forms_app.py") as url:

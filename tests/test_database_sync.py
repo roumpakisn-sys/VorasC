@@ -215,6 +215,23 @@ class FullSnapshotTests(unittest.TestCase):
             spec.loader.exec_module(self.module)
         self.addCleanup(self.module._sync_reads.shutdown)
 
+    def test_tables_load_concurrently_and_publish_only_after_completion(self):
+        self.fail_page = False
+        tables = self.module.TABLES_TO_SYNC
+        gate = Barrier(len(tables), timeout=5)
+        original = self.module.utils.fetch_paginated
+        before = deepcopy(self.state)
+
+        def load(table, *, strict):
+            gate.wait()
+            self.assertEqual(self.state, before)
+            return original(table, strict=strict)
+
+        self.module.utils.fetch_paginated = load
+        self.assertTrue(self.module.sync_data_incremental(silent=True, force_full=True))
+        self.assertEqual(len(self.state.assignments), 1001)
+        self.changed.assert_called_once()
+
     def test_failed_second_page_preserves_all_tables_and_cursor_then_retries_successfully(self):
         before = deepcopy(self.state)
         with redirect_stdout(io.StringIO()):

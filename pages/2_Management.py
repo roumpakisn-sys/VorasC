@@ -99,9 +99,8 @@ st.markdown('<div id="is_editing_flag" style="display:none;"></div>', unsafe_all
 if menu == "Διαχείριση Έργων":
     st.title("🏗️ Έργα")
     if is_full_admin:
-        from maintenance import render_review
-        render_review(st.session_state.get("assignments", ()), st.session_state.get("projects", ()),
-                      st.session_state.get("recurring_patterns", ()), st.session_state.get("employees", ()))
+        from maintenance import draw_review, session_review
+        draw_review(session_review(st.session_state))
         with st.expander("Νέο Έργο"):
             project_version = st.session_state.get("new_project_version", 0)
             with st.form("new_project_form"):
