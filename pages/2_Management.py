@@ -19,7 +19,6 @@ import gantt_live_sync
 import utils
 import placement_hours
 import leave_management
-from leave_management import LEAVE_TYPE_SICK, normalize_leave_type
 import background_saves
 from periodic_visits_runtime import load_periodic_visits
 
@@ -71,14 +70,6 @@ is_full_admin = current_user != "TAN"
 # Φιλτράρισμα: Μόνο οι "Ενεργοί" υπάλληλοι είναι διαθέσιμοι για τοποθετήσεις
 active_employee_ids = [e['id'] for e in st.session_state.employees if e.get('status', 'Ενεργός') == 'Ενεργός']
 
-def leave_days_in_period(leave_obj, period_start, period_end):
-    actual_start = max(leave_obj["startDate"], period_start)
-    actual_end = min(leave_obj["endDate"], period_end)
-    if actual_start <= actual_end:
-        return (actual_end - actual_start).days + 1
-    return 0
-
-
 # --- ΛΟΓΙΚΗ ΠΡΟΣΒΑΣΗΣ / ΜΕΝΟΥ ---
 if current_user == "TAN":
     # Ο ΤΑΝ βλέπει ΜΟΝΟ Προσωπικό και Άδειες (και τις συγκεντρωτικές άδειες)
@@ -112,9 +103,10 @@ if menu == "Διαχείριση Έργων":
         render_review(st.session_state.get("assignments", ()), st.session_state.get("projects", ()),
                       st.session_state.get("recurring_patterns", ()), st.session_state.get("employees", ()))
         with st.expander("Νέο Έργο"):
-            with st.form("new_project_form", clear_on_submit=True):
-                p_name = st.text_input("Όνομα Έργου")
-                p_color = st.color_picker("Χρώμα (Προεπιλογή)", "#4a86e8")
+            project_version = st.session_state.get("new_project_version", 0)
+            with st.form("new_project_form"):
+                p_name = st.text_input("Όνομα Έργου", key=f"project_name_{project_version}")
+                p_color = st.color_picker("Χρώμα (Προεπιλογή)", "#4a86e8", key=f"project_color_{project_version}")
                 if st.form_submit_button("Δημιουργία"):
                     c_name = p_name.strip()
                     if c_name:
@@ -123,9 +115,9 @@ if menu == "Διαχείριση Έργων":
                             st.warning("⚠️ Αυτό το έργο υπάρχει ήδη στη λίστα!")
                         else:
                             new_p = {'id': str(uuid.uuid4()), 'name': c_name, 'color': p_color}
-                            st.session_state.projects.append(new_p)
-                            utils.db_insert('projects', new_p)
-                            st.rerun()
+                            if _insert_records('projects', new_p):
+                                st.session_state.new_project_version = project_version + 1
+                                _finish_action("Το έργο αποθηκεύτηκε.")
                     else:
                         st.error("Το όνομα δεν μπορεί να είναι κενό.")
     else:
@@ -136,9 +128,9 @@ if menu == "Διαχείριση Έργων":
         col1.write(f"**{p['name']}**")
         if is_full_admin:
             if col2.button("Διαγραφή", key=f"del_proj_{p['id']}"):
-                st.session_state.projects = [proj for proj in st.session_state.projects if proj['id'] != p['id']]
-                utils.db_delete('projects', 'id', p['id'], deleted_records=[p])
-                st.rerun()
+                if utils.db_delete('projects', 'id', p['id'], deleted_records=[p]):
+                    st.session_state.projects = [proj for proj in st.session_state.projects if proj['id'] != p['id']]
+                    st.rerun()
 
 # --- VIEW: EMPLOYEES ---
 elif menu == "Προσωπικό":
@@ -379,9 +371,9 @@ elif menu == "Προσωπικό":
             if st.button("Οριστική Διαγραφή", type="primary", key="btn_bulk_del"):
                 if emps_to_delete:
                     deleted_emps = [e for e in st.session_state.employees if e['id'] in emps_to_delete]
-                    st.session_state.employees = [emp for emp in st.session_state.employees if emp['id'] not in emps_to_delete]
-                    utils.db_delete_in('employees', 'id', emps_to_delete, deleted_records=deleted_emps)
-                    st.rerun()
+                    if utils.db_delete_in('employees', 'id', emps_to_delete, deleted_records=deleted_emps):
+                        st.session_state.employees = [emp for emp in st.session_state.employees if emp['id'] not in emps_to_delete]
+                        st.rerun()
                 else:
                     st.warning("Δεν έχετε επιλέξει κανέναν υπάλληλο.")
         st.divider()
@@ -410,9 +402,9 @@ elif menu == "Προσωπικό":
                 col5.markdown(f"<span style='color:{status_color}; font-weight:bold;'>{status_val}</span>", unsafe_allow_html=True)
                 col6.write("Ναι" if e.get('is_external_crew', False) else "Όχι")
                 if col7.button("❌", key=f"del_emp_{e['id']}"):
-                    st.session_state.employees = [emp for emp in st.session_state.employees if emp['id'] != e['id']]
-                    utils.db_delete('employees', 'id', e['id'], deleted_records=[e])
-                    st.rerun()
+                    if utils.db_delete('employees', 'id', e['id'], deleted_records=[e]):
+                        st.session_state.employees = [emp for emp in st.session_state.employees if emp['id'] != e['id']]
+                        st.rerun()
 
 # --- VIEW: LEAVES ---
 elif menu == "Άδειες":
@@ -479,29 +471,16 @@ elif menu == "Σύνολο Αδειών":
 
     st.divider()
 
-    regular_leave_days = {emp['id']: 0 for emp in st.session_state.employees}
-    sick_leave_days = {emp['id']: 0 for emp in st.session_state.employees}
-
-    for l in st.session_state.leaves:
-        days_count = leave_days_in_period(l, period_start, period_end)
-        if days_count <= 0:
-            continue
-
-        emp_id = l.get('employeeId')
-        if emp_id not in regular_leave_days:
-            continue
-
-        if normalize_leave_type(l) == LEAVE_TYPE_SICK:
-            sick_leave_days[emp_id] += days_count
-        else:
-            regular_leave_days[emp_id] += days_count
+    regular_leave_days, sick_leave_days, annual_regular_days = leave_management.leave_totals(
+        st.session_state.leaves, period_start, period_end,
+    )
 
     table_data = []
     for emp in st.session_state.employees:
         emp_id = emp['id']
         used_regular = regular_leave_days.get(emp_id, 0)
         used_sick = sick_leave_days.get(emp_id, 0)
-        remaining_regular = annual_regular_leave_allowance - used_regular
+        remaining_regular = annual_regular_leave_allowance - annual_regular_days.get(emp_id, 0)
 
         table_data.append({
             "Ονοματεπώνυμο": emp['name'],
@@ -514,7 +493,7 @@ elif menu == "Σύνολο Αδειών":
 
     st.write(f"### Σύνολο Αδειών για: {period_label}")
     st.caption(f"Περίοδος υπολογισμού: {period_start.strftime('%d/%m/%Y')} - {period_end.strftime('%d/%m/%Y')}")
-    st.info("Το πραγματικό υπόλοιπο αφαιρεί μόνο τις Κανονικές Άδειες. Οι Αναρρωτικές εμφανίζονται ξεχωριστά και δεν μειώνουν το υπόλοιπο.")
+    st.info(f"Οι ημέρες άδειας αφορούν την επιλεγμένη περίοδο. Το υπόλοιπο υπολογίζεται με όλες τις κανονικές άδειες του {selected_year}. Κάθε ημέρα μετρά μία φορά ανά είδος άδειας.")
     st.dataframe(pd.DataFrame(table_data), width="stretch", hide_index=True)
 
 
@@ -658,8 +637,9 @@ elif menu == background_saves.RECURRING_MENU:
                         else:
                             final_r_proj_id = str(uuid.uuid4())
                             new_p = {'id': final_r_proj_id, 'name': c_name, 'color': config.BASIC_COLORS[r_color]}
+                            if not utils.db_insert('projects', new_p, track=False):
+                                st.stop()
                             st.session_state.projects.append(new_p)
-                            utils.db_insert('projects', new_p, track=False)
                             actions.append({'type': 'insert', 'table': 'projects', 'records': [new_p]})
                     else:
                         final_r_proj_id = r_proj
@@ -722,8 +702,12 @@ elif menu == background_saves.RECURRING_MENU:
                             'startTime': str_start,
                             'endTime': str_end
                         }
+                        if not utils.db_insert('recurring_patterns', new_pattern, track=False):
+                            if actions:
+                                utils.add_transaction(actions)
+                                st.warning("Το έργο αποθηκεύτηκε χωριστά. Έλεγξε τη σειρά πριν επαναλάβεις την καταχώρηση.")
+                            st.stop()
                         st.session_state.recurring_patterns.append(new_pattern)
-                        utils.db_insert('recurring_patterns', new_pattern, track=False)
                         actions.append({'type': 'insert', 'table': 'recurring_patterns', 'records': [new_pattern]})
 
                         if new_assignments_batch:
@@ -1017,8 +1001,9 @@ elif menu == background_saves.RECURRING_MENU:
                                 else:
                                     final_r_proj_id = str(uuid.uuid4())
                                     new_p = {'id': final_r_proj_id, 'name': c_name, 'color': config.BASIC_COLORS[e_r_color]}
+                                    if not utils.db_insert('projects', new_p, track=False):
+                                        st.stop()
                                     st.session_state.projects.append(new_p)
-                                    utils.db_insert('projects', new_p, track=False)
                                     actions.append({'type': 'insert', 'table': 'projects', 'records': [new_p]})
                             else:
                                 final_r_proj_id = e_r_proj
@@ -1128,19 +1113,18 @@ elif menu == background_saves.RECURRING_MENU:
 
                                 # Από εδώ και κάτω κάνουμε πραγματικές αλλαγές στη βάση/session.
                                 # Ο υπολογισμός έχει ήδη ολοκληρωθεί.
-                                st.session_state.assignments = assignments_without_current_series
-
-                                if old_assign_ids:
-                                    utils.db_delete_in(
-                                        'assignments',
-                                        'id',
-                                        old_assign_ids,
-                                        deleted_records=old_assigns_to_replace,
-                                        track=False
-                                    )
-
+                                # A rejected pattern update must leave the existing shifts intact.
+                                if not utils.db_update('recurring_patterns', selected_pattern_id, updated_pat,
+                                                       old_data=old_pat, track=False, confirm=True):
+                                    st.stop()
                                 pat.update(updated_pat)
-                                utils.db_update('recurring_patterns', selected_pattern_id, pat, old_data=old_pat, track=False)
+                                if old_assign_ids and not utils.db_delete_in(
+                                    'assignments', 'id', old_assign_ids,
+                                    deleted_records=old_assigns_to_replace, track=False,
+                                ):
+                                    st.warning("Η σειρά ενημερώθηκε αλλά η αντικατάσταση των βαρδιών δεν ολοκληρώθηκε. Έλεγξε το πρόγραμμα.")
+                                    st.stop()
+                                st.session_state.assignments = assignments_without_current_series
 
                                 if new_assignments_batch:
                                     st.session_state.assignments.extend(new_assignments_batch)
@@ -1204,9 +1188,9 @@ elif menu == "Αξιολόγηση Προσωπικού":
                 database.sync_data_incremental()
                 evals_to_delete = [e['id'] for e in month_evals]
                 if evals_to_delete:
-                    st.session_state.evaluations = [e for e in st.session_state.evaluations if e['id'] not in evals_to_delete]
-                    utils.db_delete_in('evaluations', 'id', evals_to_delete, deleted_records=month_evals)
-                    st.rerun()
+                    if utils.db_delete_in('evaluations', 'id', evals_to_delete, deleted_records=month_evals):
+                        st.session_state.evaluations = [e for e in st.session_state.evaluations if e['id'] not in evals_to_delete]
+                        st.rerun()
 
     if not is_full_admin:
         st.info("🔒 Έχετε δικαιώματα μόνο για ανάγνωση.")
@@ -1243,19 +1227,20 @@ elif menu == "Αξιολόγηση Προσωπικού":
         submit_eval = st.form_submit_button("💾 Αποθήκευση Αξιολογήσεων", type="primary", width="stretch", disabled=is_readonly)
 
         if submit_eval and not is_readonly:
-            updates_made, actions = False, []
+            failures, actions = 0, []
             with st.spinner("Αποθήκευση αξιολογήσεων..."):
                 for emp_id, data in eval_inputs.items():
                     if data['existing_id']:
                         ev_to_update = next(e for e in st.session_state.evaluations if e['id'] == data['existing_id'])
                         if ev_to_update['cooperation'] != data['coop'] or ev_to_update['willingness'] != data['will'] or ev_to_update['behavior'] != data['behav']:
                             old_ev = dict(ev_to_update)
-                            ev_to_update.update({'cooperation': data['coop'], 'willingness': data['will'], 'behavior': data['behav']})
-                            payload = {k: v for k, v in ev_to_update.items() if k != 'avg'}
                             old_payload = {k: v for k, v in old_ev.items() if k != 'avg'}
-                            utils.db_update('evaluations', data['existing_id'], payload, track=False)
+                            payload = {**old_payload, 'cooperation': data['coop'], 'willingness': data['will'], 'behavior': data['behav']}
+                            if not utils.db_update('evaluations', data['existing_id'], payload, track=False, confirm=True):
+                                failures += 1
+                                break
+                            ev_to_update.update(payload)
                             actions.append({'type': 'update', 'table': 'evaluations', 'old_records': [old_payload], 'new_records': [payload]})
-                            updates_made = True
                     else:
                         new_eval = {
                             'id': str(uuid.uuid4()),
@@ -1266,15 +1251,17 @@ elif menu == "Αξιολόγηση Προσωπικού":
                             'willingness': data['will'],
                             'behavior': data['behav']
                         }
+                        if not utils.db_insert('evaluations', new_eval, track=False):
+                            failures += 1
+                            break
                         st.session_state.evaluations.append(new_eval)
-                        utils.db_insert('evaluations', new_eval, track=False)
                         actions.append({'type': 'insert', 'table': 'evaluations', 'records': [new_eval]})
-                        updates_made = True
             if actions:
                 utils.add_transaction(actions)
-            if updates_made:
-                st.success("Οι αξιολογήσεις αποθηκεύτηκαν επιτυχώς!")
-                st.rerun()
+            if failures:
+                st.warning(f"Η αποθήκευση σταμάτησε. Επιβεβαιώθηκαν {len(actions)} αλλαγές.")
+            elif actions:
+                _finish_action("Οι αξιολογήσεις αποθηκεύτηκαν επιτυχώς!")
 
 # --- VIEW: AUDIT LOG ---
 elif menu == "Καταγραφή Κινήσεων":

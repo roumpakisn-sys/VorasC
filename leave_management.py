@@ -24,6 +24,32 @@ def normalize_leave_type(leave):
     return LEAVE_TYPE_SICK if "αναρ" in value or "sick" in value else LEAVE_TYPE_NORMAL
 
 
+def leave_totals(records, period_start, period_end):
+    """Count calendar days once per employee and type, without editing legacy rows."""
+    first = date(period_start.year, 1, 1).toordinal()
+    last = date(period_start.year, 12, 31).toordinal()
+    days = defaultdict(set)
+    for row in records:
+        start, end = row.get("startDate"), row.get("endDate")
+        if not isinstance(start, date) or not isinstance(end, date):
+            continue
+        begin = max(first, start.toordinal())
+        finish = min(last, end.toordinal())
+        if begin <= finish:
+            days[row["employeeId"], normalize_leave_type(row)].update(range(begin, finish + 1))
+
+    period = range(period_start.toordinal(), period_end.toordinal() + 1)
+    regular, sick, annual_regular = {}, {}, {}
+    for (employee, kind), dates in days.items():
+        count = sum(day in period for day in dates)
+        if kind == LEAVE_TYPE_SICK:
+            sick[employee] = count
+        else:
+            regular[employee] = count
+            annual_regular[employee] = len(dates)
+    return regular, sick, annual_regular
+
+
 def leave_batch(employees, ranges, substitute, leave_type):
     if not employees:
         raise ValueError("Επίλεξε τουλάχιστον έναν εργαζόμενο.")
@@ -381,6 +407,6 @@ def _render_list(st, utils):
             f'<div><small>Τύπος άδειας</small><span class="leave-status {status}">{leave_type}</span></div></article>'
         )
         if action.button("Διαγραφή", icon=":material/delete:", key=f"del_leave_{leave['id']}"):
-            st.session_state.leaves = [row for row in records if row["id"] != leave["id"]]
-            utils.db_delete("leaves", "id", leave["id"], deleted_records=[leave])
-            st.rerun()
+            if utils.db_delete("leaves", "id", leave["id"], deleted_records=[leave]):
+                st.session_state.leaves = [row for row in records if row["id"] != leave["id"]]
+                st.rerun()

@@ -96,6 +96,27 @@ class GanttLiveSyncTests(unittest.TestCase):
             self.assertIsNotNone(gantt_live_sync.pending_revision(client, OLD))
         self.assertEqual(self.query.execute.call_count, 2)
 
+    def test_healthy_socket_reduces_shared_reads_and_disconnect_restores_fallback(self):
+        client = self.client(OLD)
+        with patch.object(gantt_live_sync, "monotonic", return_value=100) as clock:
+            self.marker._set_subscribed(True)
+            for tick in range(100, 160, 3):
+                clock.return_value = tick
+                for _ in range(2):
+                    self.marker.latest(client)
+                if self.rest_jobs:
+                    self.finish_rest_check()
+            self.assertEqual(self.query.execute.call_count, 2)
+            self.change()
+            self.assertIsNotNone(gantt_live_sync.pending_revision(client, OLD))
+            self.marker._set_subscribed(False)
+            self.marker.latest(client)
+            self.finish_rest_check()
+            clock.return_value += 9
+            self.marker.latest(client)
+            self.finish_rest_check()
+            self.assertEqual(self.query.execute.call_count, 4)
+
     def test_subscribes_to_sync_row_and_closes_on_channel_error(self):
         realtime = Mock()
         channel = realtime.channel.return_value
@@ -104,6 +125,8 @@ class GanttLiveSyncTests(unittest.TestCase):
         realtime.set_auth = AsyncMock()
 
         async def subscribe(status):
+            status("SUBSCRIBED", None)
+            self.assertTrue(self.marker._subscribed)
             self.change()
             status("CHANNEL_ERROR", None)
 
@@ -119,6 +142,7 @@ class GanttLiveSyncTests(unittest.TestCase):
         )
         realtime.set_auth.assert_awaited_once_with(None)
         realtime.close.assert_awaited_once()
+        self.assertFalse(self.marker._subscribed)
 
     def test_open_hours_report_refreshes_after_a_remote_save_with_filters_intact(self):
         st = self.view(OLD)

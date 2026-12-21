@@ -558,12 +558,12 @@ def setup_shared_ui(show_menu=False, menu_options=None):
     col_u, col_r = st.sidebar.columns(2)
     with col_u:
         if st.button("⏪ Undo", disabled=len(st.session_state.get('undo_stack', [])) == 0, width="stretch"):
-            utils.perform_undo()
-            st.rerun()
+            if utils.perform_undo():
+                st.rerun()
     with col_r:
         if st.button("⏩ Redo", disabled=len(st.session_state.get('redo_stack', [])) == 0, width="stretch"):
-            utils.perform_redo()
-            st.rerun()
+            if utils.perform_redo():
+                st.rerun()
             
     st.sidebar.write("---")
     st.sidebar.subheader("Κατάσταση Συστήματος")

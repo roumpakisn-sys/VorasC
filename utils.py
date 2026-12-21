@@ -397,74 +397,101 @@ def db_insert_bulk_background(
         print(f"Bulk insert could not start: {e}")
 
 
+def _confirmed_ids(response, rows):
+    saved = getattr(response, "data", None)
+    if not isinstance(saved, list) or not rows or len(saved) != len(rows):
+        return False
+    expected = {str(r["id"]) for r in rows if r.get("id") is not None}
+    return len(expected) == len(rows) and expected == {
+        str(r["id"]) for r in saved if isinstance(r, dict) and r.get("id") is not None
+    }
+
+
+def _unconfirmed_write():
+    # A timeout can follow a commit. Reload before the next action, never retry a write here.
+    st.session_state.last_sync_time = None
+    st.session_state.pop("skip_remote_sync_once", None)
+    st.session_state.pop("verified_sync_snapshot_for_user", None)
+    st.error("Η αλλαγή δεν επιβεβαιώθηκε από τη βάση. Κάνε ανανέωση και έλεγξε τις εγγραφές πριν ξαναδοκιμάσεις.")
+    return False
+
+
 def db_insert(table, data, track=True):
-    mark_data_changed()
-
-    if track:
-        records = data if isinstance(data, list) else [data]
-        add_transaction([{'type': 'insert', 'table': table, 'records': records}])
-
-    # Αν δεν υπάρχει Supabase, θεωρούμε επιτυχία για τοπική/δοκιμαστική χρήση.
     if not supabase:
-        return True
-
+        return _unconfirmed_write()
+    records = data if isinstance(data, list) else [data]
     try:
         payload = serialize_dates(data)
         if table in ("employees", "projects", "assignments", "leaves", "recurring_patterns", "evaluations"):
             # Undo/Redo can insert an old copy. The database must stamp it as a new change.
             for record in payload if isinstance(payload, list) else (payload,):
                 record.pop("updated_at", None)
-        supabase.table(table).insert(payload).execute()
-        touch_app_sync_state()
-        log_activity("ΠΡΟΣΘΗΚΗ", table, format_log_details(table, data))
-        return True
-    except Exception as e:
-        st.error(f"Σφάλμα αποθήκευσης στη βάση: {e}")
-        return False
+        response = supabase.table(table).insert(payload).execute()
+    except Exception:
+        return _unconfirmed_write()
+    if not _confirmed_ids(response, records):
+        return _unconfirmed_write()
+    mark_data_changed()
+    if track:
+        add_transaction([{'type': 'insert', 'table': table, 'records': records}])
+    touch_app_sync_state()
+    log_activity("ΠΡΟΣΘΗΚΗ", table, format_log_details(table, data))
+    return True
+
 
 def db_delete(table, column, value, deleted_records=None, track=True):
-    mark_data_changed()
-    if not deleted_records:
-        table_data = st.session_state.get(table, [])
-        deleted_records = [r for r in table_data if r.get(column) == value]
-    if track and deleted_records:
-        add_transaction([{'type': 'delete', 'table': table, 'records': deleted_records}])
-    if supabase:
-        try:
-            supabase.table(table).delete().eq(column, value).execute()
-            for r in deleted_records:
-                rec_id = r.get('id')
-                if rec_id: track_deletion(table, rec_id)
-            touch_app_sync_state()
-            log_activity("ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{column} = {value}")
-        except Exception as e:
-            st.error(f"Σφάλμα διαγραφής στη βάση: {e}")
+    return db_delete_in(table, column, [value], deleted_records, track)
+
 
 def db_delete_in(table, column, values, deleted_records=None, track=True):
-    mark_data_changed()
-    if values:
-        if not deleted_records:
-            table_data = st.session_state.get(table, [])
-            deleted_records = [r for r in table_data if r.get(column) in values]
-        if track and deleted_records:
-            add_transaction([{'type': 'delete', 'table': table, 'records': deleted_records}])
-        if supabase:
-            try:
-                chunk_size = 100
-                for i in range(0, len(values), chunk_size):
-                    chunk_values = values[i:i+chunk_size]
-                    supabase.table(table).delete().in_(column, chunk_values).execute()
+    if not values:
+        return True
+    if not supabase:
+        return _unconfirmed_write()
+    expected = {str(v) for v in values}
+    if column != "id" or len(expected) != len(values):
+        return _unconfirmed_write()
+    if deleted_records is not None and {str(r["id"]) for r in deleted_records} != expected:
+        return _unconfirmed_write()
 
-                for r in deleted_records:
-                    rec_id = r.get('id')
-                    if rec_id: track_deletion(table, rec_id)
-                touch_app_sync_state()
-                log_activity("ΜΑΖΙΚΗ ΔΙΑΓΡΑΦΗ", table, format_log_details(table, deleted_records) if deleted_records else f"{len(values)} εγγραφές")
-            except Exception as e:
-                st.error(f"Σφάλμα μαζικής διαγραφής: {e}")
+    confirmed = []
+    for offset in range(0, len(values), 100):
+        chunk = values[offset:offset + 100]
+        try:
+            query = supabase.table(table).delete()
+            result = (query.eq(column, chunk[0]) if len(chunk) == 1 else query.in_(column, chunk)).execute()
+        except Exception:
+            break
+        rows = getattr(result, "data", None)
+        requested = {str(value) for value in chunk}
+        if not isinstance(rows, list) or not all(
+            isinstance(row, dict) and str(row.get("id")) in requested for row in rows
+        ):
+            break
+        # A concurrent deletion can mean fewer rows. Only journal actual deletions.
+        for row in rows:
+            confirmed.append(row)
+            track_deletion(table, row["id"])
+        if not _confirmed_ids(result, [{"id": value} for value in chunk]):
+            break
+
+    if confirmed:
+        mark_data_changed()
+        if track:
+            add_transaction([{'type': 'delete', 'table': table, 'records': confirmed}])
+        touch_app_sync_state()
+        action = "ΔΙΑΓΡΑΦΗ" if len(values) == 1 else "ΜΑΖΙΚΗ ΔΙΑΓΡΑΦΗ"
+        log_activity(action, table, format_log_details(table, confirmed))
+    if len(confirmed) != len(values) or {str(r["id"]) for r in confirmed} != expected:
+        if confirmed:
+            st.warning(f"Επιβεβαιώθηκε η διαγραφή {len(confirmed)} από {len(values)} εγγραφές.")
+        return _unconfirmed_write()
+    return True
+
 
 def db_update(table, id_val, new_data, old_data=None, track=True, *, confirm=False):
-    mark_data_changed()
+    if not supabase:
+        return _unconfirmed_write()
     if track and not old_data:
         table_data = st.session_state.get(table, [])
         old_data = next((r for r in table_data if r.get('id') == id_val), None)
@@ -477,50 +504,47 @@ def db_update(table, id_val, new_data, old_data=None, track=True, *, confirm=Fal
         ):
             from gantt_helpers import record_assignment_absence
             new_data['notes'] = record_assignment_absence(new_data.get('notes'), get_employee_name(employee_id))
+    try:
+        result = supabase.table(table).update(serialize_dates(new_data)).eq('id', id_val).execute()
+    except Exception:
+        return _unconfirmed_write()
+    if confirm and not _confirmed_ids(result, [{"id": id_val}]):
+        return _unconfirmed_write()
+    mark_data_changed()
     if track and old_data:
         add_transaction([{'type': 'update', 'table': table, 'old_records': [old_data], 'new_records': [new_data]}])
-    if supabase:
-        try:
-            result = supabase.table(table).update(serialize_dates(new_data)).eq('id', id_val).execute()
-            if confirm and not any(str(row.get("id")) == str(id_val) for row in result.data or []):
-                st.error("Η αλλαγή δεν επιβεβαιώθηκε από τη βάση.")
-                return False
-            touch_app_sync_state()
-            log_activity("ΕΝΗΜΕΡΩΣΗ", table, format_log_details(table, new_data))
-        except Exception as e:
-            st.error(f"Σφάλμα ενημέρωσης στη βάση: {e}")
-            return False
+    touch_app_sync_state()
+    log_activity("ΕΝΗΜΕΡΩΣΗ", table, format_log_details(table, new_data))
     return True
 
+
+def _replay_history(source, destination, *, undo):
+    if not source:
+        return False
+    transaction = source[-1]
+    for act in (reversed(transaction) if undo else transaction):
+        table = act["table"]
+        if act["type"] == "update":
+            for row in act["old_records" if undo else "new_records"]:
+                if not db_update(table, row["id"], row, track=False, confirm=True):
+                    return False
+        elif act["type"] == ("insert" if undo else "delete"):
+            ids = [row["id"] for row in act["records"]]
+            if not db_delete_in(table, "id", ids, track=False):
+                return False
+        elif not db_insert(table, act["records"], track=False):
+            return False
+    destination.append(source.pop())
+    return True
+
+
 def perform_undo():
-    if not st.session_state.get('undo_stack'): return
-    transaction = st.session_state.undo_stack.pop()
-    st.session_state.redo_stack.append(transaction)
-    for act in reversed(transaction):
-        if act['type'] == 'insert':
-            ids = [r['id'] for r in act['records']]
-            db_delete_in(act['table'], 'id', ids, track=False)
-        elif act['type'] == 'delete':
-            db_insert(act['table'], act['records'], track=False)
-        elif act['type'] == 'update':
-            for old_r in act['old_records']:
-                db_update(act['table'], old_r['id'], old_r, track=False)
-    mark_data_changed()
+    return _replay_history(st.session_state.undo_stack, st.session_state.redo_stack, undo=True)
+
 
 def perform_redo():
-    if not st.session_state.get('redo_stack'): return
-    transaction = st.session_state.redo_stack.pop()
-    st.session_state.undo_stack.append(transaction)
-    for act in transaction:
-        if act['type'] == 'insert':
-            db_insert(act['table'], act['records'], track=False)
-        elif act['type'] == 'delete':
-            ids = [r['id'] for r in act['records']]
-            db_delete_in(act['table'], 'id', ids, track=False)
-        elif act['type'] == 'update':
-            for new_r in act['new_records']:
-                db_update(act['table'], new_r['id'], new_r, track=False)
-    mark_data_changed()
+    return _replay_history(st.session_state.redo_stack, st.session_state.undo_stack, undo=False)
+
 
 def get_employee_name(emp_id):
     if not emp_id: return "Χωρίς Προσωπικό"
