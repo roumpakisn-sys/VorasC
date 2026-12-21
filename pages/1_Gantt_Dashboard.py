@@ -1077,10 +1077,10 @@ if not presentation_mode:
 
                         if del_edit:
                             old_assigns = [a for a in st.session_state.assignments if a["id"] in target_group["AssignmentIds"]]
-                            st.session_state.assignments = [a for a in st.session_state.assignments if a["id"] not in target_group["AssignmentIds"]]
-                            utils.db_delete_in("assignments", "id", target_group["AssignmentIds"], deleted_records=old_assigns)
-                            clear_bar_selection()
-                            st.rerun()
+                            if utils.db_delete_in("assignments", "id", target_group["AssignmentIds"], deleted_records=old_assigns):
+                                st.session_state.assignments = [a for a in st.session_state.assignments if a["id"] not in target_group["AssignmentIds"]]
+                                clear_bar_selection()
+                                st.rerun()
 
                         if save_edit or edit_spacing_override:
                             str_arrival = new_t_arrival.strftime("%H:%M") if use_arr_edit else ""

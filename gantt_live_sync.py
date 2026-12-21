@@ -7,6 +7,7 @@ from time import monotonic
 
 CHECK_SECONDS = 3
 REST_CHECK_SECONDS = 9
+SUBSCRIBED_REST_SECONDS = 30
 FALLBACK_SECONDS = 30
 
 
@@ -27,6 +28,14 @@ class ChangeMarker:
         self._next_check = 0
         self._checking_rest = False
         self._worker = None
+        self._subscribed = False
+
+    def _set_subscribed(self, active):
+        with self._lock:
+            if self._subscribed and not active:
+                # Check immediately on the next fragment tick after a disconnect.
+                self._next_check = 0
+            self._subscribed = active
 
     def _remember(self, value):
         revision = _parse_timestamp(value)
@@ -46,7 +55,8 @@ class ChangeMarker:
             check_rest = not self._checking_rest and now >= self._next_check
             if check_rest:
                 self._checking_rest = True
-                self._next_check = now + REST_CHECK_SECONDS
+                interval = SUBSCRIBED_REST_SECONDS if self._subscribed else REST_CHECK_SECONDS
+                self._next_check = now + interval
             if self._worker is None:
                 key = getattr(client, "supabase_key", None)
                 url = str(getattr(client, "supabase_url", ""))
@@ -98,7 +108,10 @@ class ChangeMarker:
                 disconnected = asyncio.Event()
 
                 def subscribed(status, _error):
-                    if status in ("CHANNEL_ERROR", "TIMED_OUT", "CLOSED"):
+                    if status == "SUBSCRIBED":
+                        self._set_subscribed(True)
+                    elif status in ("CHANNEL_ERROR", "TIMED_OUT", "CLOSED"):
+                        self._set_subscribed(False)
                         disconnected.set()
 
                 channel = realtime.channel("gantt-sync").on_postgres_changes(
@@ -114,6 +127,7 @@ class ChangeMarker:
             except Exception:
                 pass  # Transport errors are recoverable. Keep the REST check active.
             finally:
+                self._set_subscribed(False)
                 if realtime is not None:
                     await asyncio.gather(realtime.close(), return_exceptions=True)
             await asyncio.sleep(FALLBACK_SECONDS)
