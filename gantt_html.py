@@ -117,12 +117,6 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if emp.get("status", "Ενεργός") == "Ενεργός" and emp.get("is_external_crew", False):
             external_crews.append(emp)
 
-    def is_on_leave_fast(eid, check_date):
-        for l in st.session_state.leaves:
-            if l["employeeId"] == eid and l["startDate"] <= check_date <= l["endDate"]:
-                return True
-        return False
-
     def drag_worker(eid, label_html, *, from_list=False, full_name=None, preview=""):
         preview_attrs = " data-gantt-staff-preview tabindex='0'" if preview else ""
         if not staff_drag_token:
@@ -704,8 +698,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     for i, curr_date in enumerate(week_days):
         day_label = f"{day_names_gr[i]} {curr_date:%d/%m}"
         leaves_today = []
+        on_leave = set()
         for l in st.session_state.leaves:
             if l["startDate"] <= curr_date <= l["endDate"]:
+                on_leave.add(l["employeeId"])
                 emp_n = emp_short_names.get(l["employeeId"], utils.get_employee_name(l["employeeId"]))
                 # Στην αριστερή λίστα αδειών, η αναρρωτική επισημαίνεται διακριτικά.
                 # Παλαιότερες εγγραφές χωρίς leaveType αντιμετωπίζονται ως κανονική άδεια.
@@ -757,7 +753,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
         for emp in external_crews:
             eid = emp["id"]
-            if any(l["employeeId"] == eid and l["startDate"] <= curr_date <= l["endDate"] for l in st.session_state.leaves):
+            if eid in on_leave:
                 continue
 
             emp_label = emp_short_names.get(eid, emp["name"])

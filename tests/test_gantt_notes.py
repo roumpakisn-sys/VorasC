@@ -196,6 +196,8 @@ class GanttNotesTests(unittest.TestCase):
 
             with patch("gantt_export.st.download_button") as download:
                 render_gantt_html_export(f"<div>{day_notes}<p>Βάρδια Δευτέρας</p></div>", date(2026, 12, 7))
-            exported = download.call_args.kwargs["data"].decode("utf-8")
+            generate = download.call_args.kwargs["data"]
+            self.assertTrue(callable(generate))
+            exported = generate().decode("utf-8")
             self.assertNotIn("Επίσκεψη", exported)
             self.assertIn("Βάρδια Δευτέρας", exported)

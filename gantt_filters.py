@@ -4,31 +4,25 @@ import streamlit as st
 
 
 PREFERENCE_KEY = "gantt_hidden_recurring_project_ids"
+PENDING_KEY = "gantt_recurring_preference_pending"
 
 
-def _project_name(project_id, projects):
-    for project in projects or []:
-        if isinstance(project, dict) and project.get("id") == project_id:
-            return project.get("name", "Άγνωστο Έργο")
-    return "Άγνωστο Έργο"
+def _project_names(projects):
+    return {p.get("id"): p.get("name") or "Άγνωστο Έργο"
+            for p in projects or () if isinstance(p, dict)}
 
 
-def _get_recurring_project_ids(projects, recurring_patterns):
-    """Επιστρέφει μοναδικά project ids που χρησιμοποιούνται σε επαναλαμβανόμενες εργασίες."""
+def _get_recurring_project_ids(projects, recurring_patterns, *, names=None):
+    """Deduplicate in source order so projects with equal names keep their order."""
     import periodic_visits
-    project_ids = []
-    known_project_ids = {p.get("id") for p in projects or [] if isinstance(p, dict)}
-
-    for pattern in recurring_patterns or []:
-        if not isinstance(pattern, dict) or periodic_visits.is_target(pattern):
-            continue
-
-        project_id = pattern.get("projectId")
-        if project_id and project_id in known_project_ids and project_id not in project_ids:
-            project_ids.append(project_id)
-
-    project_ids.sort(key=lambda pid: _project_name(pid, projects).lower())
-    return project_ids
+    if names is None:
+        names = _project_names(projects)
+    ids = dict.fromkeys(
+        pattern["projectId"] for pattern in recurring_patterns or ()
+        if isinstance(pattern, dict) and pattern.get("projectId")
+        and pattern["projectId"] in names and not periodic_visits.is_target(pattern)
+    )
+    return sorted(ids, key=lambda pid: names[pid].lower())
 
 
 def _checkbox_key(project_id):
@@ -54,13 +48,7 @@ def _loaded_user_key():
 
 def _normalize_project_list(values, allowed_ids):
     allowed = set(allowed_ids or [])
-    clean = []
-
-    for value in values or []:
-        if value in allowed and value not in clean:
-            clean.append(value)
-
-    return clean
+    return list(dict.fromkeys(value for value in values or () if value in allowed))
 
 
 def _current_username():
@@ -135,8 +123,10 @@ def _save_hidden_projects_to_db(hidden_project_ids):
             .execute()
         )
 
+        return True
     except Exception as e:
         print(f"Could not save Gantt recurring filter preference: {e}")
+        return False
 
 
 def _load_user_preferences_once(recurring_project_ids):
@@ -155,15 +145,9 @@ def _load_user_preferences_once(recurring_project_ids):
     if st.session_state.get(loaded_key) == username:
         return False
 
+    st.session_state.pop(PENDING_KEY, None)
     db_hidden_ids = _load_hidden_projects_from_db(recurring_project_ids)
-    if db_hidden_ids is not None:
-        st.session_state[hidden_key] = db_hidden_ids
-    else:
-        st.session_state[hidden_key] = _normalize_project_list(
-            st.session_state.get(hidden_key, []),
-            recurring_project_ids,
-        )
-
+    st.session_state[hidden_key] = db_hidden_ids or []
     st.session_state[loaded_key] = username
     return True
 
@@ -193,6 +177,7 @@ def _prepare_state(recurring_project_ids):
     st.session_state[hidden_key] = hidden_ids
     st.session_state[known_key] = list(recurring_project_ids)
 
+    hidden_ids = set(hidden_ids)
     for project_id in recurring_project_ids:
         cb_key = _checkbox_key(project_id)
 
@@ -210,29 +195,21 @@ def _prepare_state(recurring_project_ids):
             st.session_state.pop(old_key, None)
 
 
-def _sync_hidden_from_checkboxes(recurring_project_ids, save=True):
-    hidden_ids = []
+def _sync_hidden_from_checkboxes(recurring_project_ids):
+    state = st.session_state
+    hidden, visible = [], []
+    for pid in recurring_project_ids:
+        (visible if state.get(_checkbox_key(pid), True) else hidden).append(pid)
 
-    for project_id in recurring_project_ids:
-        is_visible = bool(st.session_state.get(_checkbox_key(project_id), True))
-        if not is_visible:
-            hidden_ids.append(project_id)
-
-    hidden_ids = _normalize_project_list(hidden_ids, recurring_project_ids)
-    st.session_state[_hidden_projects_key()] = hidden_ids
-
-    visible_ids = [
-        project_id
-        for project_id in recurring_project_ids
-        if project_id not in hidden_ids
-    ]
-
-    st.session_state[_visible_projects_key()] = visible_ids
-
-    if save:
-        _save_hidden_projects_to_db(hidden_ids)
-
-    return visible_ids
+    # Loading a page (including an unavailable preferences table) is not an edit.
+    # Retry a failed user edit once per later render, using the latest choice.
+    if set(hidden) != set(state.get(_hidden_projects_key(), [])):
+        state[PENDING_KEY] = True
+    state[_hidden_projects_key()] = hidden
+    state[_visible_projects_key()] = visible
+    if state.get(PENDING_KEY) and _save_hidden_projects_to_db(hidden):
+        state.pop(PENDING_KEY, None)
+    return visible
 
 
 def render_recurring_project_visibility_filter(projects, recurring_patterns, on_change=None):
@@ -243,7 +220,8 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
     Επιστρέφει λίστα με project ids που πρέπει να εμφανίζονται.
     Δεν αλλάζει δεδομένα στη βάση και δεν πειράζει τις επαναλαμβανόμενες εργασίες.
     """
-    recurring_project_ids = _get_recurring_project_ids(projects, recurring_patterns)
+    names = _project_names(projects)
+    recurring_project_ids = _get_recurring_project_ids(projects, recurring_patterns, names=names)
 
     if not recurring_project_ids:
         st.session_state[_hidden_projects_key()] = []
@@ -263,9 +241,7 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
                 for project_id in recurring_project_ids:
                     st.session_state[_checkbox_key(project_id)] = True
 
-                st.session_state[_hidden_projects_key()] = []
-                st.session_state[_visible_projects_key()] = list(recurring_project_ids)
-                _save_hidden_projects_to_db([])
+                _sync_hidden_from_checkboxes(recurring_project_ids)
 
                 if on_change:
                     on_change()
@@ -277,10 +253,7 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
                 for project_id in recurring_project_ids:
                     st.session_state[_checkbox_key(project_id)] = False
 
-                hidden_ids = list(recurring_project_ids)
-                st.session_state[_hidden_projects_key()] = hidden_ids
-                st.session_state[_visible_projects_key()] = []
-                _save_hidden_projects_to_db(hidden_ids)
+                _sync_hidden_from_checkboxes(recurring_project_ids)
 
                 if on_change:
                     on_change()
@@ -289,12 +262,12 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
 
         for project_id in recurring_project_ids:
             st.checkbox(
-                _project_name(project_id, projects),
+                names[project_id],
                 key=_checkbox_key(project_id),
                 on_change=on_change,
             )
 
-        visible_ids = _sync_hidden_from_checkboxes(recurring_project_ids, save=True)
+        visible_ids = _sync_hidden_from_checkboxes(recurring_project_ids)
 
         hidden_count = len(recurring_project_ids) - len(visible_ids)
         if hidden_count > 0:
@@ -302,7 +275,6 @@ def render_recurring_project_visibility_filter(projects, recurring_patterns, on_
         else:
             st.caption("Εμφανίζονται όλα τα επαναλαμβανόμενα έργα.")
 
-    visible_ids = _sync_hidden_from_checkboxes(recurring_project_ids, save=True)
     return visible_ids
 
 

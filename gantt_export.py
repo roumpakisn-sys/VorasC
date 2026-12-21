@@ -43,7 +43,7 @@ def render_gantt_exports(html_chart, export_data, start_of_week):
     )
 
 
-def render_gantt_html_export(html_chart, start_of_week):
+def create_gantt_html(html_chart, start_of_week):
     html_chart = re.sub(r"<aside class='gantt-day-notes'[^>]*>.*?</aside>", "", html_chart, flags=re.DOTALL)
     downloadable_gantt_html = f"""<!doctype html>
 <html lang="el">
@@ -84,10 +84,13 @@ def render_gantt_html_export(html_chart, start_of_week):
 </body>
 </html>
 """
+    return downloadable_gantt_html.encode("utf-8")
 
+
+def render_gantt_html_export(html_chart, start_of_week):
     st.download_button(
         "🌐 Εξαγωγή Gantt σε HTML",
-        data=downloadable_gantt_html.encode("utf-8"),
+        data=partial(create_gantt_html, html_chart, start_of_week),
         on_click="ignore",
         file_name=f"gantt_programma_{start_of_week.strftime('%Y_%m_%d')}.html",
         mime="text/html",

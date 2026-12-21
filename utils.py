@@ -127,6 +127,11 @@ def safe_date_parse(d_val):
         return d_val.date()
     if isinstance(d_val, str):
         s = d_val.split("T")[0][:10]
+        if len(s) == 10 and s[4] == "-" and s[7] == "-":
+            try:
+                return date.fromisoformat(s)
+            except ValueError:
+                pass
         for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
             try:
                 return datetime.strptime(s, fmt).date()
