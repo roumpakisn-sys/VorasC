@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from leave_management import leave_totals
+import placement_details
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -136,6 +137,95 @@ class ManagementPageTests(unittest.TestCase):
         self.assertFalse(self.app.session_state["recurring_patterns"])
         self.assertFalse(self.app.session_state["assignments"])
         self.assertFalse(self.app.session_state["undo_stack"])
+
+    def test_recurring_address_round_trip_and_clear_keep_manual_edits(self):
+        self.menu = "Επαναλαμβανόμενες Εργασίες"
+        state = self.app.session_state
+        site = "Εγνατία 12 [Α]"
+        self.projects.insert.side_effect = lambda row: Mock(execute=lambda: SimpleNamespace(data=[row]))
+        with patch("utils.db_insert_bulk_background") as background:
+            self.app.run()
+            self.app.text_input(key="new_r_custom_proj_0").set_value("Κατάστημα")
+            self.app.text_input(key="new_r_address_0").set_value("  " + site + "  ")
+            self.app.text_input(key="new_r_notes_0").set_value("Κλειδιά")
+            self.app.button(key="btn_new_r").click().run()
+            self.assertFalse(self.app.exception)
+            background.assert_called_once()
+            pattern, = state["recurring_patterns"]
+            ident = pattern["id"]
+            self.assertTrue(state["assignments"])
+            self.assertTrue(all(r["notes"] == pattern["notes"] for r in state["assignments"]))
+            self.assertIn(site, self.app.selectbox(key="edit_pat_sel_1").options[0])
+            self.assertEqual(self.app.text_input(key="new_r_address_1").value, "")
+            self.assertEqual(self.app.text_input(key=f"er_address_{ident}_1").value, site)
+            self.assertEqual(self.app.text_input(key=f"er_notes_{ident}_1").value, "Κλειδιά")
+
+        shift = state["assignments"][-1]
+        shift.update(startTime="09:30", notes=placement_details.combine_notes(
+            "Άλλη σημείωση", {"contact_phone": "123", "address": site}))
+        before = deepcopy(shift)
+        with patch("assignment_store.save_changes", side_effect=lambda client, old, new, **kw: {"rows": new}), \
+                patch("utils.db_update", return_value=True) as update, \
+                patch("utils.db_delete_in") as delete, patch("utils.db_insert_bulk_background") as insert:
+            for counter, address in [(1, "Νέα οδός 7"), (2, "")]:
+                self.app.text_input(key=f"er_address_{ident}_{counter}").set_value(address)
+                self.app.button(key=f"btn_save_rec_{ident}_{counter}").click().run()
+                self.assertFalse(self.app.exception)
+                self.assertFalse(self.app.error)
+                self.assertEqual(self.app.text_input(key=f"er_address_{ident}_{counter+1}").value, address)
+                self.assertEqual(self.app.text_input(key=f"er_notes_{ident}_{counter+1}").value, "Κλειδιά")
+                updated = next(r for r in state["assignments"] if r["id"] == before["id"])
+                self.assertEqual({**updated, "notes": before["notes"]}, before)
+                self.assertEqual(placement_details.split_notes(updated["notes"]),
+                                 ("Άλλη σημείωση", {"contact_phone": "123", "address": address}))
+                self.assertEqual(update.call_args.args[2], {"notes": state["recurring_patterns"][0]["notes"]})
+                self.assertEqual([action["table"] for action in state["undo_stack"][-1]],
+                                 ["assignments", "recurring_patterns"])
+            self.assertEqual(update.call_count, 2)
+            delete.assert_not_called()
+            insert.assert_not_called()
+
+    def test_edit_schedule_and_address_together_uses_new_address_for_every_shift(self):
+        self.menu = "Επαναλαμβανόμενες Εργασίες"
+        state = self.app.session_state
+        state["projects"] = [dict(id="p", name="Έργο")]
+        state["recurring_patterns"] = [dict(id="s", projectId="p", type="Μηνιαία", startDate=date.today(),
+                                            startTime="08:00", endTime="10:00", notes="Αρχικό")]
+        with patch("utils.db_update", return_value=True), patch("utils.db_insert_bulk_background") as insert:
+            self.app.run()
+            self.app.text_input(key="er_address_s_0").set_value("Τσιμισκή 12")
+            self.app.text_input(key="er_notes_s_0").set_value("Νέα οδηγία")
+            self.app.button(key="btn_save_rec_s_0").click().run()
+            self.assertFalse(self.app.exception)
+            insert.assert_called_once()
+            notes = state["recurring_patterns"][0]["notes"]
+            self.assertEqual(placement_details.split_notes(notes),
+                             ("Νέα οδηγία", {"address": "Τσιμισκή 12", "contact_phone": ""}))
+            self.assertTrue(state["assignments"])
+            self.assertTrue(all(row["notes"] == notes for row in state["assignments"]))
+
+    def test_recurring_address_batch_failure_keeps_series_and_input(self):
+        self.menu = "Επαναλαμβανόμενες Εργασίες"
+        state = self.app.session_state
+        state["projects"] = [dict(id="p", name="Έργο")]
+        state["recurring_patterns"] = [dict(id="s", projectId="p", type="Επιλεγμένες Μέρες Εβδομάδας",
+                                            weekdays=[0, 3], arrivalTime="07:00:00",
+                                            startDate=date.today(), startTime="08:00", endTime="10:00",
+                                            notes="Υπάρχουσες παρατηρήσεις")]
+        state["assignments"] = [dict(id=str(n), projectId="p", recurring_id="s", date=date(2099, 1, 1))
+                                for n in range(81)]
+        with patch("utils.save_assignment_batch", side_effect=[[], None]) as save, \
+                patch("utils.db_update") as update, patch("utils.db_delete_in") as delete:
+            self.app.run()
+            self.app.text_input(key="er_address_s_0").set_value("Τσιμισκή 12")
+            self.app.button(key="btn_save_rec_s_0").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual([len(c.args[0]) for c in save.call_args_list], [80, 1])
+            self.assertIn("80 από 81", self.app.warning[-1].value)
+            self.assertEqual(state["recurring_patterns"][0]["notes"], "Υπάρχουσες παρατηρήσεις")
+            self.assertEqual(self.app.text_input(key="er_address_s_0").value, "Τσιμισκή 12")
+            update.assert_not_called()
+            delete.assert_not_called()
 
     def test_history_moves_only_when_database_confirms(self):
         import utils

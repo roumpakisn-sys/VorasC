@@ -180,7 +180,7 @@ def format_log_details(table_name, records):
             emp_name = next((e.get('name', 'Άγνωστος') for e in st.session_state.get('employees', []) if e.get('id') == emp_id), "Άγνωστος")
             lines.append(f"Αξιολόγηση: {emp_name} ({r.get('month')}/{r.get('year')})")
         elif table_name == 'recurring_patterns':
-            lines.append(f"Επαναλαμβανόμενη σειρά: {r.get('type')}")
+            lines.append(f"Επαναλαμβανόμενη σειρά: {r['type']}" if r.get('type') else "Στοιχεία σειράς")
         else:
             lines.append("Εγγραφή")
     if not lines: return "Λεπτομέρειες μη διαθέσιμες"
@@ -300,7 +300,7 @@ def sync_data_incremental():
 # ==========================================
 
 def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False, *,
-                          extra_validation=None, delete_bars=False):
+                          extra_validation=None, delete_bars=False, history_group=None):
     """Update session and undo history only after the atomic write is confirmed."""
     from assignment_audit import format_bar_activity
     from assignment_store import AssignmentSaveError, preserve_ids, save_changes, undo_actions
@@ -329,7 +329,10 @@ def save_assignment_batch(before, proposed, project=None, keep_worker_ids=False,
     actions = undo_actions(before, saved)
     if project:
         actions.insert(0, {'type': 'insert', 'table': 'projects', 'records': [project]})
-    add_transaction(actions)
+    if history_group is None:
+        add_transaction(actions)
+    else:
+        history_group.extend(actions)
     mark_data_changed()
     touch_app_sync_state()
     details = format_bar_activity(

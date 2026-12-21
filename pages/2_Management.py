@@ -1,6 +1,6 @@
 from assignment_policy import recurring_assignment
 from assignment_store import load_recurring_context
-from recurring_schedule import DAY_NAMES, recurring_dates
+from recurring_schedule import DAY_NAMES, address_changes, recurring_dates, series_notes
 import streamlit as st
 import pandas as pd
 from datetime import datetime, date, timedelta
@@ -16,7 +16,9 @@ if not st.session_state.get("authenticated"):
 
 import config
 import gantt_live_sync
+from gantt_helpers import get_local_today
 import utils
+import placement_details
 import placement_hours
 import leave_management
 import background_saves
@@ -55,6 +57,41 @@ def _update_record(table, record, changes):
         "type": "update", "table": table, "old_records": [before], "new_records": [updated],
     }])
     return True
+
+
+def _save_series_address(pattern, address, notes):
+    history = []
+    try:
+        count = _write_series_address(pattern, address, notes, history)
+    finally:
+        # A partial save is also undoable, but only for confirmed writes.
+        if history:
+            utils.add_transaction(history)
+    st.session_state.rec_reset_counter += 1
+    _finish_action(f"Αποθηκεύτηκε η διεύθυνση της σειράς. Ενημερώθηκαν {count} βάρδιες.")
+
+
+def _write_series_address(pattern, address, notes, history):
+    # Keep shift IDs, manual changes and cancellations. The existing Gantt RPC
+    # accepts at most 80 edits and verifies each row against its saved snapshot.
+    changes = list(address_changes(pattern, st.session_state.assignments, address, get_local_today()))
+    for offset in range(0, len(changes), 80):
+        before, after = zip(*changes[offset:offset + 80])
+        if utils.save_assignment_batch(list(before), list(after), history_group=history) is None:
+            st.warning(f"Επιβεβαιώθηκαν {offset} από {len(changes)} αλλαγές βαρδιών. "
+                       "Η διεύθυνση της σειράς δεν ενημερώθηκε. Ανανέωσε τη λίστα και δοκίμασε ξανά.")
+            st.stop()
+    # Write the default last. A retry skips already updated shifts.
+    previous = {'id': pattern['id'], 'notes': pattern.get('notes')}
+    if not utils.db_update('recurring_patterns', pattern['id'], {'notes': notes},
+                           old_data=previous, track=False, confirm=True):
+        st.warning(f"Ενημερώθηκαν {len(changes)} βάρδιες. Η αποθήκευση της σειράς δεν επιβεβαιώθηκε. "
+                   "Ανανέωσε τη λίστα και έλεγξε τη διεύθυνση.")
+        st.stop()
+    pattern['notes'] = notes
+    history.append({'type': 'update', 'table': 'recurring_patterns',
+                    'old_records': [previous], 'new_records': [{**previous, 'notes': notes}]})
+    return len(changes)
 
 
 # Βοηθητική συνάρτηση για ασφαλή ανάγνωση λιστών από τη βάση
@@ -565,11 +602,14 @@ elif menu == background_saves.RECURRING_MENU:
             with r_col1:
                 r_proj = st.selectbox("Επιλογή Έργου (Από Λίστα)", options=[p['id'] for p in st.session_state.projects], format_func=utils.get_project_name, key=f"new_r_proj_{rc}")
                 r_custom_proj_name = st.text_input("Ή πληκτρολογήστε Νέο Έργο", key=f"new_r_custom_proj_{rc}")
+                r_address = st.text_input("Διεύθυνση (προαιρετικό)", key=f"new_r_address_{rc}",
+                                          placeholder="Οδός, αριθμός, περιοχή")
                 c_r_color, c_r_notes = st.columns(2)
                 with c_r_color:
                     r_color = st.selectbox("Χρώμα Μπάρας", options=list(config.BASIC_COLORS.keys()), key=f"new_r_color_{rc}")
                 with c_r_notes:
-                    r_notes = st.text_input("Παρατηρήσεις (Προαιρετικό)", key=f"new_r_notes_{rc}")
+                    r_text = st.text_input("Παρατηρήσεις (Προαιρετικό)", key=f"new_r_notes_{rc}")
+                r_notes = series_notes(r_text, r_address)
                 r_type = st.selectbox("Συχνότητα Επανάληψης", ["Εβδομαδιαία", "Μηνιαία", "Επιλεγμένες Μέρες Εβδομάδας"], key=f"new_r_type_{rc}")
 
                 r_emps, selected_weekdays, selected_weekdays_data = [], [], {}
@@ -741,10 +781,13 @@ elif menu == background_saves.RECURRING_MENU:
                         st.session_state.last_sync_time = None
                         st.rerun()
 
-                pattern_options = {
-                    p['id']: f"{utils.get_project_info(p['projectId'])['name'] if utils.get_project_info(p['projectId']) else 'Άγνωστο Έργο'} | {p['type']} | Από: {p['startDate'].strftime('%d/%m/%Y')} ({p['startTime']}-{p['endTime']})"
-                    for p in scheduled_patterns
-                }
+                pattern_options = {}
+                for p in scheduled_patterns:
+                    _, details = placement_details.split_notes(p.get('notes'))
+                    label = placement_details.project_label(utils.get_project_name(p['projectId']),
+                                                            {'address': details['address']})
+                    pattern_options[p['id']] = (f"{label} | {p['type']} | Από: {p['startDate']:%d/%m/%Y} "
+                                                f"({p['startTime']}-{p['endTime']})")
                 selector_key = f"edit_pat_sel_{rc}"
                 if save_target and failed_save and failed_save.recurring_id in pattern_options:
                     st.session_state[selector_key] = failed_save.recurring_id
@@ -760,8 +803,10 @@ elif menu == background_saves.RECURRING_MENU:
                     pat_emp_ids = safe_eval(pat.get('employeeIds'), [])
                     pat_weekdays = safe_eval(pat.get('weekdays'), [])
 
-                    st.warning("⚠️ Η αποθήκευση αλλαγών θα επαναδημιουργήσει τις βάρδιες από την επιλεγμένη "
-                               "«Από Ημερομηνία» και μετά.")
+                    original_text, original_details = placement_details.split_notes(pat.get('notes'))
+                    st.warning("Αν αλλάξεις μόνο τη διεύθυνση, ενημερώνονται οι ενεργές βάρδιες από σήμερα "
+                               "που έχουν τη διεύθυνση της σειράς. Άλλες αλλαγές επαναδημιουργούν τις βάρδιες "
+                               "από την επιλεγμένη «Από Ημερομηνία» και μετά.")
 
                     r_col1, r_col2 = st.columns(2)
                     with r_col1:
@@ -769,32 +814,40 @@ elif menu == background_saves.RECURRING_MENU:
                         def_proj_idx = proj_ids.index(pat['projectId']) if pat['projectId'] in proj_ids else 0
                         e_r_proj = st.selectbox("Επιλογή Έργου (Από Λίστα)", options=proj_ids, index=def_proj_idx, format_func=utils.get_project_name, key=f"er_proj_{selected_pattern_id}_{rc}")
                         e_r_custom_proj_name = st.text_input("Ή πληκτρολογήστε Νέο Έργο (προαιρετικό)", key=f"er_cproj_{selected_pattern_id}_{rc}")
+                        e_r_address = st.text_input("Διεύθυνση (προαιρετικό)", value=original_details['address'],
+                                                    key=f"er_address_{selected_pattern_id}_{rc}",
+                                                    placeholder="Οδός, αριθμός, περιοχή").strip()
 
                         c_r_color, c_r_notes = st.columns(2)
                         with c_r_color:
                             def_color_idx = list(config.BASIC_COLORS.keys()).index(pat.get('colorName', 'Μπλε')) if pat.get('colorName') in config.BASIC_COLORS else 0
                             e_r_color = st.selectbox("Χρώμα Μπάρας", options=list(config.BASIC_COLORS.keys()), index=def_color_idx, key=f"er_color_{selected_pattern_id}_{rc}")
                         with c_r_notes:
-                            e_r_notes = st.text_input("Παρατηρήσεις (Προαιρετικό)", value=pat.get('notes', ''), key=f"er_notes_{selected_pattern_id}_{rc}")
+                            e_r_text = st.text_input("Παρατηρήσεις (Προαιρετικό)", value=original_text, key=f"er_notes_{selected_pattern_id}_{rc}")
+                        e_r_notes = series_notes(e_r_text, e_r_address, pat.get('notes'))
 
                         type_opts = ["Εβδομαδιαία", "Μηνιαία", "Επιλεγμένες Μέρες Εβδομάδας"]
                         def_type_idx = type_opts.index(pat['type']) if pat['type'] in type_opts else 0
                         e_r_type = st.selectbox("Συχνότητα Επανάληψης", type_opts, index=def_type_idx, key=f"er_type_{selected_pattern_id}_{rc}")
 
                         e_r_emps, e_selected_weekdays, e_selected_weekdays_data = [], [], {}
+                        crew_changed = False
                         if e_r_type in ["Εβδομαδιαία", "Μηνιαία"]:
                             def_emps = pat_emp_ids if isinstance(pat_emp_ids, list) else []
                             valid_def_emps = [e for e in def_emps if e in active_employee_ids]
                             e_r_emps = st.multiselect("Προσωπικό (Μόνο Ενεργοί)", options=active_employee_ids, default=valid_def_emps, format_func=utils.get_employee_name, key=f"er_emps_{selected_pattern_id}_{rc}")
+                            crew_changed = e_r_emps != valid_def_emps
                         else:
                             st.markdown("**Επιλέξτε Μέρες και Προσωπικό (ξεχωριστά ανά μέρα):**")
                             day_names = ["Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"]
                             existing_weekdays = pat_weekdays if isinstance(pat_weekdays, list) else []
+                            default_days = [name for i, name in enumerate(day_names)
+                                            if name in existing_weekdays or i in existing_weekdays]
                             existing_emp_data = pat_emp_ids if isinstance(pat_emp_ids, dict) else {}
 
                             for i, d_name in enumerate(day_names):
                                 c_chk, c_emp = st.columns([1, 3])
-                                is_checked = d_name in existing_weekdays
+                                is_checked = d_name in default_days
                                 if c_chk.checkbox(d_name, value=is_checked, key=f"er_chk_{i}_{selected_pattern_id}_{rc}"):
                                     e_selected_weekdays.append(d_name)
                                     def_emps = existing_emp_data.get(d_name, [])
@@ -807,12 +860,14 @@ elif menu == background_saves.RECURRING_MENU:
                                         key=f"er_emps_day_{i}_{selected_pattern_id}_{rc}",
                                         label_visibility="collapsed"
                                     )
+                                    crew_changed |= e_selected_weekdays_data[d_name] != valid_def_emps
+                            crew_changed |= e_selected_weekdays != default_days
 
                     with r_col2:
                         e_r_start_date = st.date_input("Από Ημερομηνία", value=pat['startDate'], key=f"er_sdate_{selected_pattern_id}_{rc}")
                         r_arr, r_start, r_end = st.columns(3)
 
-                        existing_arr = pat.get('arrivalTime', '')
+                        existing_arr = str(pat.get('arrivalTime') or '')[:5]
                         with r_arr:
                             e_use_arr_rec = st.checkbox("Προσέλευση;", value=bool(existing_arr), key=f"er_use_arr_{selected_pattern_id}_{rc}")
                             def_arr = datetime.strptime(existing_arr, "%H:%M").time() if existing_arr else datetime.strptime(str(pat['startTime'])[:5], "%H:%M").time()
@@ -976,7 +1031,20 @@ elif menu == background_saves.RECURRING_MENU:
                     if save_rec:
                         str_arrival = e_r_arrival_time.strftime("%H:%M") if e_use_arr_rec else ""
                         str_start, str_end = e_r_start_time.strftime("%H:%M"), e_r_end_time.strftime("%H:%M")
-                        if str_start >= str_end:
+                        other_fields_unchanged = (
+                            e_r_text == original_text
+                            and not e_r_custom_proj_name.strip() and e_r_proj == pat['projectId']
+                            and e_r_color == list(config.BASIC_COLORS)[def_color_idx]
+                            and e_r_type == type_opts[def_type_idx] and not crew_changed
+                            and e_r_start_date == pat['startDate'] and str_arrival == (existing_arr or '')
+                            and str_start == str(pat['startTime'])[:5] and str_end == str(pat['endTime'])[:5]
+                        )
+                        if other_fields_unchanged and e_r_address != original_details['address']:
+                            _save_series_address(pat, e_r_address, e_r_notes)
+                        elif other_fields_unchanged and not failed_save and any(
+                                a.get('recurring_id') == selected_pattern_id for a in st.session_state.assignments):
+                            st.info("Η διεύθυνση και τα υπόλοιπα στοιχεία της σειράς είναι ήδη αποθηκευμένα.")
+                        elif str_start >= str_end:
                             st.error("Η ώρα λήξης πρέπει να είναι μετά την ώρα έναρξης.")
                         elif e_r_type == "Επιλεγμένες Μέρες Εβδομάδας" and not e_selected_weekdays:
                             st.error("Επιλέξτε τουλάχιστον μία μέρα της εβδομάδας.")
