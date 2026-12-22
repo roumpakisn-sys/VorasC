@@ -38,6 +38,7 @@ class Person:
     minutes: int
     week: int
     busy: tuple
+    external: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,7 +114,8 @@ def _daily_person(employee, midnight, spans, leaves):
                   min(1440, int((b - midnight).total_seconds() // 60)))
                  for a, b in spans if a < midnight + DAY and b > midnight)
     return Person(employee["id"], employee["name"], sum(b - a for a, b in busy),
-                  sum(int((b - a).total_seconds() // 60) for a, b in spans), busy)
+                  sum(int((b - a).total_seconds() // 60) for a, b in spans), busy,
+                  employee.get("is_external_crew") is True)
 
 
 def find_slots(query, data, project):
@@ -151,10 +153,12 @@ def find_slots(query, data, project):
                 ok, _, bonus = assess_rules(eid, shift, rules[eid])
                 if ok:
                     ranked.append((person, bonus))
-            ranked.sort(key=lambda pair: (pair[0].minutes, -pair[1], pair[0].week,
+            ranked.sort(key=lambda pair: (not pair[0].external, pair[0].minutes, -pair[1], pair[0].week,
                                           pair[0].name, str(pair[0].id)))
             options.append(Slot(day, minute, minute + query.duration, tuple(p for p, _ in ranked)))
-    return sorted(options, key=lambda s: (-len(s.people), s.day, s.start))
+    return sorted(options, key=lambda s: (len(s.people) < query.count,
+                                         -sum(p.external for p in s.people), -len(s.people),
+                                         s.day, s.start))
 
 
 def draft(query, slot, chosen, owner):

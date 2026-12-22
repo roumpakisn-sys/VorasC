@@ -47,6 +47,15 @@ class FinderTests(unittest.TestCase):
     def setUp(self):
         self.data = data()
 
+    def test_external_first_without_excluding_a_manual_internal_choice(self):
+        self.data["employees"][2]["is_external_crew"] = True
+        self.data["assignments"] = [shift("e3", "06:00", "08:00")]
+        slots = find_slots(QUERY, self.data, [])
+        self.assertEqual(slots[0].hours, "08:30–12:30")
+        self.assertEqual([p.id for p in slots[0].people], ["e3", "e1", "e2"])
+        self.assertTrue(slots[0].people[0].external)
+        self.assertEqual(draft(QUERY, slots[0], ["e1", "e2"], "test")["employee_ids"], ["e1", "e2"])
+
     def test_strict_gap_cancelled_shift_daily_hours_and_ranking(self):
         self.data["assignments"] = [shift(), shift("e2", "07:00", "12:00"),
                                     shift("e3", is_cancelled=True)]
@@ -117,6 +126,9 @@ class FinderPageTests(unittest.TestCase):
         self.context = data()
         self.client = reader(self.context)
         self.menu = []
+        component = patch("reverse_schedule_ui._component")
+        self.component = component.start().return_value
+        self.addCleanup(component.stop)
 
         def menu(**kwargs):
             self.menu[:] = kwargs["menu_options"]
@@ -132,12 +144,35 @@ class FinderPageTests(unittest.TestCase):
                                recurring_patterns=[], leaves=[]).items():
             self.app.session_state[key] = value
 
-    def search(self):
+    def search(self, count=3):
+        fields = dict(first=DAY.isoformat(), project="p1", days=[0, 1, 2, 3, 4], count=count,
+                      duration=240, until="18:00", gap=30, limit=480)
+        fields["from"] = "08:00"
+        self.app.session_state["rf_event"] = dict(action="search", fields=fields, request_id="q")
         self.app.run()
         self.assertFalse(self.app.exception)
-        self.app.date_input(key="rf_first").set_value(DAY).run()
-        self.app.button(key="rf_search_btn").click().run()
+        return self.component.call_args.kwargs["data"]["result"]
+
+    def send(self):
+        token = self.app.session_state["rf_result"]["payload"]["token"]
+        self.app.session_state["rf_event"] = dict(action="transfer", day=DAY.isoformat(), start=480,
+                                                  chosen=["e1", "e2", "e3"], token=token)
+        self.app.run()
         self.assertFalse(self.app.exception)
+
+    def test_day_summary_includes_partial_days_and_preserves_previous_results_on_failure(self):
+        self.context["employees"][2]["is_external_crew"] = True
+        self.context["leaves"].append(dict(employeeId="e2", startDate=DAY, endDate=DAY))
+        result = self.search()
+        self.assertEqual(len(result["days"]), 5)
+        self.assertEqual(result["best"], "2027-01-12")
+        first = result["days"][0]["slots"][0]
+        self.assertEqual(first["external"], 1)
+        self.assertEqual(len(first["team"]), 2)
+        self.assertEqual(result["people"][first["team"][0]]["id"], "e3")
+        self.client.rpc.side_effect = RuntimeError
+        self.assertEqual(self.search(), result)
+        self.assertTrue(self.component.call_args.kwargs["data"]["error"])
 
     def test_menu_flag(self):
         with patch("config.REVERSE_SCHEDULE_ENABLED", False):
@@ -153,21 +188,21 @@ class FinderPageTests(unittest.TestCase):
         self.search()
         self.context["leaves"].append(dict(employeeId="e1", startDate=DAY, endDate=DAY))
         with patch("streamlit.switch_page") as switch:
-            self.app.button(key="rf_send").click().run()
+            self.send()
             switch.assert_not_called()
-        self.assertTrue(self.app.error)
+        self.assertTrue(self.component.call_args.kwargs["data"]["error"])
         self.assertNotIn("reverse_placement", self.app.session_state)
-        self.app.number_input(key="rf_count").set_value(4).run()
-        self.app.button(key="rf_search_btn").click().run()
-        self.assertTrue(self.app.warning)
-        self.assertFalse(any(b.key == "rf_send" for b in self.app.button))
+        self.search(4)
+        with patch("streamlit.switch_page") as switch:
+            self.send()
+            switch.assert_not_called()
         utils.save_assignment_batch.assert_not_called()
 
     def test_real_management_to_real_add_form_requires_manual_save(self):
         import utils
         self.search()
         with patch("streamlit.switch_page") as switch:
-            self.app.button(key="rf_send").click().run()
+            self.send()
             switch.assert_called_once_with("pages/1_Gantt_Dashboard.py")
         utils.save_assignment_batch.assert_not_called()
         payload = self.app.session_state["reverse_placement"]

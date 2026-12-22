@@ -624,7 +624,7 @@ def setup_shared_ui(show_menu=False, menu_options=None):
             background_saves.TARGET_KEY,
             background_saves.DETAIL_KEY,
             "gantt_placement_receipt",
-            "rf_result", "rf_search", "reverse_placement", "scroll_to_proposal",
+            "rf_result", "rf_search", "rf_event", "reverse_placement", "scroll_to_proposal",
         ]:
             st.session_state.pop(key, None)
 

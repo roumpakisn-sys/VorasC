@@ -1,0 +1,56 @@
+<section class="finder" lang="el">
+  <header class="intro">
+    <div><small>ΠΡΟΓΡΑΜΜΑ ΒΑΡΔΙΩΝ</small><h2>Αντίστροφος Προγραμματισμός</h2></div>
+    <strong class="badge">Μόνο προεπισκόπηση</strong>
+  </header>
+  <form class="card filters">
+    <label class="project">Έργο<select name="project" required></select></label>
+    <label class="first">Αρχή επταημέρου<input name="first" type="date" required></label>
+    <label>Άτομα<input name="count" type="number" min="1" max="5000" value="3" required></label>
+    <label>Ώρες εργασίας<input name="duration" type="number" min="0.25" max="23.75" step=".25" value="4" required></label>
+    <label>Από<input name="from" type="time" value="08:00" required></label>
+    <label>Έως<input name="until" type="time" value="18:00" required></label>
+    <label>Κενό (λεπτά)<input name="gap" type="number" min="0" max="240" value="30" required></label>
+    <label>Όριο ωρών / ημέρα<input name="limit" type="number" min=".25" max="24" step=".25" value="8" required></label>
+    <div class="dates" role="group" aria-label="Ημέρες αναζήτησης"></div>
+    <div class="actions">
+      <span>Έναρξη ανά 15 λεπτά · Σταθερό κενό μεταξύ βαρδιών</span>
+      <button class="primary search" type="submit">Εύρεση διαθεσιμότητας</button>
+    </div>
+  </form>
+  <div class="status" role="status" aria-live="polite"></div>
+  <div class="results" hidden>
+    <div class="summary"></div>
+    <div class="card weekly">
+      <h3>Διαθεσιμότητα ανά ημέρα</h3>
+      <div class="legend"><span class="yes">Εξωτερικό συνεργείο</span><span class="mix">Χρειάζεται συμπλήρωση</span><span class="no">Λίγα άτομα</span><span class="taken">Κλεισμένο έργο</span></div>
+      <p>Κάθε τμήμα δείχνει μία πιθανή ώρα έναρξης. Επίλεξε ημέρα ή συγκεκριμένη ώρα για λεπτομέρειες.</p>
+      <div class="week"></div>
+    </div>
+    <div class="card details">
+      <div class="line"><h3 class="dayTitle"></h3><select class="slots" aria-label="Κοινό ωράριο"></select></div>
+      <div class="windows"></div>
+      <div class="detailNote"></div>
+      <div class="editor">
+        <div class="line"><h3 class="teamTitle"></h3><button type="button" class="reset">Πρόταση εξωτερικού συνεργείου</button></div>
+        <div class="picked"></div>
+        <p class="advice"></p>
+        <div class="grid">
+          <div class="pool">
+            <input class="filter" type="search" placeholder="Αναζήτηση εργαζομένου" aria-label="Αναζήτηση εργαζομένου">
+            <div class="candidates"></div>
+          </div>
+          <div class="schedule">
+            <div class="legend"><span class="proposed">Πρόταση</span><span class="scheduled">Υπάρχουσα βάρδια</span></div>
+            <div class="chart"></div>
+          </div>
+        </div>
+        <label class="replace" hidden><input type="checkbox"> Αντικατάσταση προηγούμενου προσχεδίου στη Νέα Τοποθέτηση</label>
+        <div class="actions">
+          <span>Μεταφορά στη φόρμα Gantt. Η αποθήκευση γίνεται μόνο με «Καταχώρηση».</span>
+          <button type="button" class="primary transfer">Μεταφορά στη Νέα Τοποθέτηση →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
