@@ -16,6 +16,9 @@ context = data()
 context["employees"][0]["is_external_crew"] = True
 context["employees"][1]["is_external_crew"] = True
 context["employees"].append(dict(id="e4", name="Άτομο 4", is_external_crew=True))
+if st.query_params.get("crew") == "large":
+    context["employees"].extend(dict(id=f"e{i}", name=f"Ομάδα {i}", is_external_crew=True)
+                                for i in range(5, 12))
 context["assignments"] = [dict(shift("e3", "14:00", "16:00"), projectId="p2")]
 context["leaves"] = [dict(employeeId="e4", startDate=date(2027, 1, 12), endDate=date(2027, 1, 13))]
 st.session_state.update(authenticated=True, current_user="test",

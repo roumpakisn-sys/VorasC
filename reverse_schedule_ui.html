@@ -52,13 +52,22 @@
         <div class="picked"></div>
         <p class="advice"></p>
         <div class="grid">
+          <section class="schedule" aria-label="Προεπισκόπηση Gantt">
+            <div class="line gantt-tools">
+              <strong class="gantt-date"></strong>
+              <div class="gantt-steps">
+                <button type="button" class="earlier" aria-label="15 λεπτά νωρίτερα">−15′</button>
+                <b class="gantt-time"></b>
+                <button type="button" class="later" aria-label="15 λεπτά αργότερα">+15′</button>
+                <button type="button" class="whole-day" aria-pressed="false">24ωρο</button>
+              </div>
+            </div>
+            <div class="chart" role="region" aria-label="Ωράρια έργου και ομάδας" tabindex="0"></div>
+            <div class="legend"><span class="proposed">Προτεινόμενο έργο</span><span class="staff-key">Χρόνος ομάδας</span><span class="scheduled">Υπάρχουσα βάρδια</span></div>
+          </section>
           <div class="pool">
             <input class="filter" type="search" placeholder="Αναζήτηση εργαζομένου" aria-label="Αναζήτηση εργαζομένου">
             <div class="candidates"></div>
-          </div>
-          <div class="schedule">
-            <div class="legend"><span class="proposed">Πρόταση</span><span class="scheduled">Υπάρχουσα βάρδια</span></div>
-            <div class="chart"></div>
           </div>
         </div>
         <label class="replace" hidden><input type="checkbox"> Αντικατάσταση προηγούμενου προσχεδίου στη Νέα Τοποθέτηση</label>
