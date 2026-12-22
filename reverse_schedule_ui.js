@@ -31,6 +31,8 @@ function mount(root) {
   const form = $("form"), field = k => form.elements.namedItem(k);
   let data, send, result, pending, selectedDay, selectedStart, timer;
   let custom = false;
+  let wholeDay = false;
+  const removed = new Set();
   let days = [], chosen = [], manual = false, dirty = false, initialized = false;
   const person = i => result.people[i];
   const currentDay = () => result?.days.find(d => d.date === selectedDay);
@@ -90,6 +92,8 @@ function mount(root) {
     }
   }
   function refreshActions() {
+    $(".earlier").disabled = dirty || !!pending || !offsetSlot(-15);
+    $(".later").disabled = dirty || !!pending || !offsetSlot(15);
     $(".search").disabled = !!pending;
     $(".search").textContent = pending ? "Έλεγχος…" : result ? "Ανανέωση διαθεσιμότητας" : "Εύρεση διαθεσιμότητας";
     $(".replace").hidden = !data.replace;
@@ -140,13 +144,23 @@ function mount(root) {
   };
 
   function suggest() {
+    removed.clear();
     chosen = (currentSlot()?.team || []).map(person).filter(p => p.external).slice(0, result.fields.count);
     manual = false;
   }
-  function pick(day, slot) {
+  function pick(day, slot, increased = false) {
     selectedDay = day.date;
     selectedStart = slot?.start;
     if (!manual) suggest();
+    else if (increased && slot) {
+      // Fill newly requested places without replacing a user's picks or undoing exclusions.
+      const keep = new Set(chosen.map(p => p.id));
+      for (const i of slot.team) {
+        if (chosen.length >= result.fields.count) break;
+        const p = person(i);
+        if (p.external && !keep.has(p.id) && !removed.has(p.id)) chosen.push(p);
+      }
+    }
     render();
   }
   function axis(a, b, intervals) {
@@ -161,7 +175,7 @@ function mount(root) {
     const external = full.filter(d => d.slots.some(s => s.external >= f.count));
     $(".summary").replaceChildren(el("strong", title), el("span", f.count + " άτομα × " + f.duration/60 + " ώρες"),
       el("span", "Εφικτές ημέρες " + full.length + " / " + result.days.length),
-      el("span", "Μόνο με εξωτερικό συνεργείο " + external.length));
+      el("span", "Ημέρες μόνο με εξωτερικό συνεργείο · " + external.length));
     const container = $(".week"), scale = el("div", "", "scale");
     const steps = Math.floor((b-a)/15);
     scale.append(el("span", "Ημέρα"), axis(a, a+steps*15, steps ? (steps >= 8 ? 2 : 1) : 1), el("span", "Καλύτερη κάλυψη"));
@@ -246,36 +260,110 @@ function mount(root) {
   }
   function toggle(p) {
     manual = true;
-    chosen = chosen.some(x => x.id === p.id) ? chosen.filter(x => x.id !== p.id) : [...chosen,p];
+    if (chosen.some(x => x.id === p.id)) {
+      removed.add(p.id);
+      chosen = chosen.filter(x => x.id !== p.id);
+    } else {
+      removed.delete(p.id);
+      chosen.push(p);
+    }
     crew();
   }
   $(".filter").oninput = candidates;
   $(".reset").onclick = () => { suggest(); crew(); };
 
+  function offsetSlot(delta) {
+    return currentDay()?.slots.find(s => s.start === selectedStart + delta);
+  }
+  function movePreview(delta) {
+    const next = offsetSlot(delta);
+    if (next && !dirty && !pending) pick(currentDay(), next);
+  }
+  $(".earlier").onclick = () => movePreview(-15);
+  $(".later").onclick = () => movePreview(15);
+  $(".whole-day").onclick = () => {
+    wholeDay = !wholeDay;
+    crew();
+  };
+
   function chart(selected) {
-    const box = $(".chart"), head = el("div","","row"), slot = currentSlot();
-    head.append(el("strong","Ωράριο ημέρας"), axis(0,1440,8));
-    box.replaceChildren(head);
+    const box = $(".chart"), day = currentDay(), slot = currentSlot();
+    box.replaceChildren();
     if (!slot) return;
+    const start = slot.start, end = start + result.fields.duration;
+    const date = label(dateAt(day.date));
+    const total = selected.length + "/" + result.fields.count;
+    const complete = selected.length === result.fields.count && selected.length === chosen.length;
+    $(".gantt-date").textContent = "Gantt · " + date;
+    $(".gantt-time").textContent = when(slot);
+    $(".whole-day").setAttribute("aria-pressed", wholeDay);
+    $(".earlier").disabled = dirty || !!pending || !offsetSlot(-15);
+    $(".later").disabled = dirty || !!pending || !offsetSlot(15);
+    // One scale for the project and every worker, including earlier/later shifts.
+    let low = Math.max(0, minutes(result.fields.from) - 60);
+    let high = Math.min(1440, minutes(result.fields.until) + 60);
     for (const p of selected) {
-      const row = el("div","","row"), track = el("div","","track");
-      function bar(start,end,cls) {
-        const label = clock(start) + "–" + clock(end);
-        const node = el("span", end-start >= 180 ? label : "",cls);
-        node.title = label;
-        node.setAttribute("aria-label", label);
-        node.style.left = start/14.4 + "%";
-        node.style.width = (end-start)/14.4 + "%";
-        track.append(node);
+      for (const [a,b] of day.work[p.index].busy) {
+        low = Math.min(a, low);
+        high = Math.max(b, high);
       }
-      const work = currentDay().work[p.index];
-      for (const [a,b] of work.busy) bar(a,b,"busy");
-      bar(slot.start, slot.start + result.fields.duration, "new");
-      const name = el("strong",p.name);
-      name.append(el("small"," · "+((work.minutes+result.fields.duration)/60).toLocaleString("el-GR",{maximumFractionDigits:2})+" ώρ."));
-      row.append(name,track);
-      box.append(row);
     }
+    const step = wholeDay || high-low > 960 ? 240 : high-low > 420 ? 120 : 60;
+    const left = wholeDay ? 0 : Math.floor(low/step)*step;
+    const right = wholeDay ? 1440 : Math.ceil(high/step)*step;
+    const percent = minutes => minutes*100/(right-left) + "%";
+    box.style.setProperty("--start", percent(start-left));
+    box.style.setProperty("--length", percent(end-start));
+    box.style.setProperty("--step", percent(step));
+    const head = el("div", "", "row gantt-head"), ticks = el("div","","ticks");
+    for (let t = left; t <= right; t += step) {
+      const tick = el("span",clock(t));
+      tick.style.left = percent(t-left);
+      ticks.append(tick);
+    }
+    head.append(el("div","Έργο / Προσωπικό","row-label"), ticks);
+    box.append(head);
+
+    function lane(name, suffix, cls, external = false) {
+      const row = el("div","","row " + cls), caption = el("div","","row-label");
+      const track = el("div","","track");
+      caption.title = name + " · " + suffix + (external ? " · Εξωτερικό συνεργείο" : "");
+      if (external) caption.append(el("i","","external-dot"));
+      caption.append(el("span",name,"caption"), el("small",suffix));
+      row.append(caption,track);
+      box.append(row);
+      return track;
+    }
+    function bar(track, a, b, cls, description, text = "") {
+      const node = el("span", text, cls);
+      node.title = description + " · " + clock(a) + "–" + clock(b);
+      node.setAttribute("role","img");
+      node.setAttribute("aria-label",node.title);
+      if (cls === "busy") {
+        node.style.left = percent(a-left);
+        node.style.width = percent(b-a);
+      }
+      track.append(node);
+    }
+
+    const project = lane(result.title, total, "project-row" + (complete ? "" : " incomplete"));
+    const ratio = (end-start)/(right-left);
+    const text = ratio >= .42 ? when(slot) + " · " + result.title : ratio >= .21 ? when(slot) : "";
+    bar(project,start,end,"project-bar",result.title + " · " + date + " · Ομάδα " + total,text);
+    for (const p of selected) {
+      const work = day.work[p.index];
+      const hours = ((work.minutes+result.fields.duration)/60).toLocaleString("el-GR",{maximumFractionDigits:2});
+      const track = lane(p.name,hours + " ώρ.","worker-row",p.external);
+      for (const [a,b] of work.busy) {
+        const label = (b-a)/(right-left) >= .2 ? clock(a) + "–" + clock(b) : "";
+        bar(track,a,b,"busy",p.name + " · Υπάρχουσα βάρδια",label);
+      }
+      bar(track,start,end,"new",p.name + " · " + result.title);
+    }
+    // Keep the proposed interval in view when the name column is sticky on mobile.
+    const width = project.offsetWidth, fixed = head.firstElementChild.offsetWidth;
+    const visible = box.clientWidth - fixed;
+    if (visible > 0) box.scrollLeft = width * ((start+end)/2-left)/(right-left) - visible/2;
   }
   function crew() {
     const slot = currentSlot(), valid = available(slot);
@@ -329,6 +417,7 @@ function mount(root) {
     if (!data.result && result) {
       result = null;
       chosen = [];
+      removed.clear();
       manual = false;
       $(".results").hidden = true;
       status("Το έργο ή το πρόγραμμα άλλαξε. Κάνε νέα αναζήτηση.");
@@ -340,6 +429,7 @@ function mount(root) {
       if (data.error) dirty = true;
     }
     if (data.result && data.result.token !== result?.token) {
+      const increased = result && data.result.fields.count > result.fields.count;
       result = data.result;
       const fields = read();
       dirty = Object.keys(fields).some(k => JSON.stringify(fields[k]) !== JSON.stringify(result.fields[k]));
@@ -347,7 +437,7 @@ function mount(root) {
       const byId = new Map(result.people.map(p => [p.id,p]));
       chosen = chosen.map(p => byId.get(p.id) || p);
       const day = currentDay() || result.days.find(d => d.date === result.best) || result.days[0];
-      pick(day, day.slots.find(s => s.start === selectedStart) || day.slots[0]);
+      pick(day, day.slots.find(s => s.start === selectedStart) || day.slots[0], increased);
     }
     refreshActions();
   };
