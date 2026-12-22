@@ -139,6 +139,21 @@ if is_full_admin and (linked_target := st.session_state.pop(gantt_linked_visits.
 
 gantt_linked_visits.show_pending()
 
+if proposal := st.session_state.pop("reverse_placement", None):
+    if is_full_admin and config.REVERSE_SCHEDULE_ENABLED:
+        from reverse_schedule import receive
+        if receive(st.session_state, proposal, "Συνεχόμενες ημέρες"):
+            st.session_state.gantt_staff_transfer_mode = False
+            open_search_result(proposal["first_date"], None)
+            st.session_state.scroll_to_proposal = True
+        else:
+            st.warning("Η πρόταση δεν ισχύει πλέον. Κάνε νέα αναζήτηση.")
+
+if (existing := st.session_state.get("qa_form_prefill") or {}).get("finder_owner"):
+    if not config.REVERSE_SCHEDULE_ENABLED or existing["finder_owner"] != st.session_state.get("current_user"):
+        st.session_state.pop("qa_form_prefill", None)
+        st.session_state.qa_rc = st.session_state.get("qa_rc", 0) + 1
+
 
 def preserve_context_notes(original_notes, edited_notes):
     """
@@ -426,6 +441,15 @@ if not presentation_mode:
                 st.session_state.qa_rc = 0
             qa_rc = st.session_state.qa_rc
             qa_prefill = st.session_state.get("qa_form_prefill") or {}
+            if qa_prefill.get("finder_owner"):
+                if st.session_state.pop("scroll_to_proposal", False):
+                    _scroll_to_placement_form("gantt-new-placement")
+                st.info(f"Πρόταση χωρίς αποθήκευση · Κενό {qa_prefill['finder_gap']} λεπτά · "
+                        f"Όριο {qa_prefill['finder_limit']/60:g} ώρες. Έλεγξε τα στοιχεία πριν την καταχώρηση.")
+                if st.button("Καθαρισμός πρότασης", key="clear_reverse_placement"):
+                    st.session_state.pop("qa_form_prefill", None)
+                    st.session_state.qa_rc += 1
+                    st.rerun()
             text_draft = qa_prefill.get("from_text", False)
             with st.expander("Συμπλήρωση από κείμενο"):
                 with st.form("qa_from_text"):
@@ -740,7 +764,12 @@ if not presentation_mode:
                                 new_assigns.append(new_assign)
 
                         periodic_visits.confirm_spacing([], new_assigns, add_spacing_key, override=add_spacing_override)
-                        saved = utils.save_assignment_batch([], new_assigns, project=pending_new_project)
+                        validation = {}
+                        if qa_prefill.get("finder_owner"):
+                            from functools import partial
+                            from reverse_schedule import validate_draft
+                            validation["extra_validation"] = partial(validate_draft, utils.supabase, qa_prefill)
+                        saved = utils.save_assignment_batch([], new_assigns, project=pending_new_project, **validation)
                         if saved is not None:
                             project_name = pending_new_project["name"] if pending_new_project else utils.get_project_name(final_proj_id)
                             placement_receipt.remember("desktop", project_name, saved)

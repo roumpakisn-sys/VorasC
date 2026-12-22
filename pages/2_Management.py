@@ -114,6 +114,8 @@ if current_user == "TAN":
 else:
     # Οι υπόλοιποι βλέπουν τα πάντα ΕΚΤΟΣ από την Καταγραφή Κινήσεων
     menu_options = ["Διαχείριση Έργων", "Προσωπικό", "Άδειες", "Σύνολο Αδειών", "Επαναλαμβανόμενες Εργασίες", periodic_visits.MENU, "Ώρες Εργασιών", "Αξιολόγηση Προσωπικού"]
+    if current_user and config.REVERSE_SCHEDULE_ENABLED:
+        menu_options.insert(menu_options.index("Ώρες Εργασιών"), "Αντίστροφος Προγραμματισμός")
     # ΜΟΝΟ ο Admin βλέπει την Καταγραφή Κινήσεων (Audit Log)
     if current_user == "Admin":
         menu_options.append("Καταγραφή Κινήσεων")
@@ -532,6 +534,10 @@ elif menu == "Σύνολο Αδειών":
     st.info(f"Οι ημέρες άδειας αφορούν την επιλεγμένη περίοδο. Το υπόλοιπο υπολογίζεται με όλες τις κανονικές άδειες του {selected_year}. Κάθε ημέρα μετρά μία φορά ανά είδος άδειας.")
     st.dataframe(pd.DataFrame(table_data), width="stretch", hide_index=True)
 
+
+elif menu == "Αντίστροφος Προγραμματισμός" and is_full_admin and config.REVERSE_SCHEDULE_ENABLED:
+    import reverse_schedule_ui
+    reverse_schedule_ui.render(utils.supabase, get_local_today())
 
 # --- VIEW: WORK HOURS ---
 elif menu == "Ώρες Εργασιών":

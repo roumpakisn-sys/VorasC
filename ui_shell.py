@@ -51,6 +51,7 @@ _MANAGEMENT_ICONS = {
     "Σύνολο Αδειών": "leave_total",
     "Επαναλαμβανόμενες Εργασίες": "repeat",
     "Περιοδικές Εργασίες": "periodic",
+    "Αντίστροφος Προγραμματισμός": "gantt",
     "Ώρες Εργασιών": "hours",
     "Αξιολόγηση Προσωπικού": "review",
     "Καταγραφή Κινήσεων": "history",
@@ -623,8 +624,13 @@ def setup_shared_ui(show_menu=False, menu_options=None):
             background_saves.TARGET_KEY,
             background_saves.DETAIL_KEY,
             "gantt_placement_receipt",
+            "rf_result", "rf_search", "reverse_placement", "scroll_to_proposal",
         ]:
             st.session_state.pop(key, None)
+
+        if (st.session_state.get("qa_form_prefill") or {}).get("finder_owner"):
+            st.session_state.pop("qa_form_prefill", None)
+            st.session_state.qa_rc = st.session_state.get("qa_rc", 0) + 1
 
         st.session_state.authenticated = False
         st.session_state.current_user = None
