@@ -55,6 +55,10 @@
           <section class="schedule" aria-label="Προεπισκόπηση Gantt">
             <div class="line gantt-tools">
               <strong class="gantt-date"></strong>
+              <div class="projectModes gantt-modes" role="group" aria-label="Προβολή ομάδας">
+                <button type="button" class="together" aria-pressed="true">Μία μπάρα</button>
+                <button type="button" class="individual" aria-pressed="false">Ανά εργαζόμενο</button>
+              </div>
               <div class="gantt-steps">
                 <button type="button" class="earlier" aria-label="15 λεπτά νωρίτερα">−15′</button>
                 <b class="gantt-time"></b>
@@ -63,7 +67,7 @@
               </div>
             </div>
             <div class="chart" role="region" aria-label="Ωράρια έργου και ομάδας" tabindex="0"></div>
-            <div class="legend"><span class="proposed">Προτεινόμενο έργο</span><span class="staff-key">Χρόνος ομάδας</span><span class="scheduled">Υπάρχουσα βάρδια</span></div>
+            <div class="legend"><span class="proposed">Προτεινόμενο ωράριο</span><span class="staff-key">Χρόνος ομάδας</span><span class="scheduled">Υπάρχουσα βάρδια</span></div>
           </section>
           <div class="pool">
             <input class="filter" type="search" placeholder="Αναζήτηση εργαζομένου" aria-label="Αναζήτηση εργαζομένου">
