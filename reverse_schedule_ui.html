@@ -4,8 +4,24 @@
     <strong class="badge">Μόνο προεπισκόπηση</strong>
   </header>
   <form class="card filters">
-    <label class="project">Έργο<select name="project" required></select></label>
+    <div class="projectModes" role="group" aria-label="Επιλογή έργου">
+      <button type="button" class="existingMode">Από τη λίστα</button>
+      <button type="button" class="newMode">+ Νέα ονομασία έργου</button>
+    </div>
+    <label class="project existing">Έργο<select name="project" required></select></label>
+    <label class="project custom" hidden>Νέα ονομασία έργου
+      <input name="custom_project" maxlength="200" placeholder="Γράψε την ονομασία του έργου" disabled>
+    </label>
     <label class="first">Αρχή επταημέρου<input name="first" type="date" required></label>
+    <p class="projectHint" hidden></p>
+    <div class="contacts">
+      <div class="line"><strong>Στοιχεία τοποθέτησης</strong><small>Προαιρετικά</small></div>
+      <label class="address">Διεύθυνση<input name="address" maxlength="350" autocomplete="off" placeholder="Οδός, αριθμός, περιοχή"></label>
+      <label>Όνομα υπευθύνου<input name="contact_name" maxlength="120" autocomplete="off" placeholder="Ονοματεπώνυμο"></label>
+      <label>Τηλέφωνο υπευθύνου<input type="tel" name="contact_phone" maxlength="80" autocomplete="off" placeholder="Κινητό ή σταθερό"></label>
+      <label class="instructions">Παρατηρήσεις και οδηγίες<input name="notes" maxlength="1000" autocomplete="off" placeholder="Όροφος, είσοδος, οδηγίες πρόσβασης ή εργασίας"></label>
+      <p>Το όνομα και οι οδηγίες θα εμφανίζονται στις παρατηρήσεις της βάρδιας.</p>
+    </div>
     <label>Άτομα<input name="count" type="number" min="1" max="5000" value="3" required></label>
     <label>Ώρες εργασίας<input name="duration" type="number" min="0.25" max="23.75" step=".25" value="4" required></label>
     <label>Από<input name="from" type="time" value="08:00" required></label>

@@ -30,6 +30,7 @@ function mount(root) {
   const $ = sel => root.querySelector(sel);
   const form = $("form"), field = k => form.elements.namedItem(k);
   let data, send, result, pending, selectedDay, selectedStart, timer;
+  let custom = false;
   let days = [], chosen = [], manual = false, dirty = false, initialized = false;
   const person = i => result.people[i];
   const currentDay = () => result?.days.find(d => d.date === selectedDay);
@@ -39,8 +40,33 @@ function mount(root) {
   const level = s => !s ? "taken" : s.external >= result.fields.count ? "yes"
     : s.team.length >= result.fields.count ? "mix" : "no";
 
+  function projectHint() {
+    const name = field("custom_project").value.trim().toLocaleLowerCase("el");
+    const match = data.projects.find(p => p.name.trim().toLocaleLowerCase("el") === name);
+    $(".projectHint").textContent = match ? "Υπάρχον έργο · " + match.name + ". Θα ελεγχθούν και οι βάρδιές του."
+      : "Το νέο έργο θα δημιουργηθεί μόνο με την τελική καταχώρηση στο Gantt.";
+  }
+  function projectMode(useName) {
+    custom = useName || !data.projects.length;
+    $(".existingMode").disabled = !data.projects.length;
+    $(".existingMode").setAttribute("aria-pressed", !custom);
+    $(".newMode").setAttribute("aria-pressed", custom);
+    $(".existing").hidden = field("project").disabled = custom;
+    $(".custom").hidden = $(".projectHint").hidden = field("custom_project").disabled = !custom;
+    field("custom_project").required = custom;
+    projectHint();
+  }
+  $(".existingMode").onclick = () => { if (custom) { projectMode(false); changed(); } };
+  $(".newMode").onclick = () => {
+    if (!custom) { projectMode(true); changed(); }
+    field("custom_project").focus();
+  };
+  function placementDetails() {
+    return Object.fromEntries(["address","contact_phone","contact_name","notes"].map(k => [k, field(k).value.trim()]));
+  }
   function read() {
-    return {project: data.projects[Number(field("project").value)]?.id, first: field("first").value,
+    return {project: custom ? null : data.projects[Number(field("project").value)]?.id,
+      custom_project: custom ? field("custom_project").value.trim() : "", first: field("first").value,
       days: [...days], count: Number(field("count").value), duration: Math.round(Number(field("duration").value) * 60),
       from: field("from").value, until: field("until").value, gap: Number(field("gap").value),
       limit: Math.round(Number(field("limit").value) * 60)};
@@ -91,11 +117,16 @@ function mount(root) {
       refreshActions();
     }, 35000);
   }
-  form.oninput = () => changed();
+  form.oninput = e => {
+    if (e.target.closest(".contacts")) return;
+    if (e.target === field("custom_project")) projectHint();
+    changed();
+  };
   field("first").onchange = dates;
   form.onsubmit = e => {
     e.preventDefault();
     const f = read();
+    if (custom && !f.custom_project) return status("Συμπλήρωσε την ονομασία του έργου.");
     if (!f.days.length) return status("Επίλεξε τουλάχιστον μία ημέρα.");
     if (minutes(f.until) - minutes(f.from) < f.duration) return status("Η βάρδια δεν χωρά στο ωράριο. Άλλαξε το εύρος ή τη διάρκεια.");
     if (f.duration > f.limit) return status("Η διάρκεια ξεπερνά το ημερήσιο όριο.");
@@ -105,7 +136,7 @@ function mount(root) {
   $(".transfer").onclick = () => {
     if ($(".transfer").disabled) return;
     request("transfer", {token: result.token, day: selectedDay, start: selectedStart,
-      chosen: chosen.map(p => p.id), replace: $(".replace input").checked});
+      chosen: chosen.map(p => p.id), details: placementDetails(), replace: $(".replace input").checked});
   };
 
   function suggest() {
@@ -125,7 +156,7 @@ function mount(root) {
   }
   function week() {
     const f = result.fields, a = minutes(f.from), b = minutes(f.until) - f.duration;
-    const title = data.projects.find(p => p.id === f.project)?.name || "";
+    const title = (result.new_project ? "Νέο έργο · " : "") + result.title;
     const full = result.days.filter(d => d.slots.some(s => s.team.length >= f.count));
     const external = full.filter(d => d.slots.some(s => s.external >= f.count));
     $(".summary").replaceChildren(el("strong", title), el("span", f.count + " άτομα × " + f.duration/60 + " ώρες"),
@@ -275,6 +306,8 @@ function mount(root) {
     send = component.setTriggerValue;
     if (!initialized) {
       const saved = data.result?.fields;
+      custom = Boolean(saved?.custom_project);
+      field("custom_project").value = saved?.custom_project || "";
       field("first").value = saved?.first || data.today;
       if (saved) {
         for (const k of ["from","until","gap","count"]) field(k).value = saved[k];
@@ -292,6 +325,7 @@ function mount(root) {
       return opt;
     });
     field("project").replaceChildren(...projects);
+    projectMode(custom);
     if (!data.result && result) {
       result = null;
       chosen = [];

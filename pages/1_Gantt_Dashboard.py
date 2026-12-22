@@ -544,7 +544,7 @@ if not presentation_mode:
                     options=project_ids,
                     format_func=utils.get_project_name,
                     index=(project_ids.index(preferred_project_id) if preferred_project_id in project_ids
-                           else None if text_draft else 0),
+                           else None if text_draft or (qa_prefill.get("finder_owner") and qa_prefill.get("custom_project")) else 0),
                     key=f"qa_proj_{qa_rc}",
                 )
                 custom_proj_name = st.text_input(
