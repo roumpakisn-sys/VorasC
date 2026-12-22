@@ -2,6 +2,7 @@
 from datetime import date
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import streamlit as st
@@ -22,8 +23,18 @@ if st.query_params.get("crew") == "large":
 context["assignments"] = [dict(shift("e3", "14:00", "16:00"), projectId="p2")]
 context["leaves"] = [dict(employeeId="e4", startDate=date(2027, 1, 12), endDate=date(2027, 1, 13))]
 st.session_state.update(authenticated=True, current_user="test",
-                        projects=[dict(id="p1", name="Δοκιμαστικό έργο")], employees=context["employees"])
+                        projects=[dict(id="p1", name="Δοκιμαστικό έργο"), dict(id="p2", name="Γραφεία"),
+                                  dict(id="p3", name="Αποθήκη"), dict(id="p4", name="Σχολείο")],
+                        employees=context["employees"], assignments_by_date={DAY: [
+                            dict(shift("", "06:00", "09:00"), projectId="p3"),
+                            dict(shift("", "13:00", "17:00"), projectId="p4"),
+                            dict(shift("", "17:00", "21:00"), projectId="p3"),
+                            shift("", "23:00", "23:30", is_cancelled=True)]})
 client = reader(context)
+blocked = date(2027, 1, 15)
+all_day = shift("", "06:00", "21:00", blocked)
+st.session_state.assignments_by_date[blocked] = [all_day]
+client.table.return_value.execute.return_value = SimpleNamespace(data=[all_day], count=1)
 with patch("streamlit.switch_page") as switch:
     render(client, DAY)
     if switch.called:

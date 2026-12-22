@@ -202,6 +202,27 @@ class FinderPageTests(unittest.TestCase):
         self.assertEqual(self.search(), result)
         self.assertTrue(self.component.call_args.kwargs["data"]["error"])
 
+    def test_daily_schedule_includes_other_crews_vacancies_and_overnight_work(self):
+        next_day = date(2027, 1, 12)
+        overnight = shift("e1", "23:00", "03:00", id="a", notes="private")
+        self.context["assignments"] = [
+            overnight, shift("e2", "23:00", "03:00"),
+            shift("e3", "08:00", "20:00"), shift("e1", is_cancelled=True)]
+        self.app.session_state["assignments_by_date"] = {
+            DAY: [overnight, shift("", id="a"), shift("", "08:00", "20:00"),
+                  shift("e2", "05:00", "06:00"), shift("", "15:00", "16:00", is_cancelled=True)],
+            next_day: [shift("", "06:00", "08:00", next_day)]}
+        result = self.search(custom="Άλλο έργο")
+        self.assertEqual(result["days"][0]["schedule"], [
+            dict(title="Έργο", start=480, end=1200, names=["Άτομο 3"], vacant=1),
+            dict(title="Έργο", start=1380, end=1440, names=["Άτομο 1", "Άτομο 2"], vacant=0)])
+        self.assertEqual(result["days"][1]["schedule"], [
+            dict(title="Έργο", start=0, end=180, names=["Άτομο 1", "Άτομο 2"], vacant=0),
+            dict(title="Έργο", start=360, end=480, names=[], vacant=1)])
+        self.assertEqual(result["days"][2]["schedule"], [])
+        self.client.table.assert_not_called()
+        self.assertEqual(self.client.rpc.call_count, 1)
+
     def test_menu_flag(self):
         with patch("config.REVERSE_SCHEDULE_ENABLED", False):
             self.app.run()

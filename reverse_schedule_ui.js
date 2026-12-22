@@ -234,7 +234,7 @@ function mount(root) {
       : slot.team.length < f.count ? "Λείπουν " + (f.count-slot.team.length) + " άτομα ακόμη και με όλο το διαθέσιμο προσωπικό. Δοκίμασε άλλη ώρα ή ημέρα."
       : slot.external < f.count ? "Διαθέσιμοι από το εξωτερικό συνεργείο " + slot.external + " / " + f.count + ". Συμπλήρωσε εσύ την ομάδα από τους υπόλοιπους διαθέσιμους."
       : "";
-    $(".editor").hidden = !slot;
+    $(".editor").classList.toggle("no-slot", !slot);
   }
   function candidates() {
     const pane = $(".candidates"), slot = currentSlot();
@@ -314,26 +314,69 @@ function mount(root) {
     return lane;
   }
 
+  function dayPlan(shifts, left, percent, start, end, hasSlot) {
+    const plan = el("div", "", "day-plan");
+    const info = $(".shift-info");
+    const overlaps = shifts.filter(s => s.start < end && s.end > start).length;
+    const summary = !shifts.length ? "Δεν υπάρχουν άλλες βάρδιες για την ημέρα."
+      : "Βάρδιες ημέρας: " + shifts.length + (hasSlot ? " · Στο προτεινόμενο ωράριο: " + overlaps : "")
+        + " · Επίλεξε γκρι μπάρα για λεπτομέρειες.";
+    info.textContent = summary;
+    const lanes = [];
+    for (const shift of shifts) {
+      // Reuse a line only when its previous shift has finished.
+      let lane = lanes.find(l => l.end <= shift.start);
+      if (!lane) {
+        lane = {row: el("div", "", "day-track")};
+        lanes.push(lane);
+        plan.append(lane.row);
+      }
+      lane.end = shift.end;
+      const hours = clock(shift.start) + "–" + clock(shift.end);
+      const details = [hours, shift.title, shift.names.join(", "),
+        shift.vacant ? "Κενές θέσεις: " + shift.vacant : ""].filter(Boolean).join(" · ");
+      const mark = button(shift.title + " · " + hours, "day-shift", () => {
+        const active = mark.getAttribute("aria-pressed") !== "true";
+        plan.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+        mark.setAttribute("aria-pressed", active);
+        info.textContent = active ? details : summary;
+      });
+      mark.title = details;
+      mark.setAttribute("aria-label", details);
+      mark.setAttribute("aria-pressed", "false");
+      mark.style.left = percent(shift.start-left);
+      mark.style.width = percent(shift.end-shift.start);
+      lane.row.append(mark);
+    }
+    return plan;
+  }
+
   function chart(selected) {
     const box = $(".chart"), day = currentDay(), slot = currentSlot();
     box.replaceChildren();
-    if (!slot) return;
-    const start = slot.start, end = start + result.fields.duration;
+    const grouped = together || !slot;
+    const shifts = day.schedule || [];
+    const start = slot?.start ?? 0, end = slot ? start + result.fields.duration : 1440;
     const date = label(dateAt(day.date));
     const total = selected.length + "/" + result.fields.count;
     const complete = selected.length === result.fields.count && selected.length === chosen.length;
     $(".gantt-date").textContent = "Gantt · " + date;
-    $(".gantt-time").textContent = when(slot);
+    $(".gantt-time").textContent = slot ? when(slot) : "";
     $(".whole-day").setAttribute("aria-pressed", wholeDay);
     $(".together").setAttribute("aria-pressed", together);
     $(".individual").setAttribute("aria-pressed", !together);
-    $(".schedule").classList.toggle("grouped", together);
+    $(".schedule").classList.toggle("grouped", grouped);
     $(".earlier").disabled = dirty || !!pending || !offsetSlot(-15);
     $(".later").disabled = dirty || !!pending || !offsetSlot(15);
-    // Focus the team view on the proposal. The detailed view also covers existing shifts.
+    // Include all scheduled projects in the group view and only selected staff in detail.
     let low = Math.max(0, (together ? start : minutes(result.fields.from)) - 60);
     let high = Math.min(1440, (together ? end : minutes(result.fields.until)) + 60);
-    if (!together) {
+    if (grouped) {
+      for (const shift of shifts) {
+        low = Math.min(low, shift.start);
+        high = Math.max(high, shift.end);
+      }
+    } else {
       for (const p of selected) {
         for (const [a,b] of day.work[p.index].busy) {
           low = Math.min(a, low);
@@ -355,9 +398,12 @@ function mount(root) {
       tick.style.left = percent(t-left);
       ticks.append(tick);
     }
-    if (together) {
+    if (grouped) {
       head.append(ticks);
-      box.replaceChildren(head, teamBar(slot, selected, total, complete));
+      box.append(head);
+      if (slot) box.append(teamBar(slot, selected, total, complete));
+      box.append(dayPlan(shifts, left, percent, start, end, !!slot));
+      if (!day.schedule) $(".shift-info").textContent = "Πάτησε «Ανανέωση διαθεσιμότητας» για να φορτώσεις τις υπόλοιπες βάρδιες.";
       box.scrollLeft = 0;
       box.scrollTop = 0;
       return;
