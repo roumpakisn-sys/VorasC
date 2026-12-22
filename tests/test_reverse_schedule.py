@@ -176,7 +176,7 @@ class FinderPageTests(unittest.TestCase):
         form.session_state["fixture_show_add"] = True
         form.session_state["current_user"] = "test"
         form.run()
-        state = form.session_state.filtered_state
+        state = {k: form.session_state[k] for k in ("current_user", "projects", "employees", "qa_rc")}
         self.assertTrue(receive(state, payload, "Συνεχόμενες ημέρες"))
         for key in ("qa_rc", "qa_form_prefill", "qa_date_mode"):
             form.session_state[key] = state[key]
