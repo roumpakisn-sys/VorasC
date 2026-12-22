@@ -7,6 +7,7 @@ from uuid import uuid4
 import streamlit as st
 
 from availability_rules import mins
+from placement_details import normalize as normalize_details
 from reverse_schedule import Search, draft, find_slots, snapshot
 
 KEY = "staff_finder"
@@ -23,15 +24,45 @@ def _component():
     )
 
 
+def _text(values, key, limit):
+    value = values.get(key, "")
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError("Invalid placement field")
+    return " ".join(value.splitlines()).strip()
+
+
+def placement_info(values):
+    address = _text(values, "address", 350)
+    phone = _text(values, "contact_phone", 80)
+    contact = _text(values, "contact_name", 120)
+    notes = _text(values, "notes", 1000)
+    return dict(project_details=normalize_details(dict(address=address, contact_phone=phone)),
+                notes=" · ".join(filter(None, [f"Υπεύθυνος έργου — {contact}" if contact else "", notes])))
+
+
+class AmbiguousProject(ValueError):
+    pass
+
+
 def parse_search(fields, projects):
+    project = fields.get("project")
+    custom = _text(fields, "custom_project", 200)
+    if project is None and custom:
+        matches = [pid for pid, name in projects.items() if name.strip().casefold() == custom.casefold()]
+        if len(matches) > 1:
+            raise AmbiguousProject()
+        if matches:
+            project, custom = matches[0], ""
+    elif project not in projects or custom:
+        raise ValueError("Invalid project")
     first = date.fromisoformat(fields["first"])
     days = tuple(first + timedelta(days=i) for i in sorted(set(fields["days"])) if type(i) is int and 0 <= i < 7)
-    if (fields["project"] not in projects or not days or len(days) != len(fields["days"])
+    if (not days or len(days) != len(fields["days"])
             or any(type(fields[k]) is not int for k in ("count", "duration", "gap", "limit"))
             or not 1 <= fields["count"] <= 5000 or fields["duration"] < 15):
         raise ValueError("Invalid request")
-    return Search(fields["project"], days, fields["count"], fields["duration"],
-                  mins(fields["from"]), mins(fields["until"]), fields["gap"], fields["limit"])
+    return Search(project, days, fields["count"], fields["duration"],
+                  mins(fields["from"]), mins(fields["until"]), fields["gap"], fields["limit"], custom)
 
 
 def overview(query, slots):
@@ -64,7 +95,7 @@ def transfer(client, query, event, owner, active):
         raise ValueError("Check team")
     current = find_slots(query, *snapshot(client, query, chosen))
     slot = next(s for s in current if s.day.isoformat() == event["day"] and s.start == event["start"])
-    return draft(query, slot, chosen, owner)
+    return {**draft(query, slot, chosen, owner), **placement_info(event.get("details", {}))}
 
 
 def render(client, today):
@@ -74,11 +105,12 @@ def render(client, today):
         return
     projects = {p["id"]: p["name"] for p in state.projects}
     ids = {e["id"] for e in state.employees if e.get("status", "Ενεργός") == "Ενεργός"}
-    if not projects or not ids:
-        st.info("Χρειάζεται τουλάχιστον ένα έργο και ένας ενεργός εργαζόμενος.")
+    if not ids:
+        st.info("Χρειάζεται τουλάχιστον ένας ενεργός εργαζόμενος.")
         return
     saved = state.get("rf_result")
-    if not isinstance(saved, dict) or saved.get("owner") != owner or saved["query"].project not in projects:
+    if (not isinstance(saved, dict) or saved.get("owner") != owner
+            or (saved["query"].project is not None and saved["query"].project not in projects)):
         saved = None
         state.pop("rf_result", None)
     message = ""
@@ -87,9 +119,13 @@ def render(client, today):
         try:
             query = parse_search(event["fields"], projects)
             slots = find_slots(query, *snapshot(client, query, ids))
-            payload = dict(token=uuid4().hex, fields=event["fields"], **overview(query, slots))
+            payload = dict(token=uuid4().hex, fields=event["fields"],
+                           title=query.custom_project or projects[query.project],
+                           new_project=bool(query.custom_project), **overview(query, slots))
             saved = dict(owner=owner, query=query, payload=payload)
             state.rf_result = saved
+        except AmbiguousProject:
+            message = "Υπάρχουν περισσότερα έργα με αυτό το όνομα. Επίλεξε το σωστό από τη λίστα."
         except Exception:
             message = "Δεν ολοκληρώθηκε ο έλεγχος. Τα πεδία και η προηγούμενη εικόνα διατηρήθηκαν. Δοκίμασε ξανά."
     elif isinstance(event, dict) and event.get("action") == "transfer":
@@ -97,6 +133,8 @@ def render(client, today):
             if (not saved or event.get("token") != saved["payload"]["token"]
                     or (state.get("qa_form_prefill") and event.get("replace") is not True)):
                 raise ValueError("Stale draft")
+            if parse_search(saved["payload"]["fields"], projects) != saved["query"]:
+                raise ValueError("Project changed")
             state.reverse_placement = transfer(client, saved["query"], event, owner, ids)
         except Exception:
             message = "Δεν επιβεβαιώθηκε το ωράριο για όλη την ομάδα. Ανανέωσε τη διαθεσιμότητα."

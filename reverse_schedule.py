@@ -11,7 +11,7 @@ DAY = timedelta(days=1)
 
 @dataclass(frozen=True)
 class Search:
-    project: str
+    project: str | None
     days: tuple[date, ...]
     count: int
     duration: int
@@ -19,9 +19,10 @@ class Search:
     end: int
     gap: int
     limit: int
+    custom_project: str = ""
 
     def __post_init__(self):
-        if not self.days or not self.project or self.count < 1:
+        if not self.days or bool(self.project) == bool(self.custom_project.strip()) or self.count < 1:
             raise ValueError("Επίλεξε έργο, προσωπικό και τουλάχιστον μία ημέρα.")
         if max(self.days) - min(self.days) > 6 * DAY:
             raise ValueError("Επίλεξε έως επτά συνεχόμενες ημέρες.")
@@ -78,7 +79,8 @@ def snapshot(client, query, ids):
             or data.get("last") != params["p_last"] or data.get("employee_ids") != params["p_employee_ids"]
             or any(not isinstance(data.get(k), list) for k in ("employees", "assignments", "leaves", "rules"))):
         raise ValueError("Incomplete availability snapshot")
-    return data, project_rows(client, query.project, first, last)
+    # A new name has no project id until the Gantt form builds its atomic save.
+    return data, project_rows(client, query.project, first, last) if query.project else []
 
 
 def _group(rows, field):
@@ -165,14 +167,17 @@ def draft(query, slot, chosen, owner):
     if (len(set(chosen)) != query.count or len(chosen) != query.count
             or not set(chosen) <= {p.id for p in slot.people}):
         raise ValueError("Η ομάδα δεν είναι πλέον διαθέσιμη. Κάνε νέα αναζήτηση.")
-    return dict(first_date=slot.day, duration=1, project_id=query.project,
+    return dict(first_date=slot.day, duration=1, project_id=query.project, custom_project=query.custom_project,
                 start_time=clock(slot.start), end_time=clock(slot.end), employee_ids=list(chosen),
                 finder_owner=owner, finder_gap=query.gap, finder_limit=query.limit)
 
 
 def receive(state, payload, continuous):
+    custom = (payload.get("custom_project") or "").strip()
+    project_ok = (payload["project_id"] is None if custom else
+                  payload["project_id"] in {p["id"] for p in state["projects"]})
     if (payload["finder_owner"] != state.get("current_user")
-            or payload["project_id"] not in {p["id"] for p in state["projects"]}
+            or not project_ok
             or not set(payload["employee_ids"]) <= {e["id"] for e in state["employees"]
                                                      if e.get("status", "Ενεργός") == "Ενεργός"}):
         return False
@@ -187,7 +192,10 @@ def validate_draft(client, payload, rows, context):
     if not rows or any(not r.get("employeeId") for r in rows):
         return ["Επίλεξε προσωπικό για την πρόταση."]
     days = {as_day(r["date"]) for r in rows}
-    if len(days) != 1 or rows[0]["projectId"] != payload["project_id"]:
+    project_id = rows[0]["projectId"]
+    new_name = payload["project_id"] is None and bool(payload.get("custom_project"))
+    if (len(days) != 1 or not project_id or any(r["projectId"] != project_id for r in rows)
+            or (not new_name and project_id != payload["project_id"])):
         return ["Για άλλο έργο ή περισσότερες ημέρες, καθάρισε πρώτα την πρόταση."]
     day = days.pop()
     start, end = interval(rows[0])
@@ -196,7 +204,7 @@ def validate_draft(client, payload, rows, context):
         return ["Η διάρκεια ξεπερνά το ημερήσιο όριο της πρότασης."]
     if len(set(r["employeeId"] for r in rows)) != len(payload["employee_ids"]):
         return ["Διατήρησε τον αριθμό ατόμων της πρότασης ή καθάρισε την πρόταση."]
-    query = Search(payload["project_id"], (day,), len(rows), duration,
+    query = Search(project_id, (day,), len(rows), duration,
                    start.hour * 60 + start.minute, end.hour * 60 + end.minute,
                    payload["finder_gap"], payload["finder_limit"])
     try:

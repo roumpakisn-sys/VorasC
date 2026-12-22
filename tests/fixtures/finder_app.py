@@ -26,3 +26,5 @@ with patch("streamlit.switch_page") as switch:
     if switch.called:
         payload = st.session_state.reverse_placement
         st.success(f"Μεταφορά {payload['start_time']}–{payload['end_time']} · " + ", ".join(payload["employee_ids"]))
+        details = payload["project_details"]
+        st.text(" | ".join([payload["custom_project"], details["address"], details["contact_phone"], payload["notes"]]))

@@ -144,19 +144,21 @@ class FinderPageTests(unittest.TestCase):
                                recurring_patterns=[], leaves=[]).items():
             self.app.session_state[key] = value
 
-    def search(self, count=3):
+    def search(self, count=3, custom=None):
         fields = dict(first=DAY.isoformat(), project="p1", days=[0, 1, 2, 3, 4], count=count,
                       duration=240, until="18:00", gap=30, limit=480)
         fields["from"] = "08:00"
+        if custom is not None:
+            fields.update(project=None, custom_project=custom)
         self.app.session_state["rf_event"] = dict(action="search", fields=fields, request_id="q")
         self.app.run()
         self.assertFalse(self.app.exception)
         return self.component.call_args.kwargs["data"]["result"]
 
-    def send(self):
+    def send(self, **details):
         token = self.app.session_state["rf_result"]["payload"]["token"]
         self.app.session_state["rf_event"] = dict(action="transfer", day=DAY.isoformat(), start=480,
-                                                  chosen=["e1", "e2", "e3"], token=token)
+                                                  chosen=["e1", "e2", "e3"], token=token, details=details)
         self.app.run()
         self.assertFalse(self.app.exception)
 
@@ -198,6 +200,56 @@ class FinderPageTests(unittest.TestCase):
             switch.assert_not_called()
         utils.save_assignment_batch.assert_not_called()
 
+    def test_existing_name_reuses_project_and_checks_its_occupied_slots(self):
+        self.client.table.return_value.execute.return_value = SimpleNamespace(data=[shift("")], count=1)
+        result = self.search(custom="  ΈΡΓΟ ")
+        self.assertFalse(result["new_project"])
+        self.assertEqual(self.app.session_state["rf_result"]["query"].project, "p1")
+        self.assertTrue(all(slot["start"] >= 720 for slot in result["days"][0]["slots"]))
+        with patch("streamlit.switch_page") as switch:
+            self.send()
+            switch.assert_not_called()
+
+    def test_blank_or_ambiguous_names_do_not_start_search(self):
+        self.assertIsNone(self.search(custom="  "))
+        self.app.session_state["projects"] = [dict(id="p1", name="Έργο"), dict(id="p2", name="Έργο")]
+        self.assertIsNone(self.search(custom="Έργο"))
+        self.assertIn("λίστα", self.component.call_args.kwargs["data"]["error"])
+        self.client.rpc.assert_not_called()
+
+    def test_new_name_and_contact_reach_the_manual_atomic_save(self):
+        import placement_details
+        import utils
+        self.app.session_state["projects"] = []
+        result = self.search(custom=" Νέο σημείο ")
+        self.assertTrue(result["new_project"])
+        self.assertEqual(result["title"], "Νέο σημείο")
+        with patch("streamlit.switch_page") as switch:
+            self.send(address="Οδός Δοκιμής [Α] 2", contact_phone="001 234", contact_name="Δοκιμή", notes="Πίσω είσοδος")
+            switch.assert_called_once_with("pages/1_Gantt_Dashboard.py")
+        self.client.table.assert_not_called()
+        utils.save_assignment_batch.assert_not_called()
+        payload = self.app.session_state["reverse_placement"]
+        form = self.add_form(payload)
+        self.assertIsNone(form.selectbox(key="qa_proj_1").value)
+        self.assertEqual(form.text_input(key="qa_cproj_1").value, "Νέο σημείο")
+        self.assertEqual(form.text_input(key="qa_details_1_address").value, "Οδός Δοκιμής [Α] 2")
+        self.assertEqual(form.text_input(key="qa_details_1_contact_phone").value, "001 234")
+        form.time_input(key="qa_start_1").set_value(time(9))
+        next(b for b in form.button if b.label == "✅ Καταχώρηση").click().run()
+        self.assertFalse(form.exception)
+        call, = form.session_state["save_calls"]
+        self.assertEqual(call["project"]["name"], "Νέο σημείο")
+        self.assertEqual({row["projectId"] for row in call["new"]}, {call["project"]["id"]})
+        for row in call["new"]:
+            notes, details = placement_details.split_notes(row["notes"])
+            self.assertEqual(details, payload["project_details"])
+            self.assertIn("Δοκιμή", notes)
+            self.assertIn("Πίσω είσοδος", notes)
+        self.assertEqual(validate_draft(self.client, payload, call["new"], self.context), [])
+        self.context["assignments"].append(shift())
+        self.assertTrue(validate_draft(self.client, payload, call["new"], self.context))
+
     def test_real_management_to_real_add_form_requires_manual_save(self):
         import utils
         self.search()
@@ -206,6 +258,14 @@ class FinderPageTests(unittest.TestCase):
             switch.assert_called_once_with("pages/1_Gantt_Dashboard.py")
         utils.save_assignment_batch.assert_not_called()
         payload = self.app.session_state["reverse_placement"]
+        form = self.add_form(payload)
+        self.assertEqual(form.selectbox(key="qa_proj_1").value, "p1")
+        next(b for b in form.button if b.label == "✅ Καταχώρηση").click().run()
+        self.assertFalse(form.exception)
+        self.assertEqual(len(form.session_state["save_calls"]), 1)
+        self.assertIn("extra_validation", form.session_state["save_calls"][0])
+
+    def add_form(self, payload):
         form = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"), default_timeout=15)
         form.session_state["fixture_headless"] = True
         form.session_state["fixture_show_add"] = True
@@ -219,10 +279,6 @@ class FinderPageTests(unittest.TestCase):
         self.assertFalse(form.exception)
         self.assertEqual(form.session_state["save_calls"], [])
         self.assertEqual(form.date_input(key="qa_date_1").value, DAY)
-        self.assertEqual(form.selectbox(key="qa_proj_1").value, "p1")
         self.assertEqual(form.multiselect(key="qa_emps_1").value, ["e1", "e2", "e3"])
         self.assertEqual(form.time_input(key="qa_start_1").value, time(8))
-        next(b for b in form.button if b.label == "✅ Καταχώρηση").click().run()
-        self.assertFalse(form.exception)
-        self.assertEqual(len(form.session_state["save_calls"]), 1)
-        self.assertIn("extra_validation", form.session_state["save_calls"][0])
+        return form
