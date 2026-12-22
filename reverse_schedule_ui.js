@@ -32,6 +32,7 @@ function mount(root) {
   let data, send, result, pending, selectedDay, selectedStart, timer;
   let custom = false;
   let wholeDay = false;
+  let together = true;
   const removed = new Set();
   let days = [], chosen = [], manual = false, dirty = false, initialized = false;
   const person = i => result.people[i];
@@ -285,6 +286,33 @@ function mount(root) {
     wholeDay = !wholeDay;
     crew();
   };
+  $(".together").onclick = () => { together = true; crew(); };
+  $(".individual").onclick = () => { together = false; crew(); };
+
+  function member(p, stale = false) {
+    const chip = button(p.name + (stale ? " · μη διαθέσιμος" : "") + " ×", stale ? "invalid" : "", () => toggle(p));
+    chip.title = "Αφαίρεση από την ομάδα";
+    chip.setAttribute("aria-label", "Αφαίρεση από την ομάδα · " + chip.textContent.slice(0, -2));
+    return chip;
+  }
+
+  function teamBar(slot, selected, total, complete) {
+    const lane = el("div", "", "team-lane" + (complete ? "" : " incomplete"));
+    const bar = el("div", "", "team-bar");
+    // Only the time stripe encodes duration. The names can spread out for short shifts.
+    const stripe = el("div", "", "team-time");
+    stripe.title = when(slot);
+    const body = el("div", "", "team-body");
+    const info = el("div", "", "line");
+    info.append(el("strong", when(slot)), el("b", "Ομάδα " + total));
+    const people = el("div", "", "members");
+    people.append(...selected.map(p => member(p)));
+    if (!selected.length) people.append(el("p", "Δεν έχει επιλεγεί διαθέσιμος εργαζόμενος."));
+    body.append(info, el("strong", result.title, "team-project"), people);
+    bar.append(stripe, body);
+    lane.append(bar);
+    return lane;
+  }
 
   function chart(selected) {
     const box = $(".chart"), day = currentDay(), slot = currentSlot();
@@ -297,18 +325,24 @@ function mount(root) {
     $(".gantt-date").textContent = "Gantt · " + date;
     $(".gantt-time").textContent = when(slot);
     $(".whole-day").setAttribute("aria-pressed", wholeDay);
+    $(".together").setAttribute("aria-pressed", together);
+    $(".individual").setAttribute("aria-pressed", !together);
+    $(".schedule").classList.toggle("grouped", together);
     $(".earlier").disabled = dirty || !!pending || !offsetSlot(-15);
     $(".later").disabled = dirty || !!pending || !offsetSlot(15);
-    // One scale for the project and every worker, including earlier/later shifts.
-    let low = Math.max(0, minutes(result.fields.from) - 60);
-    let high = Math.min(1440, minutes(result.fields.until) + 60);
-    for (const p of selected) {
-      for (const [a,b] of day.work[p.index].busy) {
-        low = Math.min(a, low);
-        high = Math.max(b, high);
+    // Focus the team view on the proposal. The detailed view also covers existing shifts.
+    let low = Math.max(0, (together ? start : minutes(result.fields.from)) - 60);
+    let high = Math.min(1440, (together ? end : minutes(result.fields.until)) + 60);
+    if (!together) {
+      for (const p of selected) {
+        for (const [a,b] of day.work[p.index].busy) {
+          low = Math.min(a, low);
+          high = Math.max(b, high);
+        }
       }
     }
-    const step = wholeDay || high-low > 960 ? 240 : high-low > 420 ? 120 : 60;
+    const span = Math.ceil(high / 60) - Math.floor(low / 60);
+    const step = wholeDay || span > 16 ? 240 : span > 7 ? 120 : 60;
     const left = wholeDay ? 0 : Math.floor(low/step)*step;
     const right = wholeDay ? 1440 : Math.ceil(high/step)*step;
     const percent = minutes => minutes*100/(right-left) + "%";
@@ -320,6 +354,13 @@ function mount(root) {
       const tick = el("span",clock(t));
       tick.style.left = percent(t-left);
       ticks.append(tick);
+    }
+    if (together) {
+      head.append(ticks);
+      box.replaceChildren(head, teamBar(slot, selected, total, complete));
+      box.scrollLeft = 0;
+      box.scrollTop = 0;
+      return;
     }
     head.append(el("div","Έργο / Προσωπικό","row-label"), ticks);
     box.append(head);
@@ -369,15 +410,12 @@ function mount(root) {
     const slot = currentSlot(), valid = available(slot);
     const ok = chosen.filter(p => valid.has(p.id)), need = result.fields.count-ok.length;
     $(".teamTitle").textContent = (slot ? when(slot) + " · " : "") + "Ομάδα " + ok.length + " / " + result.fields.count;
-    $(".picked").replaceChildren(...chosen.map(p => {
-      const stale = !valid.has(p.id);
-      const chip = button(p.name + (stale ? " · μη διαθέσιμος" : "") + " ×", stale ? "invalid" : "", () => toggle(p));
-      chip.title = "Αφαίρεση από την ομάδα";
-      return chip;
-    }));
+    $(".picked").replaceChildren(...chosen.filter(p => !together || !valid.has(p.id))
+      .map(p => member(p, !valid.has(p.id))));
     $(".advice").textContent = ok.length !== chosen.length ? "Η επιλογή σου διατηρήθηκε. Αφαίρεσε όσους δεν είναι διαθέσιμοι ή άλλαξε ωράριο."
       : need > 0 ? "Πρόσθεσε " + need + " ακόμη για να συμπληρωθεί η ομάδα."
       : need < 0 ? "Αφαίρεσε " + (-need) + " για να τηρηθεί ο αριθμός ατόμων."
+      : together ? "Έτοιμη ομάδα. Πάτησε × σε ένα όνομα για να το αφαιρέσεις."
       : "Έτοιμη ομάδα. Μπορείς να αντικαταστήσεις οποιοδήποτε άτομο. Οι ώρες στο διάγραμμα περιλαμβάνουν την πρόταση.";
     candidates();
     chart(ok);

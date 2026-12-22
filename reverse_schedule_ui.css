@@ -103,6 +103,24 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex-shri
 .project-row .track{height:39px}
 .track .project-bar{background:#5450bd;color:white;font-size:12px;font-weight:600;line-height:25px;height:25px}
 .chart .incomplete .project-bar{background:repeating-linear-gradient(130deg,#6561c6 0 6px,#7773cc 6px 12px)}
+.gantt-modes button{font-size:12px;padding:5px 10px}
+.picked:empty,.grouped .staff-key,.grouped .scheduled{display:none}
+.grouped .chart{container-type:inline-size}
+.grouped .chart .row{grid-template-columns:1fr;min-width:0}
+.grouped .ticks{height:var(--axis)}
+.team-lane{padding:18px 0;background:linear-gradient(to right,#edf1f7 1px,transparent 1px);background-size:var(--step) 100%}
+.team-bar{--body:min(100%,max(var(--length),416px));--center:calc(var(--start) + var(--length)/2);color:#333277}
+.team-time{margin-left:var(--start);width:var(--length);height:9px;border-radius:4px 4px 0 0;background:#5450bd}
+.team-body{width:var(--body);margin-left:clamp(0%,calc(var(--center) - var(--body)/2),calc(100% - var(--body)));padding:10px 12px 12px;background:#f1f2ff;border:1px solid #d5d8fa;border-radius:0 0 8px 8px;overflow-wrap:anywhere}
+.team-body .line{font-size:13px;color:#433dba;gap:4px}
+.team-body .line b{font-size:12px;font-weight:600}
+.team-project{display:block;color:var(--ink);font-size:14px;margin:5px 0 8px}
+.members{display:flex;flex-wrap:wrap;gap:5px}
+.members button{max-width:100%;padding:4px 7px;border-color:#e2e4fa;background:#fff;color:#2c3d66;font-size:12px;text-align:left;overflow-wrap:anywhere}
+.members button:hover{border-color:#9897dc;color:var(--accent)}
+.incomplete .team-time{background:repeating-linear-gradient(130deg,#5450bd 0 6px,#8884d5 6px 12px)}
+.incomplete .team-body .line b{color:#8e5006}
+@container(max-width:470px){.grouped .ticks span:nth-child(even):not(:last-child){display:none}.grouped .ticks span:nth-last-child(2){display:none}.grouped .ticks{font-size:10px}}
 @container(max-width:980px){.grid{grid-template-columns:1fr}.candidates{max-height:210px}.chart{--label:164px}}
 @container(max-width:580px){.chart{--label:132px}.chart .row{min-width:540px}.row-label small{display:none}.row .row-label{padding:0 6px;font-size:11px}.gantt-steps{gap:5px}.gantt-steps button{padding:5px 7px}}
 @container(max-width:850px){.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.project{grid-column:span 2}.first{grid-column:span 1}.weekrow,.scale{grid-template-columns:105px 1fr 172px;gap:8px}.grid{grid-template-columns:1fr}.candidates{max-height:210px}}
