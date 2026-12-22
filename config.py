@@ -1,5 +1,7 @@
 # --- ΒΑΣΙΚΕΣ ΡΥΘΜΙΣΕΙΣ & ΣΤΑΘΕΡΕΣ ---
 
+REVERSE_SCHEDULE_ENABLED = True
+
 # 10 Βασικά Χρώματα για το Gantt Chart και τα Έργα
 BASIC_COLORS = {
     "Μπλε": "#4a86e8",
