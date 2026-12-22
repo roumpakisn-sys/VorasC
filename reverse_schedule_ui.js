@@ -1,0 +1,326 @@
+const instances = new WeakMap();
+const pad = n => String(n).padStart(2, "0");
+const clock = n => pad(Math.floor(n / 60)) + ":" + pad(n % 60);
+const minutes = s => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+const names = ["Κυριακή", "Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"];
+const dateAt = (iso, offset = 0) => {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d;
+};
+function label(d, short = false) {
+  const day = names[d.getUTCDay()];
+  return (short ? day.slice(0, 3) : day) + " " + pad(d.getUTCDate()) + "/" + pad(d.getUTCMonth() + 1);
+}
+function el(tag, text = "", cls = "") {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  e.className = cls;
+  return e;
+}
+function button(text, cls, action) {
+  const b = el("button", text, cls);
+  b.type = "button";
+  b.onclick = action;
+  return b;
+}
+const fold = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleUpperCase("el");
+
+function mount(root) {
+  const $ = sel => root.querySelector(sel);
+  const form = $("form"), field = k => form.elements.namedItem(k);
+  let data, send, result, pending, selectedDay, selectedStart, timer;
+  let days = [], chosen = [], manual = false, dirty = false, initialized = false;
+  const person = i => result.people[i];
+  const currentDay = () => result?.days.find(d => d.date === selectedDay);
+  const currentSlot = () => currentDay()?.slots.find(s => s.start === selectedStart);
+  const available = s => new Set((s?.team || []).map(i => person(i).id));
+  const when = s => clock(s.start) + "–" + clock(s.start + result.fields.duration);
+  const level = s => !s ? "taken" : s.external >= result.fields.count ? "yes"
+    : s.team.length >= result.fields.count ? "mix" : "no";
+
+  function read() {
+    return {project: data.projects[Number(field("project").value)]?.id, first: field("first").value,
+      days: [...days], count: Number(field("count").value), duration: Math.round(Number(field("duration").value) * 60),
+      from: field("from").value, until: field("until").value, gap: Number(field("gap").value),
+      limit: Math.round(Number(field("limit").value) * 60)};
+  }
+  function status(text) {
+    $(".status").textContent = text;
+  }
+  function dates() {
+    const start = field("first").value;
+    $(".dates").replaceChildren();
+    if (!start) return;
+    for (let i = 0; i < 7; i++) {
+      const active = days.includes(i);
+      const b = button(label(dateAt(start, i), true), active ? "active" : "", () => {
+        days = active ? days.filter(x => x !== i) : [...days, i].sort();
+        dates();
+        changed();
+      });
+      b.setAttribute("aria-pressed", active);
+      $(".dates").append(b);
+    }
+  }
+  function refreshActions() {
+    $(".search").disabled = !!pending;
+    $(".search").textContent = pending ? "Έλεγχος…" : result ? "Ανανέωση διαθεσιμότητας" : "Εύρεση διαθεσιμότητας";
+    $(".replace").hidden = !data.replace;
+    const valid = available(currentSlot());
+    $(".transfer").disabled = !!pending || dirty || !result || chosen.length !== result.fields.count ||
+      chosen.some(p => !valid.has(p.id)) || (data.replace && !$(".replace input").checked);
+  }
+  function changed() {
+    dirty = true;
+    status(result ? "Βλέπεις την προηγούμενη αναζήτηση. Πάτησε «Ανανέωση διαθεσιμότητας» για τις νέες ώρες και επιλογές." : "");
+    refreshActions();
+  }
+  function request(action, payload) {
+    if (pending) return;
+    pending = crypto.randomUUID();
+    refreshActions();
+    status("Ελέγχονται οι βάρδιες και η διαθεσιμότητα…");
+    send("request", {action, request_id: pending, ...payload});
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!pending) return;
+      pending = null;
+      dirty = true;
+      status("Δεν υπήρξε απάντηση. Ανανέωσε τη διαθεσιμότητα.");
+      refreshActions();
+    }, 35000);
+  }
+  form.oninput = () => changed();
+  field("first").onchange = dates;
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = read();
+    if (!f.days.length) return status("Επίλεξε τουλάχιστον μία ημέρα.");
+    if (minutes(f.until) - minutes(f.from) < f.duration) return status("Η βάρδια δεν χωρά στο ωράριο. Άλλαξε το εύρος ή τη διάρκεια.");
+    if (f.duration > f.limit) return status("Η διάρκεια ξεπερνά το ημερήσιο όριο.");
+    request("search", {fields: f});
+  };
+  $(".replace input").onchange = refreshActions;
+  $(".transfer").onclick = () => {
+    if ($(".transfer").disabled) return;
+    request("transfer", {token: result.token, day: selectedDay, start: selectedStart,
+      chosen: chosen.map(p => p.id), replace: $(".replace input").checked});
+  };
+
+  function suggest() {
+    chosen = (currentSlot()?.team || []).map(person).filter(p => p.external).slice(0, result.fields.count);
+    manual = false;
+  }
+  function pick(day, slot) {
+    selectedDay = day.date;
+    selectedStart = slot?.start;
+    if (!manual) suggest();
+    render();
+  }
+  function axis(a, b, intervals) {
+    const row = el("div", "", "axis");
+    for (let i = 0; i <= intervals; i++) row.append(el("span", clock(Math.round(a + (b-a)*i/intervals))));
+    return row;
+  }
+  function week() {
+    const f = result.fields, a = minutes(f.from), b = minutes(f.until) - f.duration;
+    const title = data.projects.find(p => p.id === f.project)?.name || "";
+    const full = result.days.filter(d => d.slots.some(s => s.team.length >= f.count));
+    const external = full.filter(d => d.slots.some(s => s.external >= f.count));
+    $(".summary").replaceChildren(el("strong", title), el("span", f.count + " άτομα × " + f.duration/60 + " ώρες"),
+      el("span", "Εφικτές ημέρες " + full.length + " / " + result.days.length),
+      el("span", "Μόνο με εξωτερικό συνεργείο " + external.length));
+    const container = $(".week"), scale = el("div", "", "scale");
+    const steps = Math.floor((b-a)/15);
+    scale.append(el("span", "Ημέρα"), axis(a, a+steps*15, steps ? (steps >= 8 ? 2 : 1) : 1), el("span", "Καλύτερη κάλυψη"));
+    container.replaceChildren(scale);
+    for (const day of result.days) {
+      const row = el("div", "", "weekrow" + (day.date === selectedDay ? " selected" : ""));
+      const best = day.slots[0], matches = day.slots.filter(s => s.team.length >= f.count).length;
+      const title = button(label(dateAt(day.date), true), "day", () => pick(day, best));
+      title.append(el("small", matches ? matches + " κοινά ωράρια" : "Χωρίς πλήρη ομάδα"));
+      title.setAttribute("aria-pressed", day.date === selectedDay);
+      const heat = el("div", "", "heat"), byStart = new Map(day.slots.map(s => [s.start, s]));
+      for (let start = a; start <= b; start += 15) {
+        const s = byStart.get(start);
+        const desc = s ? when(s) + " · " + s.external + " εξωτερικοί / " + s.team.length + " διαθέσιμοι"
+                       : clock(start) + " · Το έργο έχει ήδη βάρδια";
+        const cell = button("", level(s) + (day.date === selectedDay && selectedStart === start ? " chosen" : ""),
+                            () => pick(day, s));
+        cell.title = desc;
+        cell.setAttribute("aria-label", label(dateAt(day.date)) + " · " + desc);
+        cell.disabled = !s;
+        cell.tabIndex = -1;
+        heat.append(cell);
+      }
+      const stat = el("div", "", "stat");
+      stat.append(el("b", best ? when(best) : "Κλεισμένο έργο"),
+        el("small", best ? best.external + " εξωτερικοί · " + best.team.length + " διαθέσιμοι" : "Δοκίμασε άλλες ώρες"));
+      row.append(title, heat, stat);
+      container.append(row);
+    }
+  }
+  function details() {
+    const day = currentDay(), slot = currentSlot(), f = result.fields;
+    $(".dayTitle").textContent = label(dateAt(day.date));
+    const choices = [...day.slots].sort((a,b) => a.start-b.start);
+    const select = $(".slots");
+    select.hidden = !slot;
+    select.replaceChildren(...choices.map(s => new Option(when(s) + " · " + s.external + " εξωτ. / " + s.team.length + " συνολικά", s.start)));
+    select.value = String(selectedStart);
+    select.onchange = () => pick(day, choices.find(s => s.start === Number(select.value)));
+    const windows = $(".windows");
+    windows.replaceChildren();
+    const blocks = [];
+    for (const s of choices.filter(s => s.team.length >= f.count)) {
+      const last = blocks.at(-1);
+      if (last && last.end + 15 === s.start && level(last.first) === level(s)) last.end = s.start;
+      else blocks.push({first:s, end:s.start});
+    }
+    if (blocks.length) windows.append(el("span", "Πιθανές ώρες έναρξης"));
+    for (const block of blocks) {
+      const text = clock(block.first.start) + (block.end > block.first.start ? "–" + clock(block.end) : "");
+      windows.append(button(text + (level(block.first) === "yes" ? " · εξωτερικό" : " · μικτή ομάδα"),
+                            "window", () => pick(day, block.first)));
+    }
+    $(".detailNote").textContent = !slot ? "Το έργο έχει ήδη βάρδια σε κάθε πιθανό ωράριο αυτής της ημέρας."
+      : slot.team.length < f.count ? "Λείπουν " + (f.count-slot.team.length) + " άτομα ακόμη και με όλο το διαθέσιμο προσωπικό. Δοκίμασε άλλη ώρα ή ημέρα."
+      : slot.external < f.count ? "Διαθέσιμοι από το εξωτερικό συνεργείο " + slot.external + " / " + f.count + ". Συμπλήρωσε εσύ την ομάδα από τους υπόλοιπους διαθέσιμους."
+      : "";
+    $(".editor").hidden = !slot;
+  }
+  function candidates() {
+    const pane = $(".candidates"), slot = currentSlot();
+    const scroll = pane.scrollTop;
+    pane.replaceChildren();
+    if (!slot) return;
+    const filter = fold($(".filter").value.trim());
+    for (const external of [true,false]) {
+      const group = slot.team.map(person).filter(p => p.external === external && fold(p.name).includes(filter));
+      if (!group.length) continue;
+      pane.append(el("h4", (external ? "Εξωτερικό συνεργείο" : "Άλλοι διαθέσιμοι") + " · " + group.length));
+      for (const p of group) {
+        const line = el("label"), box = el("input");
+        box.type = "checkbox";
+        box.checked = chosen.some(x => x.id === p.id);
+        box.onchange = () => toggle(p);
+        const hours = currentDay().work[p.index].minutes/60;
+        line.append(box, el("span",p.name), el("small",hours.toLocaleString("el-GR",{maximumFractionDigits:2})+" ώρ."));
+        pane.append(line);
+      }
+    }
+    if (!pane.children.length) pane.append(el("p","Δεν βρέθηκαν διαθέσιμοι εργαζόμενοι."));
+    pane.scrollTop = scroll;
+  }
+  function toggle(p) {
+    manual = true;
+    chosen = chosen.some(x => x.id === p.id) ? chosen.filter(x => x.id !== p.id) : [...chosen,p];
+    crew();
+  }
+  $(".filter").oninput = candidates;
+  $(".reset").onclick = () => { suggest(); crew(); };
+
+  function chart(selected) {
+    const box = $(".chart"), head = el("div","","row"), slot = currentSlot();
+    head.append(el("strong","Ωράριο ημέρας"), axis(0,1440,8));
+    box.replaceChildren(head);
+    if (!slot) return;
+    for (const p of selected) {
+      const row = el("div","","row"), track = el("div","","track");
+      function bar(start,end,cls) {
+        const label = clock(start) + "–" + clock(end);
+        const node = el("span", end-start >= 180 ? label : "",cls);
+        node.title = label;
+        node.setAttribute("aria-label", label);
+        node.style.left = start/14.4 + "%";
+        node.style.width = (end-start)/14.4 + "%";
+        track.append(node);
+      }
+      const work = currentDay().work[p.index];
+      for (const [a,b] of work.busy) bar(a,b,"busy");
+      bar(slot.start, slot.start + result.fields.duration, "new");
+      const name = el("strong",p.name);
+      name.append(el("small"," · "+((work.minutes+result.fields.duration)/60).toLocaleString("el-GR",{maximumFractionDigits:2})+" ώρ."));
+      row.append(name,track);
+      box.append(row);
+    }
+  }
+  function crew() {
+    const slot = currentSlot(), valid = available(slot);
+    const ok = chosen.filter(p => valid.has(p.id)), need = result.fields.count-ok.length;
+    $(".teamTitle").textContent = (slot ? when(slot) + " · " : "") + "Ομάδα " + ok.length + " / " + result.fields.count;
+    $(".picked").replaceChildren(...chosen.map(p => {
+      const stale = !valid.has(p.id);
+      const chip = button(p.name + (stale ? " · μη διαθέσιμος" : "") + " ×", stale ? "invalid" : "", () => toggle(p));
+      chip.title = "Αφαίρεση από την ομάδα";
+      return chip;
+    }));
+    $(".advice").textContent = ok.length !== chosen.length ? "Η επιλογή σου διατηρήθηκε. Αφαίρεσε όσους δεν είναι διαθέσιμοι ή άλλαξε ωράριο."
+      : need > 0 ? "Πρόσθεσε " + need + " ακόμη για να συμπληρωθεί η ομάδα."
+      : need < 0 ? "Αφαίρεσε " + (-need) + " για να τηρηθεί ο αριθμός ατόμων."
+      : "Έτοιμη ομάδα. Μπορείς να αντικαταστήσεις οποιοδήποτε άτομο. Οι ώρες στο διάγραμμα περιλαμβάνουν την πρόταση.";
+    candidates();
+    chart(ok);
+    refreshActions();
+  }
+  function render() {
+    $(".results").hidden = false;
+    week();
+    details();
+    crew();
+  }
+  return component => {
+    data = component.data;
+    send = component.setTriggerValue;
+    if (!initialized) {
+      const saved = data.result?.fields;
+      field("first").value = saved?.first || data.today;
+      if (saved) {
+        for (const k of ["from","until","gap","count"]) field(k).value = saved[k];
+        for (const k of ["duration","limit"]) field(k).value = saved[k]/60;
+      }
+      days = saved?.days || [0,1,2,3,4,5,6].filter(i => ![0,6].includes(dateAt(data.today,i).getUTCDay()));
+      dates();
+      initialized = true;
+    }
+    const selected = field("project").selectedOptions[0]?.dataset.key ?? String(data.result?.fields.project ?? "");
+    const projects = data.projects.map((p,i) => {
+      const opt = new Option(p.name,i);
+      opt.dataset.key = String(p.id);
+      opt.selected = String(p.id) === selected;
+      return opt;
+    });
+    field("project").replaceChildren(...projects);
+    if (!data.result && result) {
+      result = null;
+      chosen = [];
+      manual = false;
+      $(".results").hidden = true;
+      status("Το έργο ή το πρόγραμμα άλλαξε. Κάνε νέα αναζήτηση.");
+    }
+    if (data.response && data.response === pending) {
+      clearTimeout(timer);
+      pending = null;
+      status(data.error || "");
+      if (data.error) dirty = true;
+    }
+    if (data.result && data.result.token !== result?.token) {
+      result = data.result;
+      const fields = read();
+      dirty = Object.keys(fields).some(k => JSON.stringify(fields[k]) !== JSON.stringify(result.fields[k]));
+      if (dirty) changed();
+      const byId = new Map(result.people.map(p => [p.id,p]));
+      chosen = chosen.map(p => byId.get(p.id) || p);
+      const day = currentDay() || result.days.find(d => d.date === result.best) || result.days[0];
+      pick(day, day.slots.find(s => s.start === selectedStart) || day.slots[0]);
+    }
+    refreshActions();
+  };
+}
+
+export default function render(component) {
+  const root = component.parentElement.querySelector(".finder");
+  if (!instances.has(root)) instances.set(root, mount(root));
+  instances.get(root)(component);
+}

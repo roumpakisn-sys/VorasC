@@ -117,6 +117,20 @@ class InlineFormTests(unittest.TestCase):
                 self.assertEqual({r["employeeId"] for r in call["new"]}, {"e1", "e2"})
                 self.assertTrue(all(r["endTime"] == "13:00" for r in call["new"]))
 
+    def test_time_only_preserves_distinct_worker_notes_links_and_fields(self):
+        app, _ = self.app()
+        rows = [dict(a, notes="Στοιχεία " + a["id"], recurring_id="series-" + a["id"],
+                     visit_link={"task_id": "t-" + a["id"]}, arrivalTime="08:30")
+                for a in app.session_state["assignments"]]
+        app.session_state["assignments"] = rows
+        app.time_input[-1].set_value(time(13, 30))
+        self.button(app, "💾 Αποθήκευση").click().run()
+        self.assertFalse(app.exception)
+        call, = app.session_state.save_calls
+        self.assertEqual(call["new"], [dict(a, endTime="13:30") for a in call["old"]])
+        self.assertTrue(app.session_state["gantt_search_pending"])
+        self.assertEqual(app.session_state["gantt_search_target"], (rows[0]["date"], rows[0]["id"]))
+
     def test_invalid_time_and_failed_save_keep_originals(self):
         for view in ("desktop", "mobile"):
             with self.subTest(view=view):

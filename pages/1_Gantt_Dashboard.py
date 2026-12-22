@@ -901,9 +901,14 @@ if not presentation_mode:
                             periodic_visits.confirm_spacing(
                                 old_assigns, new_assigns, move_spacing_key, override=move_spacing_override,
                             )
-                            if utils.save_assignment_batch(old_assigns, new_assigns) is None:
+                            moved = utils.save_assignment_batch(old_assigns, new_assigns)
+                            if moved is None:
                                 st.stop()
                             clear_bar_selection()
+                            if delta_hours and moved:
+                                st.session_state.pop("edit_form_prefill", None)
+                                st.session_state.gantt_search_target = (target_group["Date"], str(moved[0]["id"]))
+                                st.session_state.gantt_search_pending = True
                             st.rerun()
 
                     with st.form(f"quick_edit_{edit_key}"):
@@ -1148,15 +1153,12 @@ if not presentation_mode:
                                 target_group.get("cancel_reason", "")
                                 if target_group.get("is_cancelled", False) else ""
                             )
-                            # No work if the existing bar has not changed and only one date is selected.
-                            is_noop_save = (
+                            # A merged bar can have distinct notes and metadata per worker.
+                            same_non_time_fields = (
                                 len(edit_target_dates) == 1
                                 and not edit_custom_proj_name.strip()
                                 and edit_date == target_group["Date"]
                                 and final_edit_proj_id == target_group["ProjectId"]
-                                and str_arrival == target_group.get("ArrivalTime", "")
-                                and str_start == str(target_group["StartTime"])[:5]
-                                and str_end == str(target_group["EndTime"])[:5]
                                 and edit_color == target_group["ColorName"]
                                 and edit_company == target_company
                                 and edit_notes == target_clean_note
@@ -1170,7 +1172,10 @@ if not presentation_mode:
                                 and bool(e_is_general) == bool(target_group.get("IsGeneral", False))
                                 and selected_emp_ids == original_emp_ids
                             )
-                            if is_noop_save:
+                            arrival_changed = str_arrival != str(target_group.get("ArrivalTime") or "")[:5]
+                            if (same_non_time_fields and not arrival_changed
+                                    and str_start == str(target_group["StartTime"])[:5]
+                                    and str_end == str(target_group["EndTime"])[:5]):
                                 clear_bar_selection()
                                 st.rerun()
 
@@ -1182,6 +1187,24 @@ if not presentation_mode:
                             if not old_assigns or len(old_assigns) != len(original_ids):
                                 st.error("Η αρχική μπάρα έχει αλλάξει. Κάνε ανανέωση πριν από αποθήκευση.")
                                 st.stop()
+
+                            if same_non_time_fields:
+                                times = {"startTime": str_start, "endTime": str_end}
+                                if arrival_changed:
+                                    times["arrivalTime"] = str_arrival
+                                new_assigns = [{**row, **times} for row in old_assigns]
+                                periodic_visits.confirm_spacing(
+                                    old_assigns, new_assigns, edit_spacing_key, override=edit_spacing_override,
+                                )
+                                saved = utils.save_assignment_batch(old_assigns, new_assigns, keep_worker_ids=True)
+                                if saved is None:
+                                    st.stop()
+                                st.session_state.pop("edit_form_prefill", None)
+                                st.session_state.skip_remote_sync_once = True
+                                clear_bar_selection()
+                                st.session_state.gantt_search_target = (edit_date, str(saved[0]["id"]))
+                                st.session_state.gantt_search_pending = True
+                                st.rerun()
 
                             worker_hours = {}
                             if target_group.get("IsStadium") and edit_actual_hours == target_actual_hours:

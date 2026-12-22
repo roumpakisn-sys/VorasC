@@ -1,4 +1,4 @@
-"""Real Chromium tests, using only two synthetic local Streamlit fixtures.
+"""Real Chromium tests, using only synthetic local Streamlit fixtures.
 
 Run with Playwright's installed Chromium, or set VORASC_TEST_BROWSER to an
 existing Chromium executable (local development only).
@@ -61,6 +61,43 @@ def serve(filename):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+
+def check_finder(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url)
+        search = page.locator(".finder .search")
+        expect(search).to_be_visible(timeout=20000)
+        search.click()
+        expect(page.locator(".weekrow")).to_have_count(5, timeout=15000)
+        chips = page.locator(".picked")
+        expect(chips).to_contain_text("Άτομο 4")
+        expect(chips).not_to_contain_text("Άτομο 3")
+        page.locator(".weekrow .day").nth(1).click()
+        expect(page.locator(".picked button")).to_have_count(2)
+        send = page.locator(".finder .transfer")
+        expect(send).to_be_disabled()
+        page.locator(".weekrow .day").first.click()
+        chips.get_by_text("Άτομο 4", exact=False).click()
+        page.locator(".candidates label").filter(has_text="Άτομο 3").click()
+        expect(send).to_be_enabled()
+        page.locator(".slots").select_option("630")
+        expect(chips).to_contain_text("μη διαθέσιμος")
+        expect(send).to_be_disabled()
+        page.locator(".slots").select_option("480")
+        expect(send).to_be_enabled()
+        page.locator('.finder input[name="from"]').fill("09:00")
+        expect(chips).to_contain_text("Άτομο 3")
+        expect(send).to_be_disabled()
+        search.click()
+        expect(page.locator(".teamTitle")).to_contain_text("09:00–13:00")
+        expect(chips).to_contain_text("Άτομο 3")
+        expect(chips).not_to_contain_text("Άτομο 4")
+        send.click()
+        expect(page.get_by_text("Μεταφορά 09:00–13:00 · e1, e2, e3")).to_be_visible()
+    finally:
+        page.close()
 
 
 def check_clock_and_scroll(browser, url):
@@ -227,6 +264,8 @@ def main():
                     check_dee(browser, url, variant)
             with serve("gantt_forms_app.py") as url:
                 check_gantt(browser, url)
+            with serve("finder_app.py") as url:
+                check_finder(browser, url)
         finally:
             browser.close()
     print(f"Streamlit {streamlit.__version__}: all browser compatibility checks passed")
