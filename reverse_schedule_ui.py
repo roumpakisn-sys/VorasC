@@ -1,6 +1,7 @@
 """HTML crew finder. Keep editable UI state on screen, validate every handoff in Python."""
 from datetime import date, timedelta
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,14 +14,20 @@ from reverse_schedule import Search, draft, find_slots, snapshot
 KEY = "staff_finder"
 
 
-@lru_cache(maxsize=1)
 def _component():
     source = Path(__file__)
+    files = tuple(source.with_suffix(ext) for ext in (".html", ".css", ".js"))
+    # A frontend-only deploy can leave this Python module running.
+    stamps = tuple((info.st_mtime_ns, info.st_size) for info in (path.stat() for path in files))
+    return _register_component(files, stamps)
+
+
+@lru_cache(maxsize=1)
+def _register_component(files, stamps):
+    html, css, js = (path.read_text(encoding="utf-8") for path in files)
+    version = sha256("\0".join((html, css, js)).encode("utf-8")).hexdigest()[:16]
     return st.components.v2.component(
-        "staff_reverse_schedule",
-        html=source.with_suffix(".html").read_text(encoding="utf-8"),
-        css=source.with_suffix(".css").read_text(encoding="utf-8"),
-        js=source.with_suffix(".js").read_text(encoding="utf-8"),
+        f"staff_reverse_schedule_{version}", html=html, css=css, js=js,
     )
 
 

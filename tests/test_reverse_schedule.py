@@ -2,6 +2,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import date, time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -117,6 +118,31 @@ class FinderTests(unittest.TestCase):
         self.assertTrue(validate_draft(client, payload, proposed, self.data))
         client.rpc.side_effect = RuntimeError
         self.assertTrue(validate_draft(client, payload, proposed, self.data))
+
+
+@unittest.skipIf(AppTest is None, "Install the UI test dependencies")
+class FinderAssetsTests(unittest.TestCase):
+    def test_running_server_picks_up_frontend_changes_without_python_reload(self):
+        import reverse_schedule_ui as ui
+
+        with TemporaryDirectory() as folder:
+            source = Path(folder) / "finder.py"
+            for suffix in (".html", ".css", ".js"):
+                source.with_suffix(suffix).write_text("old", encoding="utf-8")
+            with patch.object(ui, "__file__", str(source)), patch.object(
+                ui.st.components.v2, "component", side_effect=lambda name, **assets: (name, assets)
+            ) as register:
+                previous = ui._component()
+                self.assertIs(ui._component(), previous)
+                for suffix, content in [(".html", "<button>24ωρο</button>"),
+                                        (".css", ".chart {display:grid}"), (".js", "showDay()")]:
+                    source.with_suffix(suffix).write_text(content, encoding="utf-8")
+                    current = ui._component()
+                    self.assertEqual(current[1][suffix[1:]], content)
+                    self.assertNotEqual(current[0], previous[0])
+                    self.assertIs(ui._component(), current)
+                    previous = current
+                self.assertEqual(register.call_count, 4)
 
 
 @unittest.skipIf(AppTest is None, "Install the UI test dependencies")
