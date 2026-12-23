@@ -36,7 +36,17 @@ all_day = shift("", "06:00", "21:00", blocked)
 st.session_state.assignments_by_date[blocked] = [all_day]
 client.table.return_value.execute.return_value = SimpleNamespace(data=[all_day], count=1)
 if st.query_params.get("message"):
+    from time import sleep
     from message_planner import launch
+
+    # Give the frontend time to paint intermediate fragment updates.
+    read_context = client.rpc.side_effect
+
+    def delayed_read(*args, **kwargs):
+        sleep(0.35)
+        return read_context(*args, **kwargs)
+
+    client.rpc.side_effect = delayed_read
 
     def fake_save(before, rows, project, extra_validation):
         assert not before and not extra_validation(rows, context)

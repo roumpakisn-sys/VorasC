@@ -63,13 +63,18 @@ class InlineFormTests(unittest.TestCase):
                 target = "gantt_search_target" if view == "desktop" else "mobile_search_target"
                 self.assertEqual(app.session_state[target], (day, saved["id"]))
 
-    def test_text_prefill_requires_normal_save_and_preserves_validated_values(self):
+    def test_manual_placement_has_no_text_entry_and_preserves_existing_drafts(self):
         app = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"))
         app.session_state["fixture_headless"] = True
         app.session_state["fixture_show_add"] = True
         app.run()
-        app.text_area(key="qa_text_0").set_value("Εργαζόμενος Α στο άγνωστο έργο την Παρασκευή πρωί")
-        self.button(app, "Συμπλήρωση πεδίων").click().run()
+        self.assertFalse(any(e.label == "Συμπλήρωση από κείμενο" for e in app.expander))
+        self.assertFalse(any(b.label == "Συμπλήρωση πεδίων" for b in app.button))
+        self.assertFalse(any((a.key or "").startswith("qa_text_") for a in app.text_area))
+        self.button(app, "📥 Επικόλληση όλων των στοιχείων")
+        app.session_state["qa_rc"] = 1
+        app.session_state["qa_form_prefill"] = dict(from_text=True, warnings=["Επίλεξε το έργο στη φόρμα."])
+        app.run()
         self.assertFalse(app.exception)
         self.assertIsNone(app.selectbox(key="qa_proj_1").value)
         self.assertIsNone(app.time_input(key="qa_start_1").value)
@@ -77,11 +82,14 @@ class InlineFormTests(unittest.TestCase):
         self.assertTrue(app.error)
         self.assertEqual(app.session_state.save_calls, [])
 
-        app.text_area(key="qa_text_1").set_value(
-            "Εργαζόμενος Α στο Δοκιμαστικό έργο 20/11/2026, 07:10-11:00. "
-            "Διεύθυνση: Τσιμισκή 12. Επόπτρια Ελένη. Μεταφορά Κώστας. Ώρα προσέλευσης: 06:50."
+        app.session_state["qa_rc"] = 2
+        app.session_state["qa_form_prefill"] = dict(
+            from_text=True, warnings=[], first_date=date(2026, 11, 20), employee_ids=["e1"],
+            project_id="p1", start_time="07:10", end_time="11:00", use_arrival=True, arrival_time="06:50",
+            project_details={"address": "Τσιμισκή 12"},
+            support_roles={"supervisor": "Ελένη", "transfer_driver": "Κώστας"},
         )
-        self.button(app, "Συμπλήρωση πεδίων").click().run()
+        app.run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state.save_calls, [])
         self.assertEqual(app.date_input(key="qa_date_2").value, date(2026, 11, 20))

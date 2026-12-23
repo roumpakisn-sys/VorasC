@@ -50,7 +50,6 @@ import placement_details
 import placement_company
 import placement_confirmation
 import placement_hours
-import placement_text
 from gantt_helpers import get_local_today, normalize_id_list, clean_conflict_leave_notes
 from periodic_visits_runtime import load_periodic_visits
 from ui_styles import install_stylesheet
@@ -453,31 +452,8 @@ if not presentation_mode:
                     st.session_state.pop("qa_form_prefill", None)
                     st.session_state.qa_rc += 1
                     st.rerun()
+            # Keep validation for a pre-existing draft when upgrading an open session.
             text_draft = qa_prefill.get("from_text", False)
-            with st.expander("Συμπλήρωση από κείμενο"):
-                with st.form("qa_from_text"):
-                    placement_message = st.text_area(
-                        "Γράψε ή επικόλλησε την ανάθεση",
-                        value=qa_prefill.get("source_message", ""),
-                        key=f"qa_text_{qa_rc}", max_chars=3000,
-                        placeholder="Μαρία Παππά και Γιάννης Νικολάου στο ISOMAT αύριο, "
-                                    "7 με 11 το πρωί. Διεύθυνση: ΒΙΠΕ Σίνδου.",
-                    )
-                    fill_from_text = st.form_submit_button("Συμπλήρωση πεδίων")
-                if fill_from_text:
-                    if placement_message.strip():
-                        values, warnings = placement_text.parse(
-                            placement_message, st.session_state.projects,
-                            st.session_state.employees, get_local_today(),
-                        )
-                        st.session_state.qa_form_prefill = dict(
-                            values, from_text=True, source_message=placement_message, warnings=warnings,
-                        )
-                        st.session_state.qa_date_mode = GANTT_DATES_CONTINUOUS
-                        st.session_state.qa_rc += 1
-                        st.rerun()
-                    st.warning("Γράψε ή επικόλλησε πρώτα την ανάθεση.")
-
             if text_draft:
                 st.caption("Πρόχειρο από κείμενο. Έλεγξε τα πεδία και τα ονόματα πριν την καταχώρηση.")
                 if qa_prefill["warnings"]:
