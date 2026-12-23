@@ -1,0 +1,161 @@
+"""One-off placements from a customer message, confined to a single Gantt dialog."""
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache, partial
+from hashlib import sha256
+from pathlib import Path
+from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import streamlit as st
+
+import config
+from placement_details import combine_notes
+from reverse_schedule import find_slots, snapshot, validate_draft
+from reverse_schedule_ui import AmbiguousProject, daily_schedule, overview, parse_search, transfer
+
+
+def local_now():
+    try:
+        return datetime.now(ZoneInfo("Europe/Athens"))
+    except ZoneInfoNotFoundError:
+        return datetime.now(timezone(timedelta(hours=3)))
+
+
+@lru_cache(maxsize=1)
+def _component(files, stamps):
+    html, css, js = (file.read_text(encoding="utf-8") for file in files)
+    version = sha256("\0".join((html, css, js)).encode()).hexdigest()[:16]
+    return st.components.v2.component(f"message_planner_{version}", html=html, css=css, js=js)
+
+
+def allowed(state):
+    return (config.REVERSE_SCHEDULE_ENABLED and state.get("authenticated")
+            and state.get("current_user") not in (None, "", "TAN"))
+
+
+def batch(draft, color):
+    project = None
+    pid = draft["project_id"]
+    if draft["custom_project"]:
+        pid = str(uuid4())
+        project = dict(id=pid, name=draft["custom_project"], color=config.BASIC_COLORS[color])
+    notes = combine_notes(draft["notes"], draft["project_details"])
+    rows = [dict(id=str(uuid4()), employeeId=eid, projectId=pid, date=draft["first_date"],
+                 arrivalTime="", startTime=draft["start_time"], endTime=draft["end_time"],
+                 colorName=color, colorHex=config.BASIC_COLORS[color], notes=notes,
+                 is_cancelled=False, cancel_reason="", recurring_id=None, is_general=False)
+            for eid in draft["employee_ids"]]
+    return rows, project
+
+
+def future(day, start, now):
+    return (day, start) >= (now.date(), now.hour * 60 + now.minute)
+
+
+class Planner:
+    """A dialog owns its search and one single-use, server-side reviewed placement."""
+
+    def __init__(self, owner):
+        self.owner = owner
+        self.search = None
+        self.review = None
+        self.done = False
+
+    def handle(self, event, state, client, save, now):
+        if not allowed(state) or self.owner != state["current_user"] or self.done:
+            raise ValueError("Expired dialog")
+        action = event["action"]
+        projects = {p["id"]: p["name"] for p in state.projects}
+        workers = {e["id"]: e["name"] for e in state.employees if e.get("status", "Ενεργός") == "Ενεργός"}
+        if action == "search":
+            self.search = self.review = None
+            fields = dict(event["fields"], gap=30, limit=480)
+            query = parse_search(fields, projects)
+            if not workers or min(query.days) < now.date():
+                raise ValueError("Invalid date or empty staff")
+            context, existing = snapshot(client, query, workers)
+            slots = [slot for slot in find_slots(query, context, existing)
+                     if len(slot.people) >= query.count and future(slot.day, slot.start, now)]
+            schedule = daily_schedule(query.days, context, projects, state)
+            result = overview(query, slots, schedule)
+            token = uuid4().hex
+            title = query.custom_project or projects[query.project]
+            self.search = token, fields, query, title
+            return dict(result=dict(token=token, title=title, **result))
+
+        if not self.search:
+            raise ValueError("Missing search")
+        token, fields, query, title = self.search
+        if (event["token"] != token or parse_search(fields, projects) != query
+                or (query.project and projects.get(query.project) != title)):
+            raise ValueError("Stale search")
+        if action == "review":
+            self.review = None
+            color = event["color"]
+            if color not in config.BASIC_COLORS:
+                raise ValueError("Unknown color")
+            draft = transfer(client, query, event, self.owner, set(workers))
+            if not future(draft["first_date"], event["start"], now):
+                raise ValueError("Expired slot")
+            names = [workers[e] for e in draft["employee_ids"]]
+            nonce = uuid4().hex
+            self.review = nonce, draft, color, names, event["start"]
+            return dict(review=dict(nonce=nonce, title=title, new=bool(query.custom_project),
+                                    day=draft["first_date"].strftime("%d/%m/%Y"), color=color,
+                                    start=draft["start_time"], end=draft["end_time"], names=names,
+                                    notes=draft["notes"], **draft["project_details"]))
+
+        if action != "save" or not self.review or event.get("nonce") != self.review[0]:
+            raise ValueError("Missing confirmation")
+        _, draft, color, names, start = self.review
+        self.review = self.search = None
+        if (not future(draft["first_date"], start, now)
+                or names != [workers.get(e) for e in draft["employee_ids"]]):
+            raise ValueError("Expired selection")
+        rows, project = batch(draft, color)
+        saved = save([], rows, project=project, extra_validation=partial(validate_draft, client, draft))
+        if not saved:
+            raise ValueError("Unconfirmed save")
+        self.done = True
+        return dict(saved=True)
+
+
+def launch(client, save, clock=local_now):
+    state = st.session_state
+    if not allowed(state) or not st.button("🤖 Προγραμματισμός από μήνυμα", key="message_planner_open"):
+        return
+    planner = Planner(state.current_user)
+    key = "message_planner_" + uuid4().hex
+    files = tuple(Path(__file__).with_suffix(ext) for ext in (".html", ".css", ".js"))
+    component = _component(files, tuple(f.stat().st_mtime_ns for f in files))
+    events = []
+
+    def receive():
+        events.append(st.session_state[key].get("request"))
+
+    @st.dialog("Προγραμματισμός από μήνυμα", width="large", on_dismiss="rerun")
+    def dialog():
+        if not allowed(state) or planner.owner != state.get("current_user"):
+            return
+        now = clock()
+        response = {}
+        event = events.pop(0) if events else None
+        if isinstance(event, dict):
+            response["response"] = event.get("request_id")
+            try:
+                response.update(planner.handle(event, state, client, save, now))
+            except AmbiguousProject:
+                response["error"] = "Υπάρχουν ομώνυμα έργα. Διάλεξε το σωστό από τη λίστα."
+            except Exception:
+                response["error"] = {
+                    "search": "Δεν ολοκληρώθηκε η αναζήτηση. Έλεγξε τα στοιχεία και δοκίμασε ξανά.",
+                    "save": "Δεν επιβεβαιώθηκε η καταχώρηση. Έλεγξε το Gantt πριν δοκιμάσεις ξανά.",
+                }.get(event.get("action"), "Δεν επιβεβαιώθηκε η διαθεσιμότητα. Κάνε νέα αναζήτηση.")
+        projects = [dict(id=p["id"], name=p["name"]) for p in state.projects]
+        component(key=key, on_request_change=receive,
+                  data=dict(today=now.date().isoformat(), projects=projects,
+                            colors=list(config.BASIC_COLORS), **response))
+        if planner.done and st.button("Επιστροφή στο Gantt", key=key + "_return", type="primary"):
+            st.rerun()
+
+    dialog()
