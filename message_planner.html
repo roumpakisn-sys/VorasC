@@ -1,0 +1,65 @@
+<div class="planner">
+<div id="status" role="status" hidden></div>
+<div class="layout" id="workspace">
+<div class="stack">
+<section class="panel">
+<div class="row"><h2><span class="num">1</span> Μήνυμα πελάτη</h2><button class="link" id="clear">Καθαρισμός</button></div>
+
+<textarea id="msg" maxlength="8000" rows="4" aria-label="Μήνυμα πελάτη" placeholder="Επικόλλησε εδώ το μήνυμα ή συμπλήρωσε τα πεδία από κάτω…"></textarea>
+<div class="actions"><small>Ανάλυση στη συσκευή σου, με κανόνες για ελληνικό κείμενο.</small><button class="primary" id="analyze">Ανάλυση μηνύματος →</button></div>
+</section>
+<section class="panel">
+<div class="row"><h2><span class="num">2</span> Έλεγχος στοιχείων</h2><span class="tag" id="quality"></span></div>
+<div class="note" role="status" id="feedback"></div>
+<form id="request">
+<div class="fields">
+<label class="wide">Υπάρχον έργο<select id="existing"><option value="">Νέα ονομασία</option></select></label>
+<label class="wide">Ονομασία έργου<input id="project" maxlength="200" required placeholder="Συμπλήρωσε έργο"></label>
+<label class="wide">Περιοχή / Διεύθυνση<input id="address" maxlength="240" placeholder="Προαιρετικά"></label>
+<label class="wide">Υπεύθυνος<input id="contact" maxlength="100" placeholder="Προαιρετικά"></label>
+<label class="wide">Τηλέφωνο<input type="tel" id="phone" maxlength="40" placeholder="Προαιρετικά"></label>
+<label>Άτομα<input required id="count" type="number" min="1" max="200"></label>
+<label>Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step=".25"></label>
+<label>Από<input required id="from" type="time"></label>
+<label>Έως<input required id="until" type="time"></label>
+<label class="wide">Αρχή επταημέρου<input id="first" type="date" required></label>
+<label class="wide">Συνεργείο<select id="type"><option value="prefer">Πρώτα εξωτερικοί</option><option value="only">Μόνο εξωτερικοί</option></select></label>
+<label class="wide">Χρώμα μπάρας<select id="color"></select></label>
+<label class="wide">Σημειώσεις<input id="notes" maxlength="1000" placeholder="Προαιρετικά"></label>
+<div class="all" id="days" role="group" aria-label="Ημέρες αναζήτησης"></div>
+</div>
+<small>Έως 8 ώρες εργασίας την ημέρα · 30′ κενό μεταξύ βαρδιών.</small>
+<button class="primary" type="submit" id="find">Εύρεση διαθέσιμων συνεργείων →</button>
+</form>
+</section>
+</div>
+<div class="stack">
+<section class="panel">
+<div class="row"><h2><span class="num">3</span> Προτεινόμενα ωράρια</h2><small id="resultCount" aria-live="polite"></small></div>
+<div id="blank" role="status"></div>
+<div id="results" hidden>
+<div class="choices" id="choices"></div>
+<p class="sub">Προτεραιότητα στο εξωτερικό συνεργείο και σε διαφορετικές ημέρες.</p>
+<label>Όλα τα διαθέσιμα ωράρια<select id="allSlots"></select></label>
+<div id="plan"><div class="row"><h3 id="dateLabel"></h3><div class="time"><button id="earlier" aria-label="15 λεπτά νωρίτερα">−15′</button><b id="time"></b><button id="later" aria-label="15 λεπτά αργότερα">+15′</button></div></div>
+<div class="gantt"><div class="axis" id="axis"></div><div class="lanes" id="lanes"><div class="focus"></div><div class="stripe"></div><div class="group"><div class="row"><strong id="title"></strong><b id="size"></b></div><div class="members" id="members"></div></div><div id="other"></div></div></div>
+<div class="legend"><span>Πρόταση</span><span>Προγραμματισμένες βάρδιες</span></div><p id="details"></p>
+<details id="crew"><summary>Αλλαγή εργαζομένων</summary><div id="pool"></div><button id="resetCrew">Επαναφορά πρότασης</button></details>
+</div>
+</div>
+</section>
+<section class="panel" id="response" hidden>
+<div class="row"><h2><span class="num">4</span> Απάντηση πελάτη</h2><button class="link" id="rewrite">Επαναφορά κειμένου</button></div>
+<textarea id="reply" rows="4" aria-label="Προσχέδιο απάντησης"></textarea>
+<div class="actions"><small id="copyInfo" role="status">Προσχέδιο για επεξεργασία. Δεν αποστέλλεται αυτόματα.</small><button class="primary" id="copy">Αντιγραφή απάντησης</button></div>
+</section>
+<section class="panel" id="final" hidden>
+<div class="row"><h2><span class="num">5</span> Τοποθέτηση στο Gantt</h2><button class="primary" id="review">Τελικός έλεγχος →</button></div>
+<div id="confirmation" hidden>
+<div id="summary" class="note"></div>
+<div class="actions"><button id="edit">Πίσω στην επεξεργασία</button><button id="save" class="primary">Καταχώρηση</button></div>
+</div>
+</section>
+</div>
+</div>
+</div>

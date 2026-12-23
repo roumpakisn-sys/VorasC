@@ -63,6 +63,46 @@ def serve(filename):
                 proc.wait()
 
 
+def check_messages(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url + "/?crew=large&message=1")
+        launch = page.get_by_role("button", name=re.compile("Προγραμματισμός από μήνυμα"))
+        launch.click(timeout=20000)
+        planner = page.get_by_role("dialog").locator(".planner")
+        message = planner.locator("#msg")
+        message.fill("Αύριο το πρωί 5 άτομα για καθαρισμό αποθήκης.")
+        planner.locator("#analyze").click()
+        expect(planner.locator("#feedback")).to_contain_text("διάρκεια")
+        expect(planner.locator("#review")).to_be_hidden()
+        message.fill("Σήμερα 09:00–14:00 για 4 ώρες, 5 άτομα.\nΈργο: Γραφεία\n"
+                     "Διεύθυνση: Οδός Δείγματος 12\nΥπεύθυνη: Ελένη\nΤηλ. 6900000000")
+        planner.locator("#analyze").click()
+        expect(planner.locator("#existing")).to_have_value("1")
+        expect(planner.locator("#size")).to_have_text("Ομάδα 5/5", timeout=15000)
+        expect(planner.locator("#members span")).to_have_count(5)
+        expect(planner.locator("#other .grey")).to_have_count(4)
+        expect(planner.locator("#save")).to_be_hidden()
+        planner.locator("#later").click()
+        expect(planner.locator("#reply")).to_have_value(re.compile("09:15–13:15"))
+        planner.locator("#review").click()
+        expect(planner.locator("#summary")).to_contain_text("Υπάρχον έργο · Γραφεία")
+        planner.locator("#contact").fill("Άννα")
+        expect(planner.locator("#save")).to_be_hidden()
+        planner.locator("#review").click()
+        expect(planner.locator("#summary")).to_contain_text("Άννα")
+        planner.locator("#save").click()
+        expect(planner.locator("#status")).to_contain_text("καταχωρήθηκε στο Gantt", timeout=15000)
+        expect(planner.locator("#save")).to_be_hidden()
+        page.keyboard.press("Escape")
+        expect(page.get_by_text("Δοκιμή · 5 · 09:15 · Υπεύθυνος έργου — Άννα")).to_have_count(1)
+        launch.click()
+        expect(message).to_have_value("")
+        expect(planner.locator("#confirmation")).to_be_hidden()
+    finally:
+        page.close()
+
+
 def check_finder(browser, url):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     try:
@@ -391,6 +431,7 @@ def main():
                 check_gantt(browser, url)
             with serve("finder_app.py") as url:
                 check_finder(browser, url)
+                check_messages(browser, url)
         finally:
             browser.close()
     print(f"Streamlit {streamlit.__version__}: all browser compatibility checks passed")

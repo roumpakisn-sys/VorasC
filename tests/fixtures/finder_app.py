@@ -1,5 +1,5 @@
 """Synthetic browser fixture for the HTML schedule finder. No database connection."""
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -35,6 +35,19 @@ blocked = date(2027, 1, 15)
 all_day = shift("", "06:00", "21:00", blocked)
 st.session_state.assignments_by_date[blocked] = [all_day]
 client.table.return_value.execute.return_value = SimpleNamespace(data=[all_day], count=1)
+if st.query_params.get("message"):
+    from message_planner import launch
+
+    def fake_save(before, rows, project, extra_validation):
+        assert not before and not extra_validation(rows, context)
+        st.session_state.setdefault("fake_saves", []).append(rows)
+        return rows
+
+    launch(client, fake_save, lambda: datetime(2027, 1, 11, 6))
+    for batch in st.session_state.get("fake_saves", []):
+        st.text(f"Δοκιμή · {len(batch)} · {batch[0]['startTime']} · {batch[0]['notes']}")
+    st.stop()
+
 with patch("streamlit.switch_page") as switch:
     render(client, DAY)
     if switch.called:

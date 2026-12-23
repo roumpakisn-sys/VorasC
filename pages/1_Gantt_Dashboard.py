@@ -194,6 +194,9 @@ visible_recurring_project_ids = gantt_filters.render_recurring_project_visibilit
     on_change=clear_bar_selection,
 )
 only_pending = placement_confirmation.render_filter(start_of_week, key="gantt_customer_pending_only")
+if is_full_admin and not presentation_mode and config.REVERSE_SCHEDULE_ENABLED:
+    import message_planner
+    message_planner.launch(utils.supabase, utils.save_assignment_batch)
 with st.container(key="gantt_tools"):
     with st.container(key="gantt_tool_row"):
         tool_count = 2 if presentation_mode else (6 if is_full_admin else 4)
