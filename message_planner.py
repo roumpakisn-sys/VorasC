@@ -155,5 +155,7 @@ def launch(client, save, clock=local_now):
         component(key=key, on_request_change=receive,
                   data=dict(today=now.date().isoformat(), projects=projects,
                             colors=list(config.BASIC_COLORS), **response))
+        if planner.done and st.button("Επιστροφή στο Gantt", key=key + "_return", type="primary"):
+            st.rerun()
 
     dialog()
