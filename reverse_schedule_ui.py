@@ -1,7 +1,8 @@
 """HTML crew finder. Keep editable UI state on screen, validate every handoff in Python."""
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from hashlib import sha256
+from itertools import chain
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ import streamlit as st
 
 from availability_rules import mins
 from placement_details import normalize as normalize_details
+from replacement_engine import interval, is_cancelled
 from reverse_schedule import Search, draft, find_slots, snapshot
 
 KEY = "staff_finder"
@@ -72,9 +74,44 @@ def parse_search(fields, projects):
                   mins(fields["from"]), mins(fields["until"]), fields["gap"], fields["limit"], custom)
 
 
-def overview(query, slots):
+def daily_schedule(days, context, projects, state):
+    """Combine the search snapshot with Gantt rows outside its employee scope."""
+    groups = {day: {} for day in days}
+    covered = set(context["employee_ids"])
+    employees = {str(e["id"]): e.get("name") for e in state.employees}
+    titles = {str(key): name for key, name in projects.items()}
+    fresh = context["assignments"]
+    seen = {str(row["id"]) for row in fresh if row.get("id")}
+    by_date = state.get("assignments_by_date", {})
+    dates = set(days) | {day - timedelta(days=1) for day in days}
+    extra = (row for day in dates for row in by_date.get(day, ())
+             if str(row.get("employeeId") or "") not in covered and str(row.get("id")) not in seen)
+    for row in chain(fresh, extra):
+        span = None if is_cancelled(row) else interval(row)
+        if not span:
+            continue
+        start, end = span
+        project = str(row.get("projectId") or "")
+        worker = str(row.get("employeeId") or "")
+        for day in {start.date(), end.date()} & groups.keys():
+            midnight = datetime.combine(day, time.min)
+            a = max(0, (start - midnight) // timedelta(minutes=1))
+            b = min(1440, (end - midnight) // timedelta(minutes=1))
+            if a >= b:
+                continue
+            group = groups[day].setdefault((a, b, project), dict(
+                start=a, end=b, title=titles.get(project) or "Άγνωστο έργο", names=[], vacant=0))
+            if worker:
+                group["names"].append(employees.get(worker) or "Εργαζόμενος")
+            else:
+                group["vacant"] += 1
+    return {day: [items[key] for key in sorted(items)] for day, items in groups.items()}
+
+
+def overview(query, slots, schedule):
     """Send only display fields and indexes. Omitted starts conflict with the project."""
-    days = {day: {"date": day.isoformat(), "slots": [], "work": {}} for day in query.days}
+    days = {day: {"date": day.isoformat(), "slots": [], "work": {}, "schedule": schedule[day]}
+            for day in query.days}
     people = {}
     for slot in slots:
         day = days[slot.day]
@@ -125,10 +162,12 @@ def render(client, today):
     if isinstance(event, dict) and event.get("action") == "search":
         try:
             query = parse_search(event["fields"], projects)
-            slots = find_slots(query, *snapshot(client, query, ids))
+            context, project_rows = snapshot(client, query, ids)
+            slots = find_slots(query, context, project_rows)
+            schedule = daily_schedule(query.days, context, projects, state)
             payload = dict(token=uuid4().hex, fields=event["fields"],
                            title=query.custom_project or projects[query.project],
-                           new_project=bool(query.custom_project), **overview(query, slots))
+                           new_project=bool(query.custom_project), **overview(query, slots, schedule))
             saved = dict(owner=owner, query=query, payload=payload)
             state.rf_result = saved
         except AmbiguousProject:

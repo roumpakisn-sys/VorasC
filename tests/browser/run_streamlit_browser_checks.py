@@ -91,7 +91,21 @@ def check_finder(browser, url):
         expect(team).to_contain_text("08:00–12:00")
         expect(members).to_have_count(3)
         expect(workers).to_have_count(0)
+        shifts = page.locator(".chart .day-shift")
+        expect(shifts).to_have_count(4)
+        expect(page.locator(".chart .day-track")).to_have_count(2)
+        expect(page.locator(".shift-info")).to_contain_text("Στο προτεινόμενο ωράριο: 1")
+        office = shifts.filter(has_text="Γραφεία")
+        office.click()
+        expect(page.locator(".shift-info")).to_contain_text("14:00–16:00 · Γραφεία · Άτομο 3")
+        expect(members).to_have_count(3)
+        page.locator(".weekrow .day").nth(1).click()
+        expect(shifts).to_have_count(0)
+        expect(page.locator(".shift-info")).to_contain_text("Δεν υπάρχουν άλλες βάρδιες")
+        page.locator(".weekrow .day").first.click()
+        expect(shifts).to_have_count(4)
         page.locator(".gantt-modes .individual").click()
+        expect(shifts).to_have_count(0)
         expect(page.locator(".chart .project-row")).to_contain_text("Κτίριο Β")
         expect(project).to_have_attribute("title", re.compile("08:00–12:00"))
         expect(workers).to_have_count(3)
@@ -157,8 +171,9 @@ def check_finder(browser, url):
         page.locator(".finder .reset").click()
         expect(team).to_contain_text("12:30–16:30")
         expect(members).to_have_count(5)
-        expect(page.locator(".chart .ticks")).to_contain_text("11:00")
-        expect(page.locator(".chart .ticks")).to_contain_text("18:00")
+        expect(page.locator(".chart .ticks")).to_contain_text("06:00")
+        expect(page.locator(".chart .ticks")).to_contain_text("22:00")
+        expect(page.locator(".shift-info")).to_contain_text("Στο προτεινόμενο ωράριο: 2")
         page.locator(".gantt-steps .whole-day").click()
         expect(page.locator(".chart .ticks")).to_contain_text("24:00")
 
@@ -167,6 +182,9 @@ def check_finder(browser, url):
             stripe = team.locator(".team-time").bounding_box()
             assert abs(stripe["x"] - lane["x"] - lane["width"] * 12.5/24) < 1
             assert abs(stripe["width"] - lane["width"] * 4/24) < 1
+            grey = office.bounding_box()
+            assert abs(grey["x"] - lane["x"] - lane["width"] * 14/24) < 1
+            assert abs(grey["width"] - lane["width"] * 2/24) < 1
             assert all(member.is_visible() for member in members.all())
             assert page.locator(".chart").evaluate("el => el.scrollWidth <= el.clientWidth")
 
@@ -194,6 +212,14 @@ def check_finder(browser, url):
         expect(team).to_have_count(1)
         expect(members).to_have_count(7)
         expect(workers).to_have_count(0)
+        expect(send).to_be_enabled()
+        page.locator(".weekrow .day").last.click()
+        expect(team).to_have_count(0)
+        expect(shifts).to_have_count(1)
+        expect(send).not_to_be_visible()
+        page.locator(".weekrow .day").first.click()
+        expect(members).to_have_count(7)
+        expect(shifts).to_have_count(4)
         expect(send).to_be_enabled()
     finally:
         page.close()
