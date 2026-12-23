@@ -26,7 +26,6 @@ import placement_details
 import placement_company
 import placement_confirmation
 import placement_hours
-import placement_text
 import periodic_visits
 import gantt_staff_transfer
 from gantt_helpers import normalize_id_list, clean_conflict_leave_notes, get_local_today

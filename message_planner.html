@@ -1,11 +1,21 @@
-<div class="planner">
+<dialog class="planner" aria-labelledby="planner-title">
+<header class="row modal-head">
+<div class="row">
+<span class="modal-icon" aria-hidden="true">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M6 17v4l4-4M6 8h8M6 12h3"/><circle cx="17" cy="16" r="5"/><path d="M17 13.5V16l1.5 1"/></svg>
+</span>
+<h1 id="planner-title">Προγραμματισμός από μήνυμα</h1>
+</div>
+<button type="button" id="dismiss" aria-label="Κλείσιμο παραθύρου" title="Κλείσιμο (Esc)">×</button>
+</header>
+<div class="modal-content">
 <div id="status" role="status" hidden></div>
 <div class="layout" id="workspace">
 <div class="stack">
 <section class="panel">
 <div class="row"><h2><span class="num">1</span> Μήνυμα πελάτη</h2><button class="link" id="clear">Καθαρισμός</button></div>
 
-<textarea id="msg" maxlength="8000" rows="4" aria-label="Μήνυμα πελάτη" placeholder="Επικόλλησε εδώ το μήνυμα ή συμπλήρωσε τα πεδία από κάτω…"></textarea>
+<textarea id="msg" autofocus maxlength="8000" rows="4" aria-label="Μήνυμα πελάτη" placeholder="Επικόλλησε εδώ το μήνυμα ή συμπλήρωσε τα πεδία από κάτω…"></textarea>
 <div class="actions"><small>Ανάλυση στη συσκευή σου, με κανόνες για ελληνικό κείμενο.</small><button class="primary" id="analyze">Ανάλυση μηνύματος →</button></div>
 </section>
 <section class="panel">
@@ -59,7 +69,9 @@
 <div id="summary" class="note"></div>
 <div class="actions"><button id="edit">Πίσω στην επεξεργασία</button><button id="save" class="primary">Καταχώρηση</button></div>
 </div>
+<button type="button" class="primary" id="return" hidden>Επιστροφή στο Gantt</button>
 </section>
 </div>
 </div>
 </div>
+</dialog>

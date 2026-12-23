@@ -122,24 +122,41 @@ class Planner:
 
 def launch(client, save, clock=local_now):
     state = st.session_state
-    if not allowed(state) or not st.button("🤖 Προγραμματισμός από μήνυμα", key="message_planner_open"):
+    if not allowed(state):
         return
-    planner = Planner(state.current_user)
-    key = "message_planner_" + uuid4().hex
-    files = tuple(Path(__file__).with_suffix(ext) for ext in (".html", ".css", ".js"))
-    component = _component(files, tuple(f.stat().st_mtime_ns for f in files))
+    planner = key = None
     events = []
 
-    def receive():
-        events.append(st.session_state[key].get("request"))
+    def receive(widget):
+        if widget == key:
+            events.append(st.session_state[widget].get("request"))
 
-    @st.dialog("Προγραμματισμός από μήνυμα", width="large", on_dismiss="rerun")
-    def dialog():
-        if not allowed(state) or planner.owner != state.get("current_user"):
+    # Keep open, search and dismiss local to the fragment. Only a confirmed
+    # placement requires the whole dashboard to refresh when leaving.
+    @st.fragment
+    def render():
+        nonlocal planner, key
+        if not allowed(state):
+            return
+        if st.button("🤖 Προγραμματισμός από μήνυμα", key="message_planner_open"):
+            events.clear()
+            planner = Planner(state.current_user)
+            key = "message_planner_" + uuid4().hex
+        if not planner or planner.owner != state.get("current_user"):
             return
         now = clock()
         response = {}
         event = events.pop(0) if events else None
+        if isinstance(event, dict) and event.get("action") == "close":
+            saved = planner.done
+            planner = key = None
+            events.clear()
+            if saved:
+                st.rerun()
+            return
+        # A placeholder would unmount the HTML dialog during a slow lookup.
+        # Reserve a stable position ahead of any notices emitted by save().
+        slot = st.container()
         if isinstance(event, dict):
             response["response"] = event.get("request_id")
             try:
@@ -152,10 +169,11 @@ def launch(client, save, clock=local_now):
                     "save": "Δεν επιβεβαιώθηκε η καταχώρηση. Έλεγξε το Gantt πριν δοκιμάσεις ξανά.",
                 }.get(event.get("action"), "Δεν επιβεβαιώθηκε η διαθεσιμότητα. Κάνε νέα αναζήτηση.")
         projects = [dict(id=p["id"], name=p["name"]) for p in state.projects]
-        component(key=key, on_request_change=receive,
-                  data=dict(today=now.date().isoformat(), projects=projects,
-                            colors=list(config.BASIC_COLORS), **response))
-        if planner.done and st.button("Επιστροφή στο Gantt", key=key + "_return", type="primary"):
-            st.rerun()
+        files = tuple(Path(__file__).with_suffix(ext) for ext in (".html", ".css", ".js"))
+        component = _component(files, tuple(f.stat().st_mtime_ns for f in files))
+        with slot:
+            component(key=key, on_request_change=partial(receive, key),
+                      data=dict(today=now.date().isoformat(), projects=projects,
+                                colors=list(config.BASIC_COLORS), **response))
 
-    dialog()
+    render()

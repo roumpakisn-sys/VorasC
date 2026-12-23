@@ -69,7 +69,10 @@ def check_messages(browser, url):
         page.goto(url + "/?crew=large&message=1")
         launch = page.get_by_role("button", name=re.compile("Προγραμματισμός από μήνυμα"))
         launch.click(timeout=20000)
-        planner = page.get_by_role("dialog").locator(".planner")
+        planner = page.locator("dialog.planner")
+        expect(planner).to_be_visible(timeout=15000)
+        assert planner.evaluate("d => d.matches(':modal') && getComputedStyle(d).animationName === 'planner-in'")
+        assert planner.evaluate("d => getComputedStyle(d, '::backdrop').animationName === 'planner-in'")
         message = planner.locator("#msg")
         message.fill("Αύριο το πρωί 5 άτομα για καθαρισμό αποθήκης.")
         planner.locator("#analyze").click()
@@ -100,6 +103,25 @@ def check_messages(browser, url):
         launch.click()
         expect(message).to_have_value("")
         expect(planner.locator("#confirmation")).to_be_hidden()
+        planner.evaluate("""d => {
+            d.addEventListener('animationend', e => {
+                if (e.animationName === 'planner-out' && !e.pseudoElement) window.plannerFaded = true;
+            });
+        }""")
+        planner.get_by_role("button", name="Κλείσιμο παραθύρου").click()
+        expect(planner).to_have_count(0)
+        assert page.evaluate("window.plannerFaded")
+        launch.click()
+        expect(message).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(planner).to_have_count(0)
+        page.emulate_media(reduced_motion="reduce")
+        launch.click()
+        expect(planner).to_be_visible()
+        assert planner.evaluate("d => getComputedStyle(d).animationName === 'none'")
+        page.mouse.click(2, 2)
+        expect(planner).to_have_count(0)
+        expect(page.get_by_text("Δοκιμή · 5 · 09:15")).to_have_count(1)
     finally:
         page.close()
 

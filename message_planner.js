@@ -3,6 +3,33 @@ const instances = new WeakMap();
 function mount(root) {
 const $ = id => root.querySelector('#'+id);
 let today, projects, send, pending, nonce, token, people, staff, timer;
+let closing=false;
+
+function dismiss(){
+ if(closing || $('dismiss').disabled || !root.open)return;
+ closing=true;
+ clearTimeout(timer);
+ root.classList.add('closing');
+ // Keep the native modal and its backdrop mounted through the last frame.
+ const finish=()=>{
+  if(!root.open)return;
+  root.close();
+  send('request',{action:'close'});
+ };
+ const fade=root.getAnimations().find(a=>a.animationName==='planner-out');
+ if(fade)fade.finished.then(finish,finish);
+ else finish(); // reduced motion
+}
+$('dismiss').onclick=$('return').onclick=dismiss;
+root.oncancel=event=>{event.preventDefault();dismiss()};
+let outside=false;
+function onBackdrop(event){
+ const box=root.getBoundingClientRect();
+ return event.target===root && (event.clientX<box.left || event.clientX>box.right ||
+  event.clientY<box.top || event.clientY>box.bottom);
+}
+root.onpointerdown=event=>{outside=onBackdrop(event)};
+root.onclick=event=>{if(outside && onBackdrop(event))dismiss();outside=false};
 const external = i => staff[i].external;
 function tag(name,value,cls=''){const e=document.createElement(name);e.className=cls;e.textContent=value;return e}
 function btn(label,fn,cls=''){const b=tag('button',label,cls);b.type='button';b.onclick=fn;return b}
@@ -158,12 +185,14 @@ function status(message,warn=false){
  if(message)$('status').scrollIntoView({block:'nearest'});
 }
 function dispatch(action, payload){
- if(pending)return;
+ if(pending||closing)return;
  pending=crypto.randomUUID();
+ $('dismiss').disabled=action==='save';
  $('workspace').inert=true;
  status({search:'Αναζήτηση διαθέσιμων συνεργείων…', review:'Έλεγχος διαθεσιμότητας…',save:'Καταχώρηση στο Gantt…'}[action]);
  timer=setTimeout(()=>{
   if(action==='save'){
+   $('dismiss').disabled=false;
    status('Η επιβεβαίωση καθυστερεί. Έλεγξε το Gantt πριν επιχειρήσεις άλλη καταχώρηση.',true);
   }else{
    pending=null;
@@ -314,6 +343,7 @@ function showReview(r){
 $('save').onclick=()=>{if(nonce)dispatch('save',{token,nonce})};
 
 return component=>{
+ if(closing)return;
  const data=component.data;
  send=component.setTriggerValue;
  if(!today){
@@ -328,10 +358,12 @@ return component=>{
   });
   $('color').replaceChildren(...data.colors.map(c=>new Option(c,c)));
   clear();
+  root.showModal();
  }
  if(!pending||data.response!==pending)return;
  clearTimeout(timer);
  pending=null;
+ $('dismiss').disabled=false;
  $('workspace').inert=false;
  status('');
  if(data.error){
@@ -345,6 +377,7 @@ return component=>{
   $('results').parentElement.hidden=true;
   $('workspace').style.gridTemplateColumns='1fr';
   $('review').hidden=$('edit').hidden=$('save').hidden=true;
+  $('return').hidden=false;
   status('Η εργασία καταχωρήθηκε στο Gantt. Κλείσε το παράθυρο για να δεις το ενημερωμένο πρόγραμμα.');
  }
 };
