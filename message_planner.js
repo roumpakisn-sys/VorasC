@@ -42,6 +42,7 @@ const dayName=d=>week[dow(d)]+' '+short(d), fold=matchingText;
 const clock=m=>pad(Math.floor(m/60))+':'+pad(m%60), mins=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
 const span=s=>clock(s.a)+'–'+clock(s.b);
 let days=[], options=[], slots=[], active, chosen=[], request;
+let exactStart=false;
 const keys=['project','address','phone','contact','count','hours','from','until','first','notes'];
 const edited=new Set();
 const setPressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
@@ -70,6 +71,14 @@ function paintDays(){
   b.append(tag('span',short(date)));setPressed(b,days.includes(i));$('days').append(b);
  }
 }
+function fillEndFromDuration(){
+ if(!exactStart || edited.has('until'))return;
+ const start=$('from').value;
+ const hours=$('hours');
+ const end=start && hours.value && hours.validity.valid
+  ? mins(start)+Math.round(Number(hours.value)*60) : null;
+ $('until').value=end!=null && end<1440 ? clock(end) : '';
+}
 function analyze(){
  const raw=$('msg').value;
  if(!raw.trim()){
@@ -83,6 +92,8 @@ function analyze(){
  for(const key of keys){
   if(!edited.has(key))$(key).value=result[key] ?? '';
  }
+ exactStart=result.exactStart;
+ fillEndFromDuration();
  if(!edited.has('project') && !edited.has('existing')){
   $('existing').value=result.index == null ? '' : String(result.index);
  }
@@ -122,6 +133,7 @@ $('analyze').onclick=analyze;
 $('first').onchange=()=>{days=$('first').value?[0]:[];paintDays();invalidate()};
 $('request').oninput=e=>{
  edited.add(e.target.id);
+ if(e.target.id==='from'||e.target.id==='hours')fillEndFromDuration();
  if(['color','contact','phone','notes'].includes(e.target.id)){cancelReview();return}
  invalidate();mark('Έλεγξε τα στοιχεία και κάνε νέα αναζήτηση.')
 };
@@ -133,6 +145,7 @@ $('msg').oninput=()=>{
 };
 function clear(){
  edited.clear();
+ exactStart=false;
  $('msg').value='';
  $('request').reset();
  $('color').value='Πορτοκαλί';

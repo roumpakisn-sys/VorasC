@@ -57,7 +57,11 @@ if st.query_params.get("message"):
         st.session_state.setdefault("fake_saves", []).append(rows)
         return rows
 
-    launch(client, fake_save, lambda: datetime(2027, 1, 11, 6))
+    today = (datetime(2026, 12, 24, 6) if st.query_params.get("message") == "past"
+             else datetime(2027, 1, 11, 6))
+    if st.query_params.get("message") == "past":
+        st.session_state.projects.append(dict(id="eko", name="ΕΚΟ Γεωργικής Σχολής"))
+    launch(client, fake_save, lambda: today)
     for batch in st.session_state.get("fake_saves", []):
         st.text(f"Δοκιμή · {len(batch)} · {batch[0]['startTime']} · {batch[0]['notes']}")
     st.stop()
