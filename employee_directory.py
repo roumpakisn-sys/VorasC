@@ -11,6 +11,7 @@ _FIELDS = ("name", "position", "phone", "id_number", "status", "is_external_crew
 _TEXT_FIELDS = ("first_name", "last_name", "position", "phone", "id_number", "status")
 _POSITIONS = ("ΕΡΓΑΤΗΣ", "ΕΠΟΠΤΗΣ", "ΟΔΗΓΟΣ")
 _STATUSES = ("Ενεργός", "Ανενεργός")
+_STATUS_CHANGES = {"deactivate": "Ανενεργός", "reactivate": "Ενεργός"}
 _COMPONENT_KEY = "employee_directory_component"
 _RESPONSE_KEY = "employee_directory_response"
 
@@ -88,8 +89,10 @@ def save_employee(client, request):
         raise EmployeeSaveError("Η βάση δεν είναι διαθέσιμη. Τα στοιχεία σου παραμένουν στη φόρμα.")
     operation = request.get("operation")
     employee_id = request.get("employee_id")
-    if operation not in ("add", "edit") or not isinstance(employee_id, str) or not employee_id:
+    if operation not in ("add", "edit", *_STATUS_CHANGES) or not isinstance(employee_id, str) or not employee_id:
         raise EmployeeSaveError("Έλεγξε την επιλογή υπαλλήλου.")
+    if operation in _STATUS_CHANGES and request.get("confirmed") is not True:
+        raise EmployeeSaveError("Επιβεβαίωσε την αλλαγή κατάστασης.")
     if operation == "add":
         try:
             employee_id = str(UUID(employee_id))
@@ -97,18 +100,23 @@ def save_employee(client, request):
             raise EmployeeSaveError("Άνοιξε ξανά τη φόρμα προσθήκης.") from exc
 
     before = _find_employee(client, employee_id)
-    if operation == "edit" and before is None:
+    if operation != "add" and before is None:
         raise EmployeeSaveError("Ο υπάλληλος δεν είναι πλέον διαθέσιμος.")
-    values = _values(request, before)
+    if operation in _STATUS_CHANGES:
+        # Never rewrite contact details or delete the employee and linked history.
+        values = {"status": _STATUS_CHANGES[operation]}
+    else:
+        values = _values(request, before)
     expected = dict(values, id=employee_id)
     if _matches(before, expected):
         return before, before
-    if operation == "edit" and request.get("version") != _version(before):
+    if operation != "add" and request.get("version") != _version(before):
         raise EmployeeSaveError("Τα στοιχεία έχουν αλλάξει. Άνοιξε ξανά την καρτέλα του υπαλλήλου.")
     if operation == "add" and before is not None:
         raise EmployeeSaveError("Η αρχική προσθήκη έχει ήδη αποθηκευτεί. Επίλεξε τον υπάλληλο για επεξεργασία.")
 
-    _check_duplicates(client, employee_id, values)
+    if operation not in _STATUS_CHANGES:
+        _check_duplicates(client, employee_id, values)
     if before is None:
         query = client.table("employees").insert(dict(values, id=employee_id))
     else:
@@ -146,7 +154,9 @@ def _on_save():
     if request_id == state.get("employee_directory_last_request"):
         return
     state.employee_directory_last_request = request_id
-    response = {"request_id": request_id, "query": request.get("query", "")}
+    operation = request.get("operation")
+    response = {"request_id": request_id, "query": request.get("query", ""),
+                "operation": operation, "inactive": request.get("inactive") is True}
 
     try:
         saved, before = save_employee(utils.supabase, request)
@@ -162,24 +172,38 @@ def _on_save():
                       {"type": "update", "table": "employees", "old_records": [before], "new_records": [saved]})
             utils.add_transaction([action])
             utils.touch_app_sync_state()
-            utils.log_activity("ΠΡΟΣΘΗΚΗ" if before is None else "ΕΝΗΜΕΡΩΣΗ", "employees", saved["name"])
+            action_name = {"deactivate": "ΑΠΕΝΕΡΓΟΠΟΙΗΣΗ", "reactivate": "ΕΠΑΝΕΝΕΡΓΟΠΟΙΗΣΗ"}
+            utils.log_activity(action_name.get(operation, "ΠΡΟΣΘΗΚΗ" if before is None else "ΕΝΗΜΕΡΩΣΗ"),
+                               "employees", saved["name"])
+        if saved.get("status") == "Ανενεργός":
+            state.pop("rf_result", None)
         utils.mark_data_changed()
         utils.rebuild_schedule_indexes()
         state.skip_remote_sync_once = True
-        response.update(employee_id=employee_id, message="Τα στοιχεία αποθηκεύτηκαν.")
+        if operation == "deactivate":
+            message = f"{saved['name']} · Αφαιρέθηκε από τους ενεργούς. Το ιστορικό διατηρήθηκε."
+        elif operation == "reactivate":
+            message = f"{saved['name']} · Επανήλθε στο ευρετήριο και στις διαθέσιμες επιλογές."
+        else:
+            message = "Τα στοιχεία αποθηκεύτηκαν."
+        response.update(employee_id=employee_id, message=message)
     state[_RESPONSE_KEY] = response
 
 
-@lru_cache(maxsize=1)
 def _component():
+    source = Path(__file__)
+    files = tuple(source.with_suffix(ext) for ext in (".html", ".css", ".js"))
+    return _register(files, tuple(f.stat().st_mtime_ns for f in files))
+
+
+@lru_cache(maxsize=1)
+def _register(files, stamps):
     import streamlit as st
 
-    source = Path(__file__)
+    html, css, js = (file.read_text(encoding="utf-8") for file in files)
+    version = hashlib.sha256("\0".join((html, css, js)).encode()).hexdigest()[:16]
     return st.components.v2.component(
-        "staff_employee_directory",
-        html=source.with_suffix(".html").read_text(encoding="utf-8"),
-        css=source.with_suffix(".css").read_text(encoding="utf-8"),
-        js=source.with_suffix(".js").read_text(encoding="utf-8"),
+        f"staff_employee_directory_{version}", html=html, css=css, js=js,
     )
 
 

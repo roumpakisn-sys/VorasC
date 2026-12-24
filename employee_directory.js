@@ -37,6 +37,10 @@ function mount(root) {
   const form = root.querySelector("#employee-form");
   const notice = root.querySelector("#employee-notice");
   const addButton = root.querySelector("#employee-add");
+  const activeButton = root.querySelector("#employee-active");
+  const inactiveButton = root.querySelector("#employee-inactive");
+  const isInactive = employee => employee.status === "Ανενεργός";
+  let inactive = false;
   const cancel = root.querySelector("#employee-cancel");
   const submit = form.querySelector('button[type="submit"]');
   const fieldset = form.querySelector("fieldset");
@@ -55,6 +59,37 @@ function mount(root) {
     notice.textContent = text;
     notice.hidden = !text;
     notice.classList.toggle("notice-error", error);
+  }
+
+  function confirmStatus(selected, actions) {
+    if (pending) return;
+    message();
+    const restore = isInactive(selected);
+    const box = element("div", "", "status-confirm");
+    const title = element("strong", (restore ? "Επαναφορά" : "Αφαίρεση") + " · " + selected.name);
+    const info = element("p", restore
+      ? "Ο υπάλληλος θα εμφανίζεται ξανά στους ενεργούς και θα μπορεί να προτείνεται για νέες εργασίες."
+      : "Ο υπάλληλος θα γίνει ανενεργός και θα πάψει να προτείνεται για νέες εργασίες. Η καρτέλα, οι βάρδιες και οι άδειες παραμένουν. Μπορείς να τον επαναφέρεις από τους «Ανενεργούς».");
+    const controls = element("div", "", "profile-actions");
+    const back = element("button", "Ακύρωση", "action");
+    const confirm = element("button", restore ? "Επιβεβαίωση επαναφοράς" : "Απενεργοποίηση",
+      restore ? "action primary" : "action remove confirm");
+    back.type = confirm.type = "button";
+    back.onclick = () => {
+      box.replaceWith(actions);
+      actions.lastElementChild.focus();
+    };
+    confirm.onclick = () => {
+      if (pending || selected.id !== selectedId) return;
+      sendRequest({
+        operation: restore ? "reactivate" : "deactivate",
+        employee_id: selected.id, version: selected.version, confirmed: true,
+      });
+    };
+    controls.append(back, confirm);
+    box.append(title, info, controls);
+    actions.replaceWith(box);
+    back.focus();
   }
 
   function showProfile() {
@@ -90,7 +125,13 @@ function mount(root) {
     const edit = element("button", "Επεξεργασία στοιχείων", "action");
     edit.type = "button";
     edit.onclick = () => openEditor(selected);
-    actions.append(edit);
+    const restore = isInactive(selected);
+    const change = element("button", restore ? "Επαναφορά στο ευρετήριο" : "Διαγραφή από ευρετήριο",
+      restore ? "action primary" : "action remove");
+    change.type = "button";
+    edit.disabled = change.disabled = pending;
+    change.onclick = () => confirmStatus(selected, actions);
+    actions.append(edit, change);
     profile.replaceChildren(header, details, actions);
   }
 
@@ -115,6 +156,7 @@ function mount(root) {
     setOptions(inputs.status, statuses, values.status ?? statuses[0]);
     inputs.is_external_crew.checked = Boolean(values.is_external_crew);
     form.hidden = false;
+    activeButton.disabled = inactiveButton.disabled = true;
     showProfile();
   }
 
@@ -146,7 +188,10 @@ function mount(root) {
 
   function renderResults() {
     const search = query.value.trim();
-    const matches = employees.filter(employee => matchesSearch(employee, search));
+    activeButton.setAttribute("aria-pressed", String(!inactive));
+    inactiveButton.setAttribute("aria-pressed", String(inactive));
+    activeButton.disabled = inactiveButton.disabled = pending || !form.hidden;
+    const matches = employees.filter(employee => isInactive(employee) === inactive && matchesSearch(employee, search));
     if (form.hidden && !matches.some(employee => employee.id === selectedId)) {
       selectedId = null;
     }
@@ -174,7 +219,8 @@ function mount(root) {
     }
     results.replaceChildren(items);
     results.hidden = matches.length === 0;
-    count.textContent = matches.length ? "Αποτελέσματα: " + matches.length : "Δεν βρέθηκαν υπάλληλοι.";
+    count.textContent = matches.length ? "Αποτελέσματα: " + matches.length
+      : inactive ? "Δεν βρέθηκαν ανενεργοί υπάλληλοι." : "Δεν βρέθηκαν ενεργοί υπάλληλοι.";
     showProfile();
   }
 
@@ -184,6 +230,15 @@ function mount(root) {
     submit.textContent = value ? "Αποθήκευση…" : "Αποθήκευση";
   }
 
+  function filterByStatus(showInactive) {
+    if (pending || !form.hidden || inactive === showInactive) return;
+    inactive = showInactive;
+    selectedId = null;
+    message();
+    renderResults();
+  }
+  activeButton.onclick = () => filterByStatus(false);
+  inactiveButton.onclick = () => filterByStatus(true);
   query.oninput = () => {
     if (form.hidden) message();
     renderResults();
@@ -194,19 +249,22 @@ function mount(root) {
     closeEditor();
     renderResults();
   };
+  function sendRequest(payload) {
+    setPending(true);
+    message("Αποθήκευση…");
+    renderResults();
+    window.dispatchEvent(new CustomEvent("staff-app-save"));
+    setTriggerValue("save", {
+      ...payload, request_id: crypto.randomUUID(), query: query.value, inactive,
+    });
+  }
   form.onsubmit = event => {
     event.preventDefault();
     if (pending || !draftTarget) return;
     const values = Object.fromEntries(fields.map(name => [
       name, name === "is_external_crew" ? inputs[name].checked : inputs[name].value,
     ]));
-    setPending(true);
-    message("Αποθήκευση…");
-    renderResults();
-    window.dispatchEvent(new CustomEvent("staff-app-save"));
-    setTriggerValue("save", {
-      ...draftTarget, request_id: crypto.randomUUID(), query: query.value, fields: values,
-    });
+    sendRequest({ ...draftTarget, fields: values });
   };
 
   return component => {
@@ -224,14 +282,21 @@ function mount(root) {
       seenResponse = response.request_id;
       setPending(false);
       query.value = response.query;
+      inactive = response.inactive;
       if (response.error) {
         const { operation, employee_id, version, fields: draft } = response.draft;
-        selectedId = operation === "edit" ? employee_id : null;
-        fillEditor({ operation, employee_id, version }, draft);
+        selectedId = operation === "add" ? null : employee_id;
+        if (operation === "add" || operation === "edit") {
+          fillEditor({ operation, employee_id, version }, draft);
+        } else {
+          closeEditor();
+        }
         message(response.error, true);
       } else {
-        selectedId = response.employee_id;
+        if (response.operation === "deactivate" || response.operation === "reactivate") inactive = false;
+        selectedId = response.operation === "deactivate" ? null : response.employee_id;
         const selected = employees.find(employee => employee.id === selectedId);
+        if (selected) inactive = isInactive(selected);
         if (selected && !matchesSearch(selected, query.value.trim())) query.value = "";
         closeEditor();
         message(response.message);
