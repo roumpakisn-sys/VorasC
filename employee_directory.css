@@ -207,3 +207,15 @@ button:disabled { cursor: wait; opacity: 0.65; }
 .editor-fields input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--accent); }
 .notice { margin: 0; padding: 10px 12px; color: var(--active-ink); background: var(--active); }
 .notice-error { color: var(--ink); background: var(--surface); border-top: 1px solid var(--line); }
+.status-filter { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); }
+.status-filter button { width: auto; font-size: 13px; font-weight: 650; color: var(--muted); }
+.status-filter button[aria-pressed="true"] { color: var(--accent); box-shadow: none; }
+.directory { --danger: #a52736; --danger-wash: #fff3f4; }
+@media (prefers-color-scheme: dark) {
+  .directory { --danger: #ffb4bc; --danger-wash: #422831; }
+}
+button.action.remove { color: var(--danger); background: var(--danger-wash); border-color: currentColor; }
+button.action.remove:hover, button.action.remove.confirm { background: var(--danger); color: var(--canvas); }
+.status-confirm { margin: 0 12px 12px; padding: 12px; border-radius: 10px; background: var(--surface); }
+.status-confirm p { margin: 5px 0 12px; font-size: 13px; }
+.status-confirm .profile-actions { padding: 0; }

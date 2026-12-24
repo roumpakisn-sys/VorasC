@@ -65,6 +65,70 @@ class DirectoryTests(unittest.TestCase):
             directory.save_employee(self.client, request("edit", PERSON["id"], phone="6900000003"))
         self.table.update.assert_not_called()
 
+    def test_deactivate_restore_and_retry_only_change_status(self):
+        inactive = dict(PERSON, status="Ανενεργός")
+        query = self.table.update.return_value
+        query.eq.return_value = query
+        for operation, before, after in [("deactivate", PERSON, inactive), ("reactivate", inactive, PERSON)]:
+            with self.subTest(operation=operation):
+                self.table.reset_mock()
+                self.read.return_value.data = [before]
+                query.execute.return_value.data = [after]
+                payload = dict(operation=operation, employee_id=before["id"], confirmed=True,
+                               version=directory._version(before), fields={"phone": "ignore"})
+                self.assertEqual(directory.save_employee(self.client, payload), (after, before))
+                self.read.return_value.data = [after]
+                self.assertEqual(directory.save_employee(self.client, payload), (after, after))
+                self.table.update.assert_called_once_with({"status": after["status"]})
+                query.eq.assert_any_call("id", before["id"])
+                query.eq.assert_any_call("status", before["status"])
+                query.eq.assert_any_call("updated_at", before["updated_at"])
+                self.duplicates.assert_not_called()
+                self.table.delete.assert_not_called()
+                self.assertTrue(all(call.args == ("employees",) for call in self.client.table.call_args_list))
+
+    def test_status_change_requires_confirmation_current_version_and_confirmed_write(self):
+        payload = dict(operation="deactivate", employee_id=PERSON["id"], version=directory._version(PERSON))
+        with self.assertRaisesRegex(directory.EmployeeSaveError, "Επιβεβαίωσε"):
+            directory.save_employee(self.client, payload)
+        payload["confirmed"] = True
+        for rows in ([], [dict(PERSON, updated_at="newer")]):
+            self.read.return_value.data = rows
+            with self.assertRaises(directory.EmployeeSaveError):
+                directory.save_employee(self.client, payload)
+        self.table.update.assert_not_called()
+        self.read.return_value.data = [PERSON]
+        query = self.table.update.return_value
+        query.eq.return_value = query
+        query.execute.side_effect = TimeoutError
+        with self.assertRaisesRegex(directory.EmployeeSaveError, "δεν επιβεβαιώθηκε"):
+            directory.save_employee(self.client, payload)
+        self.table.delete.assert_not_called()
+
+    def test_deactivation_preserves_records_and_registers_one_undo(self):
+        class State(dict):
+            __setattr__ = dict.__setitem__
+
+        payload = dict(operation="deactivate", employee_id=PERSON["id"], confirmed=True, request_id="once")
+        inactive = dict(PERSON, status="Ανενεργός")
+        state = State(authenticated=True, current_user="test", employees=[PERSON], rf_result={"old": True},
+                      assignments=[{"employeeId": PERSON["id"]}], leaves=[{"employeeId": PERSON["id"]}])
+        state[directory._COMPONENT_KEY] = {"save": payload}
+        utils = Mock()
+        with patch.dict("sys.modules", {"streamlit": SimpleNamespace(session_state=state), "utils": utils}), \
+                patch.object(directory, "save_employee", return_value=(inactive, PERSON)) as save:
+            directory._on_save()
+            directory._on_save()
+        save.assert_called_once()
+        self.assertEqual(state["employees"], [inactive])
+        self.assertNotIn("rf_result", state)
+        self.assertEqual(state["assignments"], [{"employeeId": PERSON["id"]}])
+        self.assertEqual(state["leaves"], [{"employeeId": PERSON["id"]}])
+        utils.add_transaction.assert_called_once_with([dict(type="update", table="employees",
+                                                           old_records=[PERSON], new_records=[inactive])])
+        utils.rebuild_schedule_indexes.assert_called_once()
+        utils.log_activity.assert_called_once_with("ΑΠΕΝΕΡΓΟΠΟΙΗΣΗ", "employees", PERSON["name"])
+
     def test_duplicate_identity_and_unconfirmed_add_report_errors(self):
         self.read.return_value.data = []
         self.duplicates.return_value.data = [PERSON]
@@ -98,7 +162,7 @@ from employee_directory import render
 
 Runtime.instance().bidi_component_registry = BidiComponentManager()
 render([])
-""").run()
+""").run(timeout=10)
         self.assertEqual(len(app.exception), 0)
 
 

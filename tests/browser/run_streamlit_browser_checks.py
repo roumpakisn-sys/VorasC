@@ -63,6 +63,41 @@ def serve(filename):
                 proc.wait()
 
 
+def check_directory(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url)
+        directory = page.locator(".directory")
+        query = directory.locator("#employee-query")
+        results = directory.locator("#employee-results")
+        expect(query).to_be_visible(timeout=20000)
+        expect(results.locator("li")).to_have_count(1)
+        query.fill("αννα")
+        results.get_by_text("Άννα Δοκιμή").click()
+        remove = directory.get_by_role("button", name="Διαγραφή από ευρετήριο")
+        remove.click()
+        expect(directory.locator(".status-confirm")).to_contain_text("Άννα Δοκιμή")
+        directory.get_by_role("button", name="Ακύρωση").click()
+        expect(page.get_by_text("Μεταβολές 0 · Καρτέλες 2 · Προτάσεις 1")).to_be_visible()
+        remove.click()
+        directory.get_by_role("button", name="Απενεργοποίηση", exact=True).click()
+        expect(directory.locator("#employee-notice")).to_contain_text("Το ιστορικό διατηρήθηκε")
+        expect(results.locator("li")).to_have_count(0)
+        expect(page.get_by_text("Μεταβολές 1 · Καρτέλες 2 · Προτάσεις 0")).to_be_visible()
+        directory.get_by_role("button", name="Ανενεργοί", exact=True).click()
+        expect(query).to_have_value("αννα")
+        results.get_by_text("Άννα Δοκιμή").click()
+        directory.get_by_role("button", name="Επαναφορά στο ευρετήριο").click()
+        directory.get_by_role("button", name="Επιβεβαίωση επαναφοράς").click()
+        expect(page.get_by_text("Μεταβολές 2 · Καρτέλες 2 · Προτάσεις 1")).to_be_visible()
+        expect(directory.locator("#employee-active")).to_have_attribute("aria-pressed", "true")
+        expect(directory.locator("#employee-profile")).to_contain_text("Άννα Δοκιμή")
+        directory.get_by_role("button", name="Επεξεργασία στοιχείων").click()
+        expect(directory.locator('input[name="phone"]')).to_have_value("6900000001")
+    finally:
+        page.close()
+
+
 def check_messages(browser, url):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     try:
@@ -452,6 +487,8 @@ def main():
                     check_dee(browser, url, variant)
             with serve("gantt_forms_app.py") as url:
                 check_gantt(browser, url)
+            with serve("directory_app.py") as url:
+                check_directory(browser, url)
             with serve("finder_app.py") as url:
                 check_finder(browser, url)
                 check_messages(browser, url)
