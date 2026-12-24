@@ -109,6 +109,45 @@ class InlineFormTests(unittest.TestCase):
         self.assertEqual(saved["arrivalTime"], "06:50")
         self.assertEqual(saved["endTime"], "12:00")
 
+    def test_project_defaults_follow_project_and_only_select_available_crew(self):
+        app = AppTest.from_file(str(ROOT / "tests/fixtures/gantt_forms_app.py"))
+        app.session_state["fixture_headless"] = True
+        app.session_state["fixture_show_add"] = True
+        app.session_state["projects"] = [
+            {"id": "p1", "name": "Δοκιμαστικό έργο"},
+            {"id": "p2", "name": "Έργο με προεπιλογές", "placement_defaults": {
+                "address": "Οδός Δοκιμής 12", "contact": "Ελένη", "contact_phone": "6900000000",
+                "access": "Πίσω είσοδος", "employee_ids": ["e1", "e2", "e3"],
+                "start_time": "08:00", "end_time": "11:00", "color": "Πράσινο",
+            }},
+        ]
+        app.run()
+        app.selectbox(key="qa_proj_0").set_value("p2").run()
+        self.assertFalse(app.exception)
+        suffix = "0_project_1"
+        self.assertEqual(app.text_input(key=f"qa_details_{suffix}_address").value, "Οδός Δοκιμής 12")
+        self.assertEqual(app.text_input(key=f"qa_details_{suffix}_contact_phone").value, "6900000000")
+        self.assertIn("Ελένη", app.text_input(key=f"qa_notes_{suffix}").value)
+        self.assertIn("Πίσω είσοδος", app.text_input(key=f"qa_notes_{suffix}").value)
+        self.assertEqual(app.selectbox(key=f"qa_color_{suffix}").value, "Πράσινο")
+        self.assertEqual(app.time_input(key=f"qa_start_{suffix}").value, time(8))
+        self.assertEqual(app.time_input(key=f"qa_end_{suffix}").value, time(11))
+        self.assertEqual(app.multiselect(key=f"qa_emps_{suffix}").value, [])
+        app.date_input(key="qa_date_0").set_value(date(2026, 11, 16)).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.multiselect(key=f"qa_emps_{suffix}").value, ["e3"])
+        self.assertEqual(app.session_state.save_calls, [])
+        app.time_input(key=f"qa_start_{suffix}").set_value(time(12))
+        app.time_input(key=f"qa_end_{suffix}").set_value(time(13)).run()
+        self.assertEqual(app.multiselect(key=f"qa_emps_{suffix}").value, ["e1", "e2", "e3"])
+        app.multiselect(key=f"qa_emps_{suffix}").set_value(["e2"]).run()
+        app.time_input(key=f"qa_end_{suffix}").set_value(time(13, 30)).run()
+        self.assertEqual(app.multiselect(key=f"qa_emps_{suffix}").value, ["e2"])
+        app.selectbox(key="qa_proj_0").set_value("p1").run()
+        self.assertEqual(app.text_input(key="qa_details_0_project_2_address").value, "")
+        self.assertEqual(app.date_input(key="qa_date_0").value, date(2026, 11, 16))
+        self.assertEqual(app.session_state.save_calls, [])
+
     def test_inline_save_keeps_both_workers_and_optional_contacts(self):
         for view in ("desktop", "mobile"):
             with self.subTest(view=view):

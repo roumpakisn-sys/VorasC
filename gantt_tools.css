@@ -399,7 +399,7 @@
     font-weight: 700;
 }
 
-:is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] {
+:is(.st-key-gantt_quick_add, .st-key-gantt_edit_placement [data-testid="stForm"]) {
     border-color: var(--gantt-placement-line);
     border-radius: var(--staff-placement-form-radius, 10px);
 }
@@ -415,7 +415,7 @@
     font-weight: 700;
 }
 
-:is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] .gantt-placement-section {
+:is(.st-key-gantt_quick_add, .st-key-gantt_edit_placement [data-testid="stForm"]) .gantt-placement-section {
     background: var(--staff-placement-section-band, #E1EBE5);
     border-inline-start-color: var(--staff-placement-section-edge, #789889);
 }

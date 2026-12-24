@@ -488,7 +488,9 @@ if not presentation_mode:
                 )
                 st.caption("Συμπλήρωσε την πρώτη ημερομηνία και τις επιπλέον, ακόμη κι αν δεν είναι συνεχόμενες.")
 
-            with st.form("quick_add", clear_on_submit=False):
+            import project_defaults
+
+            with st.container(key="gantt_quick_add", border=True):
                 st.html('<h4 class="gantt-placement-section">Ημερομηνίες</h4>')
                 add_date = st.date_input(
                     "Πρώτη ημερομηνία",
@@ -531,24 +533,26 @@ if not presentation_mode:
                     value=str(qa_prefill.get("custom_project") or ""),
                     key=f"qa_cproj_{qa_rc}",
                 )
+                chosen_project = next((p for p in st.session_state.projects if p["id"] == proj_choice), None)
+                defaults = project_defaults.prefill(chosen_project, config.BASIC_COLORS) if not (
+                    qa_prefill or custom_proj_name.strip()
+                ) else {}
+                fields_key = project_defaults.form_revision(
+                    st.session_state, qa_rc, proj_choice if not custom_proj_name.strip() else None, bool(defaults),
+                )
+                placement_prefill = qa_prefill or defaults
                 add_periodic_task = periodic_visits.inputs(
                     key=f"qa_periodic_{qa_rc}", project_id=proj_choice,
                     default=qa_prefill.get("periodic_task_id"),
                 )
                 add_project_details = placement_details.inputs(
-                    key=f"qa_details_{qa_rc}", defaults=qa_prefill.get("project_details"),
+                    key=f"qa_details_{fields_key}", defaults=placement_prefill.get("project_details"),
                     linked_address=periodic_visits.placement_address(
                         add_periodic_task, proj_choice, st.session_state.get("recurring_patterns", []),
                     ),
                 )
                 st.html('<h4 class="gantt-placement-section">Προσωπικό και ρόλοι</h4>')
-                emp_choices = st.multiselect(
-                    "Προσωπικό (Προαιρετικό - Μόνο Ενεργοί)",
-                    options=active_employee_ids,
-                    default=[eid for eid in qa_prefill.get("employee_ids", []) if eid in active_employee_ids],
-                    format_func=utils.get_employee_name,
-                    key=f"qa_emps_{qa_rc}",
-                )
+                crew_slot = st.container()
 
                 add_support_roles = placement_roles.inputs(
                     key=f"qa_roles_{qa_rc}", defaults=qa_prefill.get("support_roles")
@@ -561,15 +565,15 @@ if not presentation_mode:
                 with c_color:
                     color_choice = st.selectbox(
                         "Χρώμα Μπάρας", options=list(config.BASIC_COLORS.keys()),
-                        index=(list(config.BASIC_COLORS.keys()).index(qa_prefill["color"])
-                               if qa_prefill.get("color") in config.BASIC_COLORS else 0),
-                        key=f"qa_color_{qa_rc}",
+                        index=(list(config.BASIC_COLORS.keys()).index(placement_prefill["color"])
+                               if placement_prefill.get("color") in config.BASIC_COLORS else 0),
+                        key=f"qa_color_{fields_key}",
                     )
                 with c_notes:
                     add_notes = st.text_input(
                         "Παρατηρήσεις (Προαιρετικό)",
-                        value=str(qa_prefill.get("notes") or ""),
-                        key=f"qa_notes_{qa_rc}",
+                        value=str(placement_prefill.get("notes") or ""),
+                        key=f"qa_notes_{fields_key}",
                     )
 
                 add_company_choice = placement_company.inputs(
@@ -599,24 +603,47 @@ if not presentation_mode:
                 with c_start:
                     t_start = st.time_input(
                         "Έναρξη", value=(None if text_draft and not qa_prefill.get("start_time")
-                                         else _form_time(qa_prefill.get("start_time"), "09:00")),
-                        key=f"qa_start_{qa_rc}",
+                                         else _form_time(placement_prefill.get("start_time"), "09:00")),
+                        key=f"qa_start_{fields_key}",
                     )
                 with c_end:
                     t_end = st.time_input(
                         "Λήξη", value=(None if text_draft and not qa_prefill.get("end_time")
-                                       else _form_time(qa_prefill.get("end_time"), "17:00")),
-                        key=f"qa_end_{qa_rc}",
+                                       else _form_time(placement_prefill.get("end_time"), "17:00")),
+                        key=f"qa_end_{fields_key}",
                     )
 
+                profile = project_defaults.profile(chosen_project) if defaults else {}
+                suggested_ids = ()
+                with crew_slot:
+                    if profile.get("employee_ids"):
+                        try:
+                            dates = (_gantt_target_dates(add_date, qa_date_mode, duration_days, extra_add_dates)
+                                     if add_date is not None else [])
+                        except ValueError:
+                            dates = []
+                        emp_choices, suggested_ids = project_defaults.crew_picker(
+                            utils.supabase, profile, active_employee_ids, dates, t_start, t_end,
+                            f"qa_emps_{fields_key}", utils.get_employee_name,
+                        )
+                    else:
+                        emp_choices = st.multiselect(
+                            "Προσωπικό (Προαιρετικό - Μόνο Ενεργοί)", options=active_employee_ids,
+                            default=[eid for eid in qa_prefill.get("employee_ids", []) if eid in active_employee_ids],
+                            format_func=utils.get_employee_name, key=f"qa_emps_{fields_key}",
+                        )
                 add_confirmation = placement_confirmation.inputs(key=f"qa_customer_{qa_rc}")
                 c_add_save, c_add_copy = st.columns(2)
                 with c_add_save:
-                    submit_new = st.form_submit_button("✅ Καταχώρηση", width="stretch")
+                    submit_new = st.button("✅ Καταχώρηση", width="stretch", key=f"qa_submit_{qa_rc}")
                 with c_add_copy:
-                    copy_new = st.form_submit_button("📋 Αντιγραφή στοιχείων", width="stretch")
+                    copy_new = st.button("📋 Αντιγραφή στοιχείων", width="stretch", key=f"qa_copy_{qa_rc}")
                 add_spacing_key = f"desktop_add_{qa_rc}"
-                add_spacing_override = periodic_visits.spacing_review_control(add_spacing_key)
+                spacing_review = st.session_state.get("periodic_spacing_review")
+                add_spacing_override = False
+                if spacing_review and spacing_review[0] == add_spacing_key:
+                    st.warning("\n\n".join(spacing_review[1]))
+                    add_spacing_override = st.button("Αποθήκευση με απόκλιση", key=add_spacing_key + "_save")
 
                 times_ready = t_start is not None and t_end is not None
                 if copy_new and not times_ready:
@@ -748,6 +775,9 @@ if not presentation_mode:
                             from functools import partial
                             from reverse_schedule import validate_draft
                             validation["extra_validation"] = partial(validate_draft, utils.supabase, qa_prefill)
+                        elif suggested_ids:
+                            from functools import partial
+                            validation["extra_validation"] = partial(project_defaults.verify_suggested, suggested_ids)
                         saved = utils.save_assignment_batch([], new_assigns, project=pending_new_project, **validation)
                         if saved is not None:
                             project_name = pending_new_project["name"] if pending_new_project else utils.get_project_name(final_proj_id)
