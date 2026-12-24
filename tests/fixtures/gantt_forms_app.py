@@ -97,9 +97,20 @@ def save_batch(old, new, **kwargs):
 
 
 employee_names = {e["id"]: e["name"] for e in st.session_state.employees}
+project_names = {p["id"]: p["name"] for p in st.session_state.projects}
+def assignment_context(name, params):
+    assert name == "assignment_validation_context"
+    return SimpleNamespace(execute=lambda: SimpleNamespace(data=dict(
+        employees=st.session_state.employees, assignments=st.session_state.assignments,
+        leaves=st.session_state.get("leaves", []), rules=[], employee_ids=params["p_employee_ids"],
+        first=params["p_first"], last=params["p_last"],
+    )))
+
+
 utils = SimpleNamespace(
     get_employee_name=employee_names.__getitem__,
-    get_project_name=lambda pid: "Δοκιμαστικό έργο", supabase=object(),
+    get_project_name=lambda pid: project_names.get(pid, pid),
+    supabase=SimpleNamespace(rpc=assignment_context),
     safe_date_parse=lambda value: value if isinstance(value, date) else date.fromisoformat(value) if value else None,
     save_assignment_batch=save_batch,
     mark_data_changed=lambda: None,

@@ -139,6 +139,7 @@ if menu == "Διαχείριση Έργων":
     st.title("🏗️ Έργα")
     if is_full_admin:
         from maintenance import draw_review, session_review
+        from project_defaults import editor as project_defaults_editor
         draw_review(session_review(st.session_state))
         with st.expander("Νέο Έργο"):
             project_version = st.session_state.get("new_project_version", 0)
@@ -160,6 +161,9 @@ if menu == "Διαχείριση Έργων":
                         st.error("Το όνομα δεν μπορεί να είναι κενό.")
     else:
         st.info("🔒 Έχετε πρόσβαση μόνο για προβολή στα Έργα.")
+
+    if is_full_admin:
+        project_defaults_editor(st.session_state.projects, st.session_state.employees, utils, config.BASIC_COLORS)
 
     for p in st.session_state.projects:
         col1, col2 = st.columns([4, 1])
