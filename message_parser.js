@@ -54,6 +54,15 @@ const dateKey = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()
   .map(part => String(part).padStart(2, '0')).join('-');
 const clockText = minutes => [Math.floor(minutes / 60), minutes % 60].map(part => String(part).padStart(2, '0')).join(':');
 
+function durationText(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [
+    hours ? hours + (hours === 1 ? ' ώρα' : ' ώρες') : '',
+    remainder ? remainder + (remainder === 1 ? ' λεπτό' : ' λεπτά') : '',
+  ].filter(Boolean).join(' και ');
+}
+
 function clockMinutes(value, hint = '') {
   const [hour, minute = 0] = value.split(/[:.]/).map(Number);
   if (hour > 23 || minute > 59) return null;
@@ -232,14 +241,10 @@ function parseMessage(raw, projects, today) {
     .filter(part => new RegExp(withinWords(part), 'u').test(timeSource));
   const hint = dayparts.length === 1 ? dayparts[0] : '';
   let start, end;
-  let exactStart = false;
   const labelledHour = new RegExp(String.raw`^(${hourToken})\s*(${period})?$`, 'u');
   const pair = from.match(labelledHour), last = until.match(labelledHour);
   if (from || until) {
-    if (pair) {
-      start = clockMinutes(pair[1], pair[2] || last?.[2] || hint);
-      exactStart = !until;
-    }
+    if (pair) start = clockMinutes(pair[1], pair[2] || last?.[2] || hint);
     if (last) end = clockMinutes(last[1], last[2] || pair?.[2] || hint);
   } else if (ranges.length === 1) {
     const [, a, aPeriod, b, bPeriod] = ranges[0];
@@ -252,20 +257,20 @@ function parseMessage(raw, projects, today) {
   } else if (!ranges.length) {
     const starts = [...timeSource.matchAll(fixedStart)];
     const fixed = starts.length === 1 ? starts[0] : timeSource.trim().match(labelledHour);
-    if (fixed) {
-      start = clockMinutes(fixed[1], fixed[2] || hint);
-      exactStart = true;
-    }
+    if (fixed) start = clockMinutes(fixed[1], fixed[2] || hint);
     else if (hint) {
-      [start, end] = {πρωι: [480, 780], μεσημερι: [720, 960], απογευμα: [840, 1140], βραδυ: [1080, 1320]}[hint];
-      tips.push('Έλεγξε το ενδεικτικό ωράριο.');
+      start = {πρωι: 480, μεσημερι: 720, απογευμα: 840, βραδυ: 1080}[hint];
+      tips.push('Έλεγξε την ενδεικτική ώρα έναρξης.');
     }
+  }
+  duration = Math.round(duration);
+  if (start != null && end != null && end > start && duration > 0 && end - start !== duration) {
+    tips.push('Το ωράριο αντιστοιχεί σε '+durationText(end - start)+
+      ', ενώ το μήνυμα αναφέρει '+durationText(duration)+'. Έλεγξε την έναρξη και τη λήξη.');
   }
   if (start != null && end == null && duration) end = start + duration;
   if (start == null && end != null && duration) start = end - duration;
   if (start != null && start >= 0 && start < 1440) result.from = clockText(start);
   if (end != null && end >= 0 && end < 1440 && (start == null || end > start)) result.until = clockText(end);
-  if (!hours.length && !durationLabel && result.from && result.until && (ranges.length === 1 || from && until)) duration = end - start;
-  if (duration >= 15 && duration <= 480) result.hours = String(Math.round(duration * 100 / 60) / 100);
-  return {...result, exactStart: exactStart && !!result.from, tips: [...new Set(tips)]};
+  return {...result, tips: [...new Set(tips)]};
 }

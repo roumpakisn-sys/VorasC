@@ -68,6 +68,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  background:var(--staff-placement-section-band,#E1EBE5);
 }
 .fields{margin:12px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 9px}
+#shift-length{font-size:.875rem;color:var(--sub)}
+#shift-length:empty{display:none}
 .date-control{
  display:flex;align-items:center;margin-top:4px;border:1px solid var(--border);border-radius:var(--radius);
  background:var(--muted);box-shadow:var(--pressed);

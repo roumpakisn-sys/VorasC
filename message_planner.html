@@ -59,7 +59,7 @@
 <div class="fields">
 <label class="wide">Έναρξη<input required id="from" type="time"></label>
 <label class="wide">Λήξη<input required id="until" type="time"></label>
-<label class="all">Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step="any"></label>
+<output class="all" id="shift-length" for="from until" aria-live="polite"></output>
 </div>
 <small>Έως 8 ώρες εργασίας την ημέρα · 30′ κενό μεταξύ βαρδιών.</small>
 <button class="primary" type="submit" id="find">Εύρεση διαθέσιμων συνεργείων →</button>

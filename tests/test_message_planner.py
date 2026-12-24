@@ -23,14 +23,14 @@ class MessageTests(unittest.TestCase):
         self.flow = Planner("owner")
         self.now = datetime(2027, 1, 11, 8, 30)
         self.fields = dict(project=None, custom_project="Νέο έργο", first=DAY.isoformat(),
-                           days=[0], count=2, duration=120, until="14:00", **{"from": "08:00"})
+                           days=[0], count=2, until="11:00", **{"from": "09:00"})
 
     def event(self, action, **kwargs):
         return self.flow.handle(dict(action=action, **kwargs), self.state, self.client, self.save, self.now)
 
     def review(self):
         result = self.event("search", fields=self.fields)["result"]
-        self.assertEqual(min(s["start"] for s in result["days"][0]["slots"]), 510)
+        self.assertEqual([s["start"] for s in result["days"][0]["slots"]], [540])
         token = result["token"]
         with self.assertRaises(ValueError):
             self.event("save", token=token)
@@ -51,6 +51,7 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(project["name"], "Νέο έργο")
         self.assertEqual({r["projectId"] for r in rows}, {project["id"]})
         self.assertEqual(rows[0]["startTime"], "09:00")
+        self.assertEqual(rows[0]["endTime"], "11:00")
         self.assertIn("Δρόμος 2", rows[0]["notes"])
         self.assertIn("6900000000", rows[0]["notes"])
         self.assertIn("Άννα", rows[0]["notes"])
