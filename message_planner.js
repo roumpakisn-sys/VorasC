@@ -43,7 +43,8 @@ const clock=m=>pad(Math.floor(m/60))+':'+pad(m%60), mins=s=>Number(s.slice(0,2))
 const span=s=>clock(s.a)+'–'+clock(s.b);
 let days=[], options=[], slots=[], active, chosen=[], request;
 let exactStart=false;
-const keys=['project','address','phone','contact','count','hours','from','until','first','notes'];
+let lastParsedDate;
+const keys=['project','address','phone','contact','count','hours','from','until','notes'];
 const edited=new Set();
 const setPressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 function invalidate(reason='Τα στοιχεία άλλαξαν. Κάνε νέα αναζήτηση για ενημερωμένες προτάσεις.'){
@@ -56,10 +57,124 @@ function invalidate(reason='Τα στοιχεία άλλαξαν. Κάνε νέ�
 function mark(text,warn=false){
  $('feedback').textContent=text;$('feedback').className='note '+(warn?'warn':'ok');
 }
+const dateField=$('first');
+const calendar=$('calendar');
+const calendarMonth=$('calendar-month');
+const calendarYear=$('calendar-year');
+const monthDays=$('month-days');
+const monthTitle=new Intl.DateTimeFormat('el-GR',{month:'long'});
+const fullDate=new Intl.DateTimeFormat('el-GR',{dateStyle:'full'});
+let viewedMonth;
+function dateValue(){
+ const raw=dateField.value.trim();
+ const match=/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(raw);
+ const value=match ? [match[3],pad(match[2]),pad(match[1])].join('-') : raw;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return '';
+ const date=new Date(value+'T12:00:00');
+ return Number.isFinite(+date)&&iso(date)===value ? value : '';
+}
+function setDate(value){
+ dateField.value=value ? value.split('-').reverse().join('/') : '';
+ validateDate();
+}
+function validateDate(){
+ const value=dateValue();
+ dateField.setCustomValidity(!dateField.value ? '' : !value
+  ? 'Συμπλήρωσε την ημερομηνία ως ΗΗ/ΜΜ/ΕΕΕΕ.'
+  : value<iso(today) ? 'Επίλεξε σημερινή ή μεταγενέστερη ημερομηνία.' : '');
+}
+function chooseDate(value){
+ setDate(value);
+ dateField.dispatchEvent(new Event('input',{bubbles:true}));
+ calendar.hidePopover();
+ dateField.focus();
+}
+function renderCalendar(){
+ const month=viewedMonth.getMonth(),year=viewedMonth.getFullYear();
+ const selected=dateValue(),todayKey=iso(today);
+ const firstYear=Math.min(today.getFullYear()-1,year);
+ const lastYear=Math.max(today.getFullYear()+10,year);
+ const years=year>today.getFullYear()+10
+  ? [today.getFullYear(),...Array.from({length:11},(_,index)=>year+index-5)]
+  : Array.from({length:lastYear-firstYear+1},(_,index)=>firstYear+index);
+ calendarYear.replaceChildren(...years.map(value=>new Option(value,value)));
+ calendarYear.value=year;
+ calendarMonth.value=month;
+ const cells=week.map(day=>tag('span',day.slice(0,2),'weekday'));
+ const firstCell=add(viewedMonth,-dow(viewedMonth));
+ for(let i=0;i<42;i++){
+  const date=add(firstCell,i);
+  if(date.getMonth()!==month){
+   cells.push(tag('span','','date-spacer'));
+   continue;
+  }
+  const value=iso(date);
+  const day=btn(date.getDate(),()=>chooseDate(value),'calendar-day');
+  day.dataset.date=value;
+  day.setAttribute('aria-label',fullDate.format(date));
+  setPressed(day,value===selected);
+  if(value===todayKey)day.setAttribute('aria-current','date');
+  day.disabled=value<todayKey;
+  cells.push(day);
+ }
+ monthDays.replaceChildren(...cells);
+}
+function showMonth(year,month){
+ viewedMonth=new Date(year,month,1,12);
+ renderCalendar();
+}
+function placeCalendar(){
+ const bounds=$('open-calendar').parentElement.getBoundingClientRect();
+ const width=calendar.offsetWidth,height=calendar.offsetHeight;
+ calendar.style.left=Math.max(8,Math.min(bounds.left,innerWidth-width-8))+'px';
+ const below=bounds.bottom+6;
+ const above=bounds.top-height-6;
+ calendar.style.top=(below+height<=innerHeight-8 ? below : Math.max(8,above))+'px';
+}
+calendarMonth.replaceChildren(...Array.from({length:12},(_,month)=>new Option(
+ monthTitle.format(new Date(2026,month,1)),month)));
+calendar.onbeforetoggle=event=>{
+ if(event.newState!=='open')return;
+ const selected=dateValue();
+ const date=selected ? new Date(selected+'T12:00:00') : today;
+ const initial=date<today ? today : date;
+ showMonth(initial.getFullYear(),initial.getMonth());
+};
+calendar.ontoggle=event=>{
+ if(event.newState!=='open')return;
+ placeCalendar();
+ (monthDays.querySelector('[aria-pressed=true]:enabled,[aria-current]:enabled') ||
+  monthDays.querySelector('button:enabled') || calendarMonth).focus({preventScroll:true});
+};
+calendar.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){
+  event.preventDefault();
+  event.stopPropagation();
+  calendar.hidePopover();
+  $('open-calendar').focus();
+  return;
+ }
+ const steps={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7};
+ if(!Object.hasOwn(steps,event.key)||!event.target.dataset.date)return;
+ event.preventDefault();
+ const next=add(new Date(event.target.dataset.date+'T12:00:00'),steps[event.key]);
+ if(next<today)return;
+ if(next.getMonth()!==viewedMonth.getMonth())showMonth(next.getFullYear(),next.getMonth());
+ monthDays.querySelector('[data-date="'+iso(next)+'"]')?.focus({preventScroll:true});
+});
+calendar.oninput=event=>event.stopPropagation();
+calendarMonth.onchange=calendarYear.onchange=()=>{
+ showMonth(Number(calendarYear.value),Number(calendarMonth.value));
+};
+$('prev-month').onclick=()=>showMonth(viewedMonth.getFullYear(),viewedMonth.getMonth()-1);
+$('next-month').onclick=()=>showMonth(viewedMonth.getFullYear(),viewedMonth.getMonth()+1);
+root.querySelector('.modal-content').addEventListener('scroll',()=>{
+ if(calendar.matches(':popover-open'))placeCalendar();
+});
 function paintDays(){
- const d=$('first').valueAsDate;
- $('days').replaceChildren();if(!d)return;
- const first=new Date($('first').value+'T12:00:00');
+ const value=dateValue();
+ $('days').replaceChildren();if(!value)return;
+ const first=new Date(value+'T12:00:00');
  for(let i=0;i<7;i++){
   const date=add(first,i);
   const b=btn(week[dow(date)].slice(0,3),()=>{
@@ -88,7 +203,10 @@ function analyze(){
  }
  const result=parseMessage(raw,projects,today);
  invalidate('Συμπλήρωσε τα απαραίτητα στοιχεία για να δεις διαθέσιμα συνεργεία.');
- const priorDate=$('first').value;
+ const priorDate=dateValue();
+ if(result.first && result.first!==lastParsedDate)edited.delete('first');
+ if(!edited.has('first'))setDate(result.first);
+ lastParsedDate=result.first;
  for(const key of keys){
   if(!edited.has(key))$(key).value=result[key] ?? '';
  }
@@ -98,18 +216,17 @@ function analyze(){
   $('existing').value=result.index == null ? '' : String(result.index);
  }
  updateProject();
+ const selectedDate=dateValue();
+ if(priorDate!==selectedDate)edited.delete('days');
  if(!edited.has('days')){
-  days=$('first').value===result.first ? result.days || [] : $('first').value ? [0] : [];
- }else if(priorDate!==$('first').value){
-  days=$('first').value ? [0] : [];
-  edited.delete('days');
+  days=selectedDate && selectedDate===result.first ? result.days || [0] : selectedDate ? [0] : [];
  }
  paintDays();
  const required={'project':'έργο','count':'άτομα','hours':'διάρκεια','first':'ημερομηνία',
   'from':'ώρα έναρξης','until':'ώρα λήξης'};
  const missing=Object.entries(required).filter(([id])=>!$(id).validity.valid||!$(id).value.trim())
   .map(([,label])=>label);
- if(!days.length && $('first').value)missing.push('ημέρες αναζήτησης');
+ if(!days.length && selectedDate)missing.push('ημέρες αναζήτησης');
  $('find').disabled=false;
  const tips=result.tips;
  if(missing.length)tips.unshift('Συμπλήρωσε ή διόρθωσε '+missing.join(', ')+'.');
@@ -130,9 +247,18 @@ $('existing').onchange=()=>{
  invalidate();
 };
 $('analyze').onclick=analyze;
-$('first').onchange=()=>{days=$('first').value?[0]:[];paintDays();invalidate()};
+dateField.onchange=()=>{
+ const value=dateValue();
+ if(value)setDate(value);
+};
 $('request').oninput=e=>{
  edited.add(e.target.id);
+ if(e.target===dateField){
+  validateDate();
+  edited.delete('days');
+  days=dateValue()?[0]:[];
+  paintDays();
+ }
  if(e.target.id==='from'||e.target.id==='hours')fillEndFromDuration();
  if(['color','contact','phone','notes'].includes(e.target.id)){cancelReview();return}
  invalidate();mark('Έλεγξε τα στοιχεία και κάνε νέα αναζήτηση.')
@@ -146,8 +272,10 @@ $('msg').oninput=()=>{
 function clear(){
  edited.clear();
  exactStart=false;
+ lastParsedDate=undefined;
  $('msg').value='';
  $('request').reset();
+ setDate('');
  $('color').value='Πορτοκαλί';
  updateProject();
  days=[];paintDays();$('find').disabled=false;
@@ -193,7 +321,7 @@ function search(manual=false){
  if(manual)mark('Η αναζήτηση γίνεται με τα στοιχεία που επέλεξες.');
  dispatch('search',{fields:{
   project,custom_project:project===null?request.project:'',
-  count:n,duration:len,days,first:$('first').value,from:$('from').value,until:$('until').value
+  count:n,duration:len,days,first:dateValue(),from:$('from').value,until:$('until').value
  }});
 }
 function showResult(result){
@@ -326,7 +454,6 @@ return component=>{
  send=component.setTriggerValue;
  if(!today){
   today=new Date(data.today+'T12:00:00');
-  $('first').min=data.today;
   projects=data.projects;
   const counts=new Map();
   for(const p of projects)counts.set(fold(p.name),(counts.get(fold(p.name))||0)+1);

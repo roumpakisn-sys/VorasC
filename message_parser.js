@@ -31,7 +31,7 @@ const labels = new RegExp(
   'gu'
 );
 const dayToken = new RegExp(withinWords([...WEEK, 'σημερα', 'αυριο', 'μεθαυριο'].join('|')), 'gu');
-const dateToken = /(?<![\d/])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[-/.]\d{1,2}(?:[-/.](?:\d{4}|\d{2}))?)(?![\d/])/g;
+const dateToken = /(?<![\d/:])(?:\d{4}-\d{2}-\d{2}|\d{1,2}\s*([/.-])\s*\d{1,2}(?:\s*\1\s*(?:\d{4}|\d{2}))?)(?![\d/:])/g;
 const months = 'ιανουαριου φεβρουαριου μαρτιου απριλιου μαιου ιουνιου ιουλιου αυγουστου σεπτεμβριου οκτωβριου νοεμβριου δεκεμβριου'.split(' ');
 const namedDate = new RegExp(String.raw`(?<!\d)(\d{1,2})\s+(${months.join('|')})(?:\s+(\d{4}))?(?![\p{L}\d])`, 'gu');
 const hourToken = String.raw`\d{1,2}(?:[:.]\d{2})?`;
@@ -111,7 +111,8 @@ function readDates(text, explicit, today, tips) {
   const folded = normalize(explicit || text);
   const dates = [];
   const mask = folded.split('');
-  const words = [...folded.matchAll(dayToken)].map(match => match[0]);
+  const dayMatches = [...folded.matchAll(dayToken)];
+  const words = dayMatches.map(match => match[0]);
   const weekdays = words.filter(word => WEEK.includes(word)).map(word => WEEK.indexOf(word));
   const relative = words.filter(word => Object.hasOwn(relativeDay, word)).map(word => relativeDay[word]);
   // ISO and complete slash/dash dates take precedence over a time range.
@@ -132,9 +133,11 @@ function readDates(text, explicit, today, tips) {
   };
   for (const match of folded.matchAll(namedDate)) addDate(match, match[3], months.indexOf(match[2]) + 1, +match[1]);
   for (const match of folded.matchAll(dateToken)) {
-    const [a, b, c] = match[0].split(/[-/.]/);
-    // Bare "7-11" / "7.30" are hours in free text, unless the date was labelled.
-    if (!explicit && !c && !match[0].includes('/')) continue;
+    const [a, b, c] = match[0].split(/\s*[-/.]\s*/);
+    // A nearby weekday distinguishes "Δευτέρα 28-12" from an hour range.
+    const afterWeekday = dayMatches.some(day => WEEK.includes(day[0]) &&
+      day.index < match.index && /^[\s,(]*$/.test(folded.slice(day.index + day[0].length, match.index)));
+    if (!explicit && !c && match[1] !== '/' && !afterWeekday) continue;
     if (a.length === 4) addDate(match, a, +b, +c);
     else addDate(match, c, +b, +a);
   }
@@ -144,8 +147,8 @@ function readDates(text, explicit, today, tips) {
   if (dates.length === 1 && dates[0] &&
       (relative.some(offset => +dateShift(today, offset) !== +dates[0]) ||
        weekdays.some(day => day !== weekday(dates[0])))) {
-    tips.push('Η ημέρα και η ημερομηνία του μηνύματος διαφέρουν.');
-    return { timeText: explicit ? text : mask.join('') };
+    const actualWeekday = new Intl.DateTimeFormat('el-GR', {weekday: 'long'}).format(dates[0]);
+    tips.push(`Η ημερομηνία του μηνύματος πέφτει ${actualWeekday}. Επιβεβαίωσε την ημέρα πριν την καταχώρηση.`);
   }
   if (!dates.length) {
     candidates = relative.map(offset => dateShift(today, offset));

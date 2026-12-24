@@ -1,4 +1,5 @@
 :root {
+    --staff-color-scheme: light;
     --staff-ui-font: "Avenir Next", "Segoe UI", system-ui, sans-serif;
     --staff-surface: #F3F2F7;
     --staff-surface-muted: #ECEAF5;
@@ -12,6 +13,10 @@
     --staff-nav-accent: #5D578F;
     --staff-nav-current: #E1DEF1;
     --staff-control-radius: 999px;
+    --staff-placement-radius: 14px;
+    --staff-placement-form-radius: 10px;
+    --staff-placement-section-band: #E1EBE5;
+    --staff-placement-section-edge: #789889;
     --staff-control-raised:
         -3px -3px 7px rgb(255 255 255 / 78%),
         3px 4px 9px rgb(30 49 83 / 17%),
@@ -22,6 +27,7 @@
 }
 
 :root[data-staff-theme="dark"] {
+    --staff-color-scheme: dark;
     --staff-surface: #232032;
     --staff-surface-muted: #302B45;
     --staff-line: #433B5C;
@@ -31,6 +37,8 @@
     --staff-text: #F3F2F7;
     --staff-nav-accent: #C4BAEE;
     --staff-nav-current: #45395F;
+    --staff-placement-section-band: #2B4138;
+    --staff-placement-section-edge: #91B6A3;
     --staff-control-raised:
         -3px -3px 7px rgb(180 205 232 / 10%),
         3px 4px 9px rgb(0 0 0 / 38%),
