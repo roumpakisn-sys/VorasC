@@ -38,6 +38,10 @@ client.table.return_value.execute.return_value = SimpleNamespace(data=[all_day],
 if st.query_params.get("message"):
     from time import sleep
     from message_planner import launch
+    from ui_styles import install_stylesheet
+
+    controls = Path(__file__).resolve().parents[2] / "staff_controls.css"
+    install_stylesheet("controls", controls.read_text(encoding="utf-8"))
 
     # Give the frontend time to paint intermediate fragment updates.
     read_context = client.rpc.side_effect

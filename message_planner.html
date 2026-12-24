@@ -1,9 +1,6 @@
 <dialog class="planner" aria-labelledby="planner-title">
 <header class="row modal-head">
 <div class="row">
-<span class="modal-icon" aria-hidden="true">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M6 17v4l4-4M6 8h8M6 12h3"/><circle cx="17" cy="16" r="5"/><path d="M17 13.5V16l1.5 1"/></svg>
-</span>
 <h1 id="planner-title">Προγραμματισμός από μήνυμα</h1>
 </div>
 <button type="button" id="dismiss" aria-label="Κλείσιμο παραθύρου" title="Κλείσιμο (Esc)">×</button>
@@ -13,13 +10,13 @@
 <div class="layout" id="workspace">
 <div class="stack">
 <section class="panel">
-<div class="row"><h2><span class="num">1</span> Μήνυμα πελάτη</h2><button class="link" id="clear">Καθαρισμός</button></div>
+<div class="row"><h2>Μήνυμα πελάτη</h2><button id="clear">Καθαρισμός</button></div>
 
 <textarea id="msg" autofocus maxlength="8000" rows="4" aria-label="Μήνυμα πελάτη" placeholder="Επικόλλησε εδώ το μήνυμα ή συμπλήρωσε τα πεδία από κάτω…"></textarea>
-<div class="actions"><small>Ανάλυση στη συσκευή σου, με κανόνες για ελληνικό κείμενο.</small><button class="primary" id="analyze">Ανάλυση μηνύματος →</button></div>
+<div class="actions"><button class="primary" id="analyze">Ανάλυση μηνύματος</button></div>
 </section>
 <section class="panel">
-<div class="row"><h2><span class="num">2</span> Έλεγχος στοιχείων</h2><span class="tag" id="quality"></span></div>
+<h2>Στοιχεία τοποθέτησης</h2>
 <div class="note" role="status" id="feedback"></div>
 <form id="request">
 <div class="fields">
@@ -29,7 +26,7 @@
 <label class="wide">Υπεύθυνος<input id="contact" maxlength="100" placeholder="Προαιρετικά"></label>
 <label class="wide">Τηλέφωνο<input type="tel" id="phone" maxlength="40" placeholder="Προαιρετικά"></label>
 <label>Άτομα<input required id="count" type="number" min="1" max="200"></label>
-<label>Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step=".25"></label>
+<label>Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step="any"></label>
 <label>Από<input required id="from" type="time"></label>
 <label>Έως<input required id="until" type="time"></label>
 <label class="wide">Αρχή επταημέρου<input id="first" type="date" required></label>
@@ -45,7 +42,7 @@
 </div>
 <div class="stack">
 <section class="panel">
-<div class="row"><h2><span class="num">3</span> Προτεινόμενα ωράρια</h2><small id="resultCount" aria-live="polite"></small></div>
+<div class="row"><h2>Προτεινόμενα ωράρια</h2><small id="resultCount" aria-live="polite"></small></div>
 <div id="blank" role="status"></div>
 <div id="results" hidden>
 <div class="choices" id="choices"></div>
@@ -59,12 +56,12 @@
 </div>
 </section>
 <section class="panel" id="response" hidden>
-<div class="row"><h2><span class="num">4</span> Απάντηση πελάτη</h2><button class="link" id="rewrite">Επαναφορά κειμένου</button></div>
+<div class="row"><h2>Απάντηση πελάτη</h2><button id="rewrite">Επαναφορά κειμένου</button></div>
 <textarea id="reply" rows="4" aria-label="Προσχέδιο απάντησης"></textarea>
 <div class="actions"><small id="copyInfo" role="status">Προσχέδιο για επεξεργασία. Δεν αποστέλλεται αυτόματα.</small><button class="primary" id="copy">Αντιγραφή απάντησης</button></div>
 </section>
 <section class="panel" id="final" hidden>
-<div class="row"><h2><span class="num">5</span> Τοποθέτηση στο Gantt</h2><button class="primary" id="review">Τελικός έλεγχος →</button></div>
+<div class="row"><h2>Τοποθέτηση στο Gantt</h2><button class="primary" id="review">Τελικός έλεγχος</button></div>
 <div id="confirmation" hidden>
 <div id="summary" class="note"></div>
 <div class="actions"><button id="edit">Πίσω στην επεξεργασία</button><button id="save" class="primary">Καταχώρηση</button></div>

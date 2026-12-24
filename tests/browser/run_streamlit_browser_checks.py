@@ -108,7 +108,37 @@ def check_messages(browser, url):
         expect(planner).to_be_visible(timeout=15000)
         assert planner.evaluate("d => d.matches(':modal') && getComputedStyle(d).animationName === 'planner-in'")
         assert planner.evaluate("d => getComputedStyle(d, '::backdrop').animationName === 'planner-in'")
+        assert planner.locator("#analyze").evaluate(
+            """button => {
+                const actual = getComputedStyle(button);
+                const app = getComputedStyle(document.querySelector(".st-key-message_planner_open button"));
+                return actual.fontFamily === app.fontFamily && actual.borderRadius === app.borderRadius;
+            }"""
+        )
         message = planner.locator("#msg")
+        message.fill("Αύριο στις 8:20 θέλουμε τρία άτομα στα Γραφεία για 1 ώρα και 20 λεπτά. "
+                     "Διεύθυνση: Οδός Δείγματος 12, Πυλαία | Υπεύθυνη: Ελένη | Τηλ: +30 2310 000000")
+        planner.locator("#analyze").click()
+        expect(planner.locator("#existing")).to_have_value("1")
+        expect(planner.locator("#first")).to_have_value("2027-01-12")
+        expect(planner.locator("#count")).to_have_value("3")
+        expect(planner.locator("#from")).to_have_value("08:20")
+        expect(planner.locator("#until")).to_have_value("09:40")
+        expect(planner.locator("#address")).to_have_value("Οδός Δείγματος 12, Πυλαία")
+        expect(planner.locator("#phone")).to_have_value("+30 2310 000000")
+        expect(planner.locator("#size")).to_have_text("Ομάδα 3/3", timeout=15000)
+        planner.locator("#contact").fill("Άννα")
+        planner.locator("#analyze").click()
+        expect(planner.locator("#size")).to_have_text("Ομάδα 3/3")
+        expect(planner.locator("#contact")).to_have_value("Άννα")
+        planner.locator("#clear").click()
+        message.fill("Έργο: Νέο Κτίριο | Προσωπικό: 2–3 άτομα | Ημερομηνία: 15 Ιανουαρίου 2027 | Ώρα: 7 πμ με 3 μμ")
+        planner.locator("#analyze").click()
+        expect(planner.locator("#first")).to_have_value("2027-01-15")
+        expect(planner.locator("#from")).to_have_value("07:00")
+        expect(planner.locator("#until")).to_have_value("15:00")
+        expect(planner.locator("#count")).to_have_value("")
+        expect(planner.locator("#review")).to_be_hidden()
         message.fill("Αύριο το πρωί 5 άτομα για καθαρισμό αποθήκης.")
         planner.locator("#analyze").click()
         expect(planner.locator("#feedback")).to_contain_text("διάρκεια")
