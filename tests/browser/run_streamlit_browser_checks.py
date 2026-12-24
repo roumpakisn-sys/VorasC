@@ -191,6 +191,37 @@ def check_messages(browser, url):
         page.close()
 
 
+def check_fixed_start_message(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url + "/?crew=large&message=past")
+        page.get_by_role("button", name=re.compile("Προγραμματισμός από μήνυμα")).click(timeout=20000)
+        planner = page.locator("dialog.planner")
+        planner.locator("#msg").fill(
+            "Θα θέλαμε να σας ενημερώσουμε ,ότι την Δευτέρα 21/12 έχει προγραμματιστεί "
+            "καθαριότητα υαλοπινάκων της ΕΚΟ Γεωργικής Σχολής ,με ώρα έναρξης 10:30."
+        )
+        planner.locator("#analyze").click()
+        expect(planner.locator("#project")).to_have_value("ΕΚΟ Γεωργικής Σχολής")
+        expect(planner.locator("#first")).to_have_value("2026-12-21")
+        expect(planner.locator("#from")).to_have_value("10:30")
+        expect(planner.locator("#feedback")).to_contain_text("ημερομηνία του μηνύματος έχει περάσει")
+        for field in ("count", "hours", "until"):
+            expect(planner.locator(f"#{field}")).to_have_value("")
+        expect(planner.locator("#review")).to_be_hidden()
+        planner.locator("#hours").fill("2")
+        expect(planner.locator("#until")).to_have_value("12:30")
+        planner.locator("#until").fill("13:00")
+        planner.locator("#hours").fill("1.5")
+        expect(planner.locator("#until")).to_have_value("13:00")
+        planner.locator("#count").fill("3")
+        planner.locator("#first").fill("2026-12-28")
+        planner.locator("#find").click()
+        expect(planner.locator("#size")).to_have_text("Ομάδα 3/3", timeout=15000)
+    finally:
+        page.close()
+
+
 def check_finder(browser, url):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     try:
@@ -522,6 +553,7 @@ def main():
             with serve("finder_app.py") as url:
                 check_finder(browser, url)
                 check_messages(browser, url)
+                check_fixed_start_message(browser, url)
         finally:
             browser.close()
     print(f"Streamlit {streamlit.__version__}: all browser compatibility checks passed")

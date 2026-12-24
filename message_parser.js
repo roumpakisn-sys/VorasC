@@ -12,6 +12,7 @@ const normalize = text => text.toLowerCase().replace(/[άέήίόύώϊΐϋΰς]
   'αεηιουωιιυυσ'['άέήίόύώϊΐϋΰς'.indexOf(c)]);
 const matchingText = text => normalize(text.normalize('NFC')).replace(/\s+/g, ' ').trim();
 const withinWords = pattern => String.raw`(?<![\p{L}\d])(?:${pattern})(?![\p{L}\d])`;
+const startLabel = '(?:ωρα\\s+)?εναρξησ?';
 const labelNames = {
   project: '(?:νεο\\s+)?εργο|ονομασια(?:\\s+εργου)?|πελατησ|εργασια',
   address: 'διευθυνση|τοποθεσια|περιοχη',
@@ -21,7 +22,7 @@ const labelNames = {
   duration: 'διαρκεια(?:\\s+εργασιασ)?',
   date: 'ημερομηνια|ημ/νια|ημερα|ημερεσ',
   time: 'ωραριο|ωρα|ωρεσ',
-  from: 'εναρξη|απο',
+  from: startLabel + '|απο',
   until: 'ληξη|εωσ|μεχρι',
   notes: 'σημειωσεισ|σημειωση|παρατηρησεισ',
 };
@@ -39,7 +40,10 @@ const timeRange = new RegExp(
   String.raw`(?<![\p{L}\d./:])(${hourToken})\s*(${period})?\s*(?:[-–—]|με(?![\p{L}])|εωσ|ωσ|μεχρι)\s*(?:τισ\s+)?(${hourToken})\s*(${period})?(?![\p{L}\d/:]|\.\d|\s*(?:ατομ|ωρ|λεπτ))`,
   'gu'
 );
-const fixedStart = new RegExp(String.raw`${withinWords('στισ|απο(?:\\s+τισ)?')}\s+(${hourToken})\s*(${period})?(?![\p{L}\d/:]|\.\d)`, 'gu');
+const fixedStart = new RegExp(
+  String.raw`${withinWords(startLabel + '|στισ|απο(?:\\s+τισ)?')}\s+(?:στισ\s+)?(${hourToken})\s*(${period})?(?![\p{L}\d/:]|\.\d)`,
+  'gu'
+);
 const durationPattern = new RegExp(String.raw`${withinWords(`(${numberPattern})`)}\s*(ωρεσ|ωρα|ωρ\.?|ωρο|λεπτα|λεπτο|λεπτ\.?)(?!\p{L})`, 'gu');
 const quantityPattern = new RegExp(String.raw`${withinWords(`(${numberPattern})`)}\s*(?:ατομ[αο]|εργαζομεν(?:ουσ|ων)|εργατ(?:εσ|ριεσ)|καθαριστ(?:εσ|ριεσ))(?!\p{L})`, 'gu');
 const phonePattern = /(?<!\d)(?:\+30[\s.-]*)?[26](?:[ ().-]*\d){9}(?!\d)/;
@@ -96,7 +100,7 @@ function projectFromMessage(text, title, projects, tips) {
     return {};
   }
   if (title) return { project: title };
-  const task = /(?:καθαρισμ(?:οσ|ο)|πλυσιμο|συντηρηση|απολυμανση)\s+[^,.;!?\n]+/u.exec(normalize(text));
+  const task = /(?:καθαρισμ(?:οσ|ο)|καθαριοτητα|πλυσιμο|συντηρηση|απολυμανση)\s+[^,.;!?\n]+/u.exec(normalize(text));
   if (!task) return {};
   const phrase = text.slice(task.index, task.index + task[0].length)
     .split(/\s+(?:στο[ν]?|στη[ν]?|σε|στις|στη|την|την άλλη|αύριο|σήμερα|μεθαύριο|από|για|με|το πρωί|το απόγευμα)\s+|\s+\d/iu, 1)[0].trim();
@@ -107,13 +111,21 @@ function readDates(text, explicit, today, tips) {
   const folded = normalize(explicit || text);
   const dates = [];
   const mask = folded.split('');
+  const words = [...folded.matchAll(dayToken)].map(match => match[0]);
+  const weekdays = words.filter(word => WEEK.includes(word)).map(word => WEEK.indexOf(word));
+  const relative = words.filter(word => Object.hasOwn(relativeDay, word)).map(word => relativeDay[word]);
   // ISO and complete slash/dash dates take precedence over a time range.
   const addDate = (match, year, month, day) => {
     const y = year ? Number(year) + (String(year).length === 2 ? 2000 : 0) : today.getFullYear();
     let date = new Date(y, month - 1, day, 12);
     if (date.getMonth() !== month - 1 || date.getDate() !== day) dates.push(null);
     else {
-      if (!year && date < today) date = new Date(y + 1, month - 1, day, 12);
+      // When the weekday identifies this year's date, keep it in the form
+      // even if the request refers to a shift that already took place.
+      if (!year && date < today && !weekdays.includes(weekday(date))
+          && !relative.some(offset => +dateShift(today, offset) === +date)) {
+        date = new Date(y + 1, month - 1, day, 12);
+      }
       dates.push(date.getMonth() === month - 1 && date.getDate() === day ? date : null);
     }
     mask.fill(' ', match.index, match.index + match[0].length);
@@ -126,15 +138,15 @@ function readDates(text, explicit, today, tips) {
     if (a.length === 4) addDate(match, a, +b, +c);
     else addDate(match, c, +b, +a);
   }
-  const words = [...folded.matchAll(dayToken)].map(match => match[0]);
-  const weekdays = words.filter(word => WEEK.includes(word)).map(word => WEEK.indexOf(word));
-  const relative = words.filter(word => Object.hasOwn(relativeDay, word)).map(word => relativeDay[word]);
   const next = /(?:επομεν[ηο]|αλλη)\s+(?:εβδομαδα|βδομαδα)/.test(folded);
   const thisWeek = /(?:αυτη|την\s+τρεχουσα)\s+(?:εβδομαδα|βδομαδα)/.test(folded);
   let candidates = dates;
   if (dates.length === 1 && dates[0] &&
       (relative.some(offset => +dateShift(today, offset) !== +dates[0]) ||
-       weekdays.some(day => day !== weekday(dates[0])))) candidates = [null];
+       weekdays.some(day => day !== weekday(dates[0])))) {
+    tips.push('Η ημέρα και η ημερομηνία του μηνύματος διαφέρουν.');
+    return { timeText: explicit ? text : mask.join('') };
+  }
   if (!dates.length) {
     candidates = relative.map(offset => dateShift(today, offset));
     if (next || thisWeek) {
@@ -151,9 +163,12 @@ function readDates(text, explicit, today, tips) {
   if (!candidates.length) return result;
   const sorted = [...new Set(candidates.map(Number))].sort((a, b) => a - b);
   const days = sorted.map(value => Math.round((value - sorted[0]) / 86400000));
-  if (candidates.some(day => !day || day < today) || days.at(-1) > 6) {
+  if (candidates.some(day => !day) || days.at(-1) > 6) {
     tips.push('Έλεγξε τις ημερομηνίες του μηνύματος. Η αναζήτηση καλύπτει έως επτά ημέρες.');
     return result;
+  }
+  if (sorted[0] < +today) {
+    tips.push('Η ημερομηνία του μηνύματος έχει περάσει. Διάλεξε νέα ημερομηνία για αναζήτηση.');
   }
   return {...result, first: dateKey(new Date(sorted[0])), days};
 }
@@ -214,10 +229,14 @@ function parseMessage(raw, projects, today) {
     .filter(part => new RegExp(withinWords(part), 'u').test(timeSource));
   const hint = dayparts.length === 1 ? dayparts[0] : '';
   let start, end;
+  let exactStart = false;
   const labelledHour = new RegExp(String.raw`^(${hourToken})\s*(${period})?$`, 'u');
   const pair = from.match(labelledHour), last = until.match(labelledHour);
   if (from || until) {
-    if (pair) start = clockMinutes(pair[1], pair[2] || last?.[2] || hint);
+    if (pair) {
+      start = clockMinutes(pair[1], pair[2] || last?.[2] || hint);
+      exactStart = !until;
+    }
     if (last) end = clockMinutes(last[1], last[2] || pair?.[2] || hint);
   } else if (ranges.length === 1) {
     const [, a, aPeriod, b, bPeriod] = ranges[0];
@@ -229,8 +248,11 @@ function parseMessage(raw, projects, today) {
     }
   } else if (!ranges.length) {
     const starts = [...timeSource.matchAll(fixedStart)];
-    const fixed = starts.length === 1 ? starts[0] : normalize(value('time')).match(labelledHour);
-    if (fixed) start = clockMinutes(fixed[1], fixed[2] || hint);
+    const fixed = starts.length === 1 ? starts[0] : timeSource.trim().match(labelledHour);
+    if (fixed) {
+      start = clockMinutes(fixed[1], fixed[2] || hint);
+      exactStart = true;
+    }
     else if (hint) {
       [start, end] = {πρωι: [480, 780], μεσημερι: [720, 960], απογευμα: [840, 1140], βραδυ: [1080, 1320]}[hint];
       tips.push('Έλεγξε το ενδεικτικό ωράριο.');
@@ -242,5 +264,5 @@ function parseMessage(raw, projects, today) {
   if (end != null && end >= 0 && end < 1440 && (start == null || end > start)) result.until = clockText(end);
   if (!hours.length && !durationLabel && result.from && result.until && (ranges.length === 1 || from && until)) duration = end - start;
   if (duration >= 15 && duration <= 480) result.hours = String(Math.round(duration * 100 / 60) / 100);
-  return {...result, tips: [...new Set(tips)]};
+  return {...result, exactStart: exactStart && !!result.from, tips: [...new Set(tips)]};
 }
