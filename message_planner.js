@@ -42,9 +42,8 @@ const dayName=d=>week[dow(d)]+' '+short(d), fold=matchingText;
 const clock=m=>pad(Math.floor(m/60))+':'+pad(m%60), mins=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
 const span=s=>clock(s.a)+'–'+clock(s.b);
 let days=[], options=[], slots=[], active, chosen=[], request;
-let exactStart=false;
 let lastParsedDate;
-const keys=['project','address','phone','contact','count','hours','from','until','notes'];
+const keys=['project','address','phone','contact','count','from','until','notes'];
 const edited=new Set();
 const setPressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 function invalidate(reason='Τα στοιχεία άλλαξαν. Κάνε νέα αναζήτηση για ενημερωμένες προτάσεις.'){
@@ -186,13 +185,13 @@ function paintDays(){
   b.append(tag('span',short(date)));setPressed(b,days.includes(i));$('days').append(b);
  }
 }
-function fillEndFromDuration(){
- if(!exactStart || edited.has('until'))return;
- const start=$('from').value;
- const hours=$('hours');
- const end=start && hours.value && hours.validity.valid
-  ? mins(start)+Math.round(Number(hours.value)*60) : null;
- $('until').value=end!=null && end<1440 ? clock(end) : '';
+function shiftLength(){
+ const start=$('from').value,end=$('until').value;
+ return start && end ? mins(end)-mins(start) : null;
+}
+function showShiftLength(){
+ const length=shiftLength();
+ $('shift-length').textContent=length>0 ? 'Διάρκεια · '+durationText(length) : '';
 }
 function analyze(){
  const raw=$('msg').value;
@@ -210,8 +209,7 @@ function analyze(){
  for(const key of keys){
   if(!edited.has(key))$(key).value=result[key] ?? '';
  }
- exactStart=result.exactStart;
- fillEndFromDuration();
+ showShiftLength();
  if(!edited.has('project') && !edited.has('existing')){
   $('existing').value=result.index == null ? '' : String(result.index);
  }
@@ -222,7 +220,7 @@ function analyze(){
   days=selectedDate && selectedDate===result.first ? result.days || [0] : selectedDate ? [0] : [];
  }
  paintDays();
- const required={'project':'έργο','count':'άτομα','hours':'διάρκεια','first':'ημερομηνία',
+ const required={'project':'έργο','count':'άτομα','first':'ημερομηνία',
   'from':'ώρα έναρξης','until':'ώρα λήξης'};
  const missing=Object.entries(required).filter(([id])=>!$(id).validity.valid||!$(id).value.trim())
   .map(([,label])=>label);
@@ -259,7 +257,7 @@ $('request').oninput=e=>{
   days=dateValue()?[0]:[];
   paintDays();
  }
- if(e.target.id==='from'||e.target.id==='hours')fillEndFromDuration();
+ if(e.target.id==='from'||e.target.id==='until')showShiftLength();
  if(['color','contact','phone','notes'].includes(e.target.id)){cancelReview();return}
  invalidate();mark('Έλεγξε τα στοιχεία και κάνε νέα αναζήτηση.')
 };
@@ -271,10 +269,10 @@ $('msg').oninput=()=>{
 };
 function clear(){
  edited.clear();
- exactStart=false;
  lastParsedDate=undefined;
  $('msg').value='';
  $('request').reset();
+ showShiftLength();
  setDate('');
  $('color').value='Πορτοκαλί';
  updateProject();
@@ -308,20 +306,23 @@ function dispatch(action, payload){
  },30000);
  send('request',{action,request_id:pending,...payload})
 }
-function search(manual=false){
+function search(manual=false, previous){
  invalidate();$('find').disabled=false;
  if(!$('request').checkValidity()||!$('project').value.trim()){mark('Έλεγξε τα υποχρεωτικά πεδία και τις επιτρεπόμενες τιμές.',true);$('request').reportValidity();return}
  if(!days.length){mark('Διάλεξε τουλάχιστον μία ημέρα.',true);return}
- const a=mins($('from').value),end=mins($('until').value),len=Math.round(60*Number($('hours').value)),n=Number($('count').value);
- if(a+len>end){mark('Η εργασία δεν χωρά στο χρονικό διάστημα. Άλλαξε τη διάρκεια ή τις ώρες.',true);return}
+ const len=shiftLength(),n=Number($('count').value);
+ if(len<15||len>480){
+  mark('Επίλεξε ωράριο της ίδιας ημέρας με διάρκεια από 15 λεπτά έως 8 ώρες.',true);
+  return;
+ }
 
- request={n,len,project:$('project').value.trim(),address:$('address').value.trim()};
+ request={n,len,project:$('project').value.trim(),address:$('address').value.trim(),previous};
  const existing=$('existing').value;
  const project=existing===''?null:projects[Number(existing)].id;
  if(manual)mark('Η αναζήτηση γίνεται με τα στοιχεία που επέλεξες.');
  dispatch('search',{fields:{
   project,custom_project:project===null?request.project:'',
-  count:n,duration:len,days,first:dateValue(),from:$('from').value,until:$('until').value
+  count:n,days,first:dateValue(),from:$('from').value,until:$('until').value
  }});
 }
 function showResult(result){
@@ -356,10 +357,27 @@ function showResult(result){
  }
  $('resultCount').textContent=options.length+(options.length===1?' επιλογή':' επιλογές');
  $('results').hidden=false;$('blank').hidden=true;$('crew').open=false;
- select(options[0]);
+ const previous=request.previous;
+ const preferred=previous && slots.find(slot=>iso(slot.d)===previous.day);
+ if(preferred){
+  chosen=previous.ids.map(id=>staff.findIndex(person=>person.id===id)).filter(index=>index!==-1);
+ }
+ select(preferred||options[0],Boolean(preferred));
  if(root.clientWidth<930)$('resultCount').scrollIntoView({block:'center'})
 }
-function nearby(delta){return slots.find(s=>s.d===active.d&&s.a===active.a+delta)}
+function canShift(slot,delta){
+ return slot.a+delta>=0 && slot.b+delta<1440;
+}
+function shiftHours(delta){
+ if(!active||!canShift(active,delta))return;
+ const previous={day:iso(active.d),ids:chosen.map(i=>staff[i].id)};
+ $('from').value=clock(active.a+delta);
+ $('until').value=clock(active.b+delta);
+ edited.add('from');
+ edited.add('until');
+ showShiftLength();
+ search(false,previous);
+}
 function select(s,keep=false){
  if(!s)return;
  const prior=keep?chosen.filter(i=>s.free.includes(i)):[];
@@ -371,7 +389,7 @@ function select(s,keep=false){
   return b
  }));
  $('dateLabel').textContent=dayName(s.d);$('time').textContent=span(s);
- $('earlier').disabled=!nearby(-15);$('later').disabled=!nearby(15);
+ $('earlier').disabled=!canShift(s,-15);$('later').disabled=!canShift(s,15);
  const min=0,max=1440,pct=m=>100*m/(max-min)+'%';
  $('axis').replaceChildren();
  for(let i=0;i<=8;i++){const t=tag('span',clock(Math.round(min+(max-min)*i/8)));t.style.left=(i*12.5)+'%';$('axis').append(t)}
@@ -398,7 +416,7 @@ function renderTeam(){
  cancelReview();
  if(!ready)$('members').append(tag('span','Χρειάζονται ακόμη '+(request.n-chosen.length)+' άτομα'));
 }
-$('earlier').onclick=()=>select(nearby(-15),true);$('later').onclick=()=>select(nearby(15),true);
+$('earlier').onclick=()=>shiftHours(-15);$('later').onclick=()=>shiftHours(15);
 $('resetCrew').onclick=()=>{chosen=active.free.slice(0,request.n);renderTeam()};
 function writeReply(){
  if(!active)return;

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import streamlit as st
 
 import config
+from availability_rules import mins
 from placement_details import combine_notes
 from reverse_schedule import find_slots, snapshot, validate_draft
 from reverse_schedule_ui import AmbiguousProject, daily_schedule, overview, parse_search, transfer
@@ -71,6 +72,10 @@ class Planner:
         if action == "search":
             self.search = self.review = None
             fields = dict(event["fields"], gap=30, limit=480)
+            start, end = mins(fields["from"]), mins(fields["until"])
+            if start is None or end is None:
+                raise ValueError("Invalid shift times")
+            fields["duration"] = end - start
             query = parse_search(fields, projects)
             if not workers or min(query.days) < now.date():
                 raise ValueError("Invalid date or empty staff")
