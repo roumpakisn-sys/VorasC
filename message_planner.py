@@ -23,7 +23,8 @@ def local_now():
 
 @lru_cache(maxsize=1)
 def _component(files, stamps):
-    html, css, js = (file.read_text(encoding="utf-8") for file in files)
+    html, css, parser, script = (file.read_text(encoding="utf-8") for file in files)
+    js = f"{parser}\n{script}"
     version = sha256("\0".join((html, css, js)).encode()).hexdigest()[:16]
     return st.components.v2.component(f"message_planner_{version}", html=html, css=css, js=js)
 
@@ -169,7 +170,9 @@ def launch(client, save, clock=local_now):
                     "save": "Δεν επιβεβαιώθηκε η καταχώρηση. Έλεγξε το Gantt πριν δοκιμάσεις ξανά.",
                 }.get(event.get("action"), "Δεν επιβεβαιώθηκε η διαθεσιμότητα. Κάνε νέα αναζήτηση.")
         projects = [dict(id=p["id"], name=p["name"]) for p in state.projects]
-        files = tuple(Path(__file__).with_suffix(ext) for ext in (".html", ".css", ".js"))
+        source = Path(__file__)
+        files = (source.with_suffix(".html"), source.with_suffix(".css"),
+                 source.with_name("message_parser.js"), source.with_suffix(".js"))
         component = _component(files, tuple(f.stat().st_mtime_ns for f in files))
         with slot:
             component(key=key, on_request_change=partial(receive, key),
