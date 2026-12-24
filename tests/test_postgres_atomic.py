@@ -370,6 +370,8 @@ class PostgresTests(unittest.TestCase):
 
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
+        defaults = {"address": "Οδός Δοκιμής", "employee_ids": ["e"]}
+        self.db.execute("update projects set placement_defaults=%s::jsonb where id='p'", (json.dumps(defaults),))
         before = self.expected()
         for existing, new in (
             ('ΥΦΑΝΤΗΣ', ' υφαντης '),
@@ -386,7 +388,7 @@ class PostgresTests(unittest.TestCase):
         with self.assertRaises(self.pg.errors.NoDataFound):
             self.db.execute("select rename_project('p', 'Old name', 'GOODYS')")
         result = self.db.execute("select rename_project('p', 'Project', ' GOODYS ')").fetchone()[0]
-        self.assertEqual(result, {'id': 'p', 'name': 'GOODYS', 'color': '#aaa'})
+        self.assertEqual(result, {'id': 'p', 'name': 'GOODYS', 'color': '#aaa', 'placement_defaults': defaults})
         self.assertEqual(self.expected(), before)
         self.assertEqual(self.db.execute("select count(*) from projects").fetchone()[0], 2)
         for role in ('anon', 'authenticated'):
