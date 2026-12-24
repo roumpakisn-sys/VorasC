@@ -364,7 +364,7 @@
     --gantt-placement-line: var(--staff-line, #dce5f0);
     --gantt-placement-accent: var(--staff-nav-accent, #1d5eb5);
     border: 1px solid var(--gantt-placement-line);
-    border-radius: 14px;
+    border-radius: var(--staff-placement-radius, 14px);
     padding: clamp(0.55rem, 1.2vw, 0.9rem);
     background: var(--staff-surface, #f8fafd);
     box-sizing: border-box;
@@ -401,7 +401,7 @@
 
 :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] {
     border-color: var(--gantt-placement-line);
-    border-radius: 10px;
+    border-radius: var(--staff-placement-form-radius, 10px);
 }
 
 .gantt-placement-section {
@@ -416,13 +416,8 @@
 }
 
 :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) [data-testid="stForm"] .gantt-placement-section {
-    background: var(--gantt-placement-section-band, #E1EBE5);
-    border-inline-start-color: var(--gantt-placement-section-edge, #789889);
-}
-
-:root[data-staff-theme="dark"] :is(.st-key-gantt_new_placement, .st-key-gantt_edit_placement) {
-    --gantt-placement-section-band: #2b4138;
-    --gantt-placement-section-edge: #91b6a3;
+    background: var(--staff-placement-section-band, #E1EBE5);
+    border-inline-start-color: var(--staff-placement-section-edge, #789889);
 }
 
 .st-key-gantt_export_row [data-testid="stHorizontalBlock"] {

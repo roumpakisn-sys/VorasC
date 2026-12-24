@@ -1,6 +1,7 @@
 <dialog class="planner" aria-labelledby="planner-title">
 <header class="row modal-head">
 <div class="row">
+<span class="placement-icon" aria-hidden="true">+</span>
 <h1 id="planner-title">Προγραμματισμός από μήνυμα</h1>
 </div>
 <button type="button" id="dismiss" aria-label="Κλείσιμο παραθύρου" title="Κλείσιμο (Esc)">×</button>
@@ -19,21 +20,46 @@
 <h2>Στοιχεία τοποθέτησης</h2>
 <div class="note" role="status" id="feedback"></div>
 <form id="request">
+<h3 class="placement-section">Ημερομηνίες</h3>
+<div class="fields">
+<div class="all">
+<label for="first">Πρώτη ημερομηνία</label>
+<div class="date-control">
+<input id="first" type="text" inputmode="numeric" placeholder="ΗΗ/ΜΜ/ΕΕΕΕ" autocomplete="off" maxlength="10" required>
+<button id="open-calendar" type="button" popovertarget="calendar" aria-label="Άνοιγμα ημερολογίου" aria-controls="calendar">▦</button>
+</div>
+<div id="calendar" popover aria-label="Ημερολόγιο">
+<div class="calendar-header">
+<button type="button" id="prev-month" aria-label="Προηγούμενος μήνας">‹</button>
+<select id="calendar-month" aria-label="Μήνας"></select>
+<select id="calendar-year" aria-label="Έτος"></select>
+<button type="button" id="next-month" aria-label="Επόμενος μήνας">›</button>
+</div>
+<div id="month-days" class="calendar-grid" role="group" aria-label="Ημέρες του μήνα"></div>
+</div>
+</div>
+<div class="all" id="days" role="group" aria-label="Ημέρες αναζήτησης"></div>
+</div>
+<h3 class="placement-section">Έργο</h3>
 <div class="fields">
 <label class="wide">Υπάρχον έργο<select id="existing"><option value="">Νέα ονομασία</option></select></label>
 <label class="wide">Ονομασία έργου<input id="project" maxlength="200" required placeholder="Συμπλήρωσε έργο"></label>
-<label class="wide">Περιοχή / Διεύθυνση<input id="address" maxlength="240" placeholder="Προαιρετικά"></label>
+<label class="wide">Διεύθυνση<input id="address" maxlength="240" placeholder="Προαιρετικά"></label>
 <label class="wide">Υπεύθυνος<input id="contact" maxlength="100" placeholder="Προαιρετικά"></label>
 <label class="wide">Τηλέφωνο<input type="tel" id="phone" maxlength="40" placeholder="Προαιρετικά"></label>
-<label>Άτομα<input required id="count" type="number" min="1" max="200"></label>
-<label>Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step="any"></label>
-<label>Από<input required id="from" type="time"></label>
-<label>Έως<input required id="until" type="time"></label>
-<label class="wide">Αρχή επταημέρου<input id="first" type="date" required></label>
+<label class="wide">Χρώμα<select id="color"></select></label>
+<label class="all">Παρατηρήσεις<input id="notes" maxlength="1000" placeholder="Προαιρετικά"></label>
+</div>
+<h3 class="placement-section">Προσωπικό</h3>
+<div class="fields">
+<label class="wide">Άτομα<input required id="count" type="number" min="1" max="200"></label>
 <label class="wide">Συνεργείο<select id="type"><option value="prefer">Πρώτα εξωτερικοί</option><option value="only">Μόνο εξωτερικοί</option></select></label>
-<label class="wide">Χρώμα μπάρας<select id="color"></select></label>
-<label class="wide">Σημειώσεις<input id="notes" maxlength="1000" placeholder="Προαιρετικά"></label>
-<div class="all" id="days" role="group" aria-label="Ημέρες αναζήτησης"></div>
+</div>
+<h3 class="placement-section">Ωράριο</h3>
+<div class="fields">
+<label class="wide">Έναρξη<input required id="from" type="time"></label>
+<label class="wide">Λήξη<input required id="until" type="time"></label>
+<label class="all">Διάρκεια (ώρες)<input required id="hours" type="number" min=".25" max="8" step="any"></label>
 </div>
 <small>Έως 8 ώρες εργασίας την ημέρα · 30′ κενό μεταξύ βαρδιών.</small>
 <button class="primary" type="submit" id="find">Εύρεση διαθέσιμων συνεργείων →</button>

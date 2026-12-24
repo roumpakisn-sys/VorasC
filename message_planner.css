@@ -1,6 +1,7 @@
 *{box-sizing:border-box}
  [hidden]{display:none!important}
 .planner{
+ color-scheme: var(--staff-color-scheme, light);
  --ink: var(--staff-text, #2d2943);
  --sub: color-mix(in srgb, var(--ink) 78%, transparent);
  --accent: var(--staff-nav-accent, #5d578f);
@@ -15,7 +16,7 @@
  --pressed: var(--staff-control-pressed, inset 0 1px 5px #211a4022);
  container-type:inline-size;color:var(--ink);font:14px/1.48 var(--staff-ui-font, "Segoe UI", system-ui, sans-serif);
  position:fixed;inset:0;margin:auto;padding:0;width:min(1280px,96vw);max-width:96vw;
- max-height:93vh;max-height:93dvh;overflow:hidden;border:1px solid var(--border);border-radius:20px;
+ max-height:93vh;max-height:93dvh;overflow:hidden;border:1px solid var(--line);border-radius:var(--staff-placement-radius, 14px);
  background:var(--surface);box-shadow:0 24px 90px #0f173951,0 4px 20px #111c441a;
 }
 .planner[open]{display:flex;flex-direction:column;animation:planner-in 240ms ease-out both}
@@ -28,7 +29,11 @@
 }
 .modal-head{flex:none;padding:15px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 .modal-head>.row{flex:1;min-width:0;flex-wrap:nowrap;justify-content:flex-start}
-.modal-head h1{font-size:clamp(16px,2vw,21px);line-height:1.25;letter-spacing:-.4px;margin:0}
+.modal-head h1{font-size:clamp(1.05rem,1rem + .35vw,1.4rem);line-height:1.25;margin:0}
+.placement-icon{
+ display:grid;place-items:center;flex:0 0 2.2rem;height:2.2rem;border-radius:8px;
+ color:var(--accent);background:var(--selected);font-size:1.4rem;line-height:1;font-weight:700;
+}
 #dismiss{display:grid;place-items:center;padding:0;width:36px;height:36px;min-height:36px;font-size:24px;line-height:1}
 .modal-content{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px;scroll-padding-block:18px}
 #return{display:block;margin:16px 0 0 auto}
@@ -40,23 +45,52 @@ h3{font-size:14px}
 small,.sub,p{font-size:13px;color:var(--sub)}
 .layout{display:grid;grid-template-columns:minmax(0, .87fr) minmax(0,1.3fr);gap:20px;align-items:start}
 .stack{display:grid;gap:16px;min-width:0}
-.panel{padding:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 3px 9px #22386005;border-radius:15px;min-width:0}
+.panel{padding:clamp(.55rem,1.2vw,.9rem);background:var(--surface);border:1px solid var(--line);border-radius:var(--staff-placement-radius,14px);min-width:0}
 input,textarea,button,select{font:inherit;color:inherit;min-width:0;border:1px solid var(--border);background:var(--muted);border-radius:var(--radius)}
 input,textarea,select{padding:9px 12px;width:100%;font-weight:450;box-shadow:var(--pressed)}
 textarea{border-radius:1rem;display:block;resize:vertical;min-height:96px;line-height:1.6}
-label{font-size:12px;font-weight:650;display:grid;gap:4px;align-content:start;min-width:0}
-button{min-height:38px;padding:8px 14px;font-size:13px;font-weight:650;cursor:pointer;box-shadow:var(--raised);transition:background .12s,border-color .12s,box-shadow .12s}
+label{font-size:.875rem;font-weight:400;display:grid;gap:4px;align-content:start;min-width:0}
+button{min-height:2.5rem;padding:.25rem .75rem;font-size:1rem;font-weight:400;cursor:pointer;box-shadow:var(--raised);transition:background .12s,border-color .12s,box-shadow .12s}
 button:is(:active,[aria-pressed=true]):enabled{box-shadow:var(--pressed)}
 button:hover:enabled{border-color:var(--accent);background:var(--hover)}
 button:disabled{opacity:.52;cursor:default;box-shadow:none}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.primary{background:var(--selected);border-color:var(--border);color:var(--ink)}
+.primary{background:var(--muted);border-color:var(--border);color:var(--ink)}
 
 #days button[aria-pressed=true]{border-color:var(--accent);background:var(--selected)}
 #msg{margin-top:12px;padding:12px;font-size:14px}
 .actions{justify-content:space-between;margin-top:12px}
 .actions small{flex:1}
-.fields{margin:15px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 9px}
+#request{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:var(--staff-placement-form-radius,10px)}
+.placement-section{
+ margin:0;padding:.25rem .5rem;border-radius:4px;font-size:.93rem;font-weight:700;
+ border-inline-start:2px solid var(--staff-placement-section-edge,#789889);
+ background:var(--staff-placement-section-band,#E1EBE5);
+}
+.fields{margin:12px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 9px}
+.date-control{
+ display:flex;align-items:center;margin-top:4px;border:1px solid var(--border);border-radius:var(--radius);
+ background:var(--muted);box-shadow:var(--pressed);
+}
+.date-control input,.date-control button{border:0;box-shadow:none;background:transparent}
+.date-control button{font-size:1.2rem;line-height:1}
+.date-control:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.date-control :is(input,button):focus-visible{outline:none}
+#calendar{
+ position:fixed;inset:auto;margin:0;width:min(22rem,calc(100vw - 16px));max-height:calc(100dvh - 16px);
+ padding:12px;border:1px solid var(--line);border-radius:var(--staff-placement-form-radius,10px);
+ box-shadow:var(--raised);background:var(--surface);color:var(--ink);font:inherit;
+}
+.calendar-header{display:grid;grid-template-columns:auto minmax(0,1fr) 5rem auto;gap:6px;align-items:center;margin-bottom:8px}
+.calendar-header button{min-width:2rem;padding:0 .4rem}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.calendar-grid .weekday{padding:6px 0;color:var(--sub)}
+.calendar-grid .calendar-day{
+ min-height:2rem;padding:0;border-color:transparent;background:transparent;box-shadow:none;font-size:.875rem;
+}
+.calendar-day:disabled{opacity:.4}
+.calendar-grid .calendar-day:enabled:hover,.calendar-grid .calendar-day[aria-pressed=true]{background:var(--selected)}
+.calendar-grid .calendar-day[aria-current=date]{border-color:var(--accent)}
 .wide{grid-column:span 2}
 .all{grid-column:1/-1}
 #days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
