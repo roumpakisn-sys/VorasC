@@ -587,7 +587,9 @@ def check_gantt_daily_availability(browser, url):
         submit.click()
         expect(first.locator(".gantt-staff-unavailable")).to_contain_text("(Κώλυμα)")
         first.get_by_role("button", name="Διαθεσιμότητα για Άννα, 16/11/2026").click()
-        dialog.get_by_role("checkbox", name="Δεν μπορεί να δουλέψει αυτή την ημέρα").uncheck()
+        label = "Δεν μπορεί να δουλέψει αυτή την ημέρα"
+        dialog.get_by_text(label, exact=True).click()
+        expect(dialog.get_by_role("checkbox", name=label)).not_to_be_checked()
         submit.click()
         expect(first.locator(".gantt-staff-available")).to_contain_text("Άννα")
         expect(first.get_by_text("(Κώλυμα)", exact=True)).to_have_count(0)
