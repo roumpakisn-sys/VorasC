@@ -28,20 +28,27 @@ def day_reason(rule):
     return reason if len(reason.split()) == 1 else ""
 
 
+def day_switch(day):
+    title = f"Επεξεργασία διαθεσιμότητας, {day:%d/%m/%Y}"
+    return (f"<button type='button' class='gantt-availability-switch' data-gantt-daily-switch "
+            f"role='switch' aria-checked='false' title='{title}' aria-label='{title}'></button>")
+
+
 def staff_markup(label, employee_id, full_name, day, rule, *, editable):
     if editable:
         target = f"{day.isoformat()}:{quote(str(employee_id), safe='')}"
         title = escape(f"Διαθεσιμότητα για {full_name}, {day:%d/%m/%Y}", quote=True)
         symbol = "−" if rule is not None else "⋯"
         label += (f" <button type='button' class='gantt-daily-availability' data-gantt-daily='{target}' "
-                  f"title='{title}' aria-label='{title}'>{symbol}</button>")
+                  f"title='{title}' aria-label='{title}' hidden>{symbol}</button>")
     if reason := day_reason(rule):
         label += f" <small data-gantt-daily-reason>({escape(reason)})</small>"
     return label
 
 
 def without_controls(html):
-    html = re.sub(r"<button type='button' class='gantt-daily-availability'[^>]*>[^<]*</button>", "", html)
+    html = re.sub(r"<button type='button' class='gantt-(?:availability-switch|daily-availability)'"
+                  r"[^>]*>[^<]*</button>", "", html)
     return re.sub(r"<small data-gantt-daily-reason>[^<]*</small>",
                   "<small>(δηλωμένη μη διαθεσιμότητα)</small>", html).replace(LINK, "")
 
