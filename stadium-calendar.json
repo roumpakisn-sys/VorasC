@@ -6,6 +6,17 @@
         {
           "conflicting_dates": [],
           "conflicting_times": [],
+          "date": "2027-01-13",
+          "kickoff": "17:30",
+          "opponent": "ΑΕΚ",
+          "other_reported_dates": [],
+          "other_reported_times": [],
+          "round": "Προημιτελικά",
+          "snapshot": false
+        },
+        {
+          "conflicting_dates": [],
+          "conflicting_times": [],
           "date": "2026-08-17",
           "kickoff": "18:00",
           "opponent": "ΠΑΕ ΑΣΑ 1904-2025",
@@ -110,7 +121,7 @@
       ],
       "from_backup": false,
       "season": 2026,
-      "updated_at": "2026-12-28T05:57:14.240299+00:00"
+      "updated_at": "2026-12-28T16:15:16.759668+00:00"
     },
     "Πρωτάθλημα": {
       "club_only": false,
@@ -406,7 +417,7 @@
       ],
       "from_backup": false,
       "season": 2026,
-      "updated_at": "2026-12-28T05:57:14.240258+00:00"
+      "updated_at": "2026-12-28T16:15:16.759619+00:00"
     }
   },
   "version": 2
