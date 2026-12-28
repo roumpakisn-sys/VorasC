@@ -2041,6 +2041,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onClickCapture(e) {
+        if (e.target === dailyEvent) return;
         var dailySwitch = e.target.closest('[data-gantt-daily-switch]');
         if (dailySwitch) {
           e.preventDefault();
