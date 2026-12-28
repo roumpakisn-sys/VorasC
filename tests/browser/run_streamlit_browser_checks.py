@@ -561,6 +561,41 @@ def check_gantt(browser, url):
         page.close()
 
 
+def check_gantt_daily_availability(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url)
+        frame = page.frame_locator("iframe").first
+        first = frame.locator("[data-gantt-day='2026-11-16']")
+        second = frame.locator("[data-gantt-day='2026-11-17']")
+        first.get_by_role("button", name="Διαθεσιμότητα για Άννα, 16/11/2026").click(timeout=20000)
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_text("Άννα · 16/11/2026")).to_be_visible(timeout=20000)
+        reason = dialog.get_by_role("textbox", name="Λόγος (μία λέξη)")
+        submit = dialog.get_by_role("button", name="Αποθήκευση", exact=True)
+        reason.fill("Δύο λέξεις")
+        submit.click()
+        expect(dialog.get_by_text("Γράψε τον λόγο με μία λέξη.")).to_be_visible()
+        reason.fill("Ραντεβού")
+        submit.click()
+        expect(first.locator(".gantt-staff-unavailable")).to_contain_text("(Ραντεβού)", timeout=15000)
+        expect(second.locator(".gantt-staff-available")).to_contain_text("Άννα")
+        expect(second.get_by_text("(Ραντεβού)", exact=True)).to_have_count(0)
+        first.get_by_role("button", name="Διαθεσιμότητα για Άννα, 16/11/2026").click()
+        expect(reason).to_have_value("Ραντεβού")
+        reason.fill("Κώλυμα")
+        submit.click()
+        expect(first.locator(".gantt-staff-unavailable")).to_contain_text("(Κώλυμα)")
+        first.get_by_role("button", name="Διαθεσιμότητα για Άννα, 16/11/2026").click()
+        dialog.get_by_role("checkbox", name="Δεν μπορεί να δουλέψει αυτή την ημέρα").uncheck()
+        submit.click()
+        expect(first.locator(".gantt-staff-available")).to_contain_text("Άννα")
+        expect(first.get_by_text("(Κώλυμα)", exact=True)).to_have_count(0)
+        print("PASS Gantt staff button saves, edits and clears one word for the selected employee and date")
+    finally:
+        page.close()
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("VORASC_TEST_BROWSER")
@@ -576,6 +611,8 @@ def main():
                     check_dee(browser, url, variant)
             with serve("gantt_forms_app.py") as url:
                 check_gantt(browser, url)
+            with serve("gantt_daily_availability_app.py") as url:
+                check_gantt_daily_availability(browser, url)
             with serve("directory_app.py") as url:
                 check_directory(browser, url)
             with serve("finder_app.py") as url:

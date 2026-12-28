@@ -24,8 +24,10 @@ def get_local_today():
 def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gantt_height_px,
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False, dee_menu=False,
-                     delete_menu=False, day_notes_html=None, stadium_absences=(), linked_menu=False):
+                     delete_menu=False, day_notes_html=None, stadium_absences=(), linked_menu=False,
+                     daily_availability=False):
     import gantt_bar_delete
+    import gantt_daily_availability
     import gantt_dee
     import gantt_email
     import gantt_history
@@ -102,6 +104,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     # Always load real persisted rules; an unavailable table must never be treated as all-available.
     availability_rules, availability_error = fetch_rules(utils.supabase)
     rules_ready = not availability_error
+    daily_availability = daily_availability and rules_ready
+    daily_rules = {
+        (str(rule.get("employee_id")), str(rule.get("rule_date"))[:10]): rule
+        for rule in availability_rules if isinstance(rule, dict) and gantt_daily_availability.whole_day_rule(rule)
+    }
     if not rules_ready:
         st.warning(
             "Δεν είναι δυνατός ο έλεγχος δηλωμένης διαθεσιμότητας: "
@@ -414,6 +421,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .gantt-staff-list { color:var(--gantt-staff-ink); margin-bottom:6px; font-size:11px; }
       .gantt-staff-list:last-child { margin-bottom:0; }
+      .gantt-daily-availability {
+          width:21px; height:18px; padding:0; vertical-align:middle; cursor:pointer;
+          border:1px solid var(--gantt-line, #cbd5e1); border-radius:5px;
+          background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #334155);
+          font:700 12px/1 system-ui;
+      }
+      .gantt-daily-availability:hover, .gantt-daily-availability:focus-visible {
+          background:var(--gantt-header, #f1f5f9); outline:1px solid currentColor;
+      }
+      [data-gantt-daily-reason] { font-size:9px; font-weight:normal; overflow-wrap:anywhere; }
       .gantt-staff-leaves { --gantt-staff-ink:var(--gantt-leave, #b91c1c); }
       .gantt-staff-available { --gantt-staff-ink:var(--gantt-available, #166534); }
       .gantt-staff-later { --gantt-staff-ink:var(--gantt-later, #075985); }
@@ -697,6 +714,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     has_staff_previews = False
     for i, curr_date in enumerate(week_days):
         day_label = f"{day_names_gr[i]} {curr_date:%d/%m}"
+        day_key = curr_date.isoformat()
+
+        def staff_label(label, eid):
+            employee = employee_details_by_id.get(eid, {})
+            return gantt_daily_availability.staff_markup(
+                label, eid, employee.get("name", ""), curr_date, daily_rules.get((str(eid), day_key)),
+                editable=daily_availability and employee.get("status", "Ενεργός") == "Ενεργός"
+                         and bool(employee.get("name")),
+            )
+
         leaves_today = []
         on_leave = set()
         for l in st.session_state.leaves:
@@ -712,6 +739,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     else ""
                 )
                 emp_label = f"{html_utils.escape(str(emp_n))}{sick_marker}"
+                emp_label = staff_label(emp_label, l["employeeId"])
                 sub_id = l.get("substituteId")
                 if sub_id:
                     sub_n = emp_short_names.get(sub_id, utils.get_employee_name(sub_id))
@@ -804,14 +832,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     preview=_staff_preview_html(emp["name"], day_label, ordered_shifts),
                 )
             if entire_day_blocked and not employee_day_assigns:
-                unavailable_staff.append(
-                    f"{name_with_projects} "
-                    "<small style='font-size: 9px; font-weight: normal;'>"
-                    "(δηλωμένη μη διαθεσιμότητα)</small>"
-                )
+                blocked_name = staff_label(name_with_projects, eid)
+                if not gantt_daily_availability.day_reason(daily_rules.get((str(eid), day_key))):
+                    blocked_name += (" <small style='font-size: 9px; font-weight: normal;'>"
+                                     "(δηλωμένη μη διαθεσιμότητα)</small>")
+                unavailable_staff.append(blocked_name)
             if partial_rules and not entire_day_blocked:
                 restricted_staff.append(
-                    f"{escaped_name} "
+                    f"{staff_label(escaped_name, eid)} "
                     "<small style='font-size: 9px; font-weight: normal;'>"
                     f"({html_utils.escape(', '.join(partial_rules))})</small>"
                 )
@@ -825,9 +853,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             # Διατηρούμε ΑΚΡΙΒΩΣ την υπάρχουσα λογική διαθεσιμότητας.
             if rules_ready and not entire_day_blocked and not partial_rules:
                 if latest_end_minutes is None or latest_end_minutes <= limit_6:
-                    available_after_6.append(drag_name)
+                    available_after_6.append(staff_label(drag_name, eid))
                 elif latest_end_minutes <= limit_10:
-                    available_after_10.append(name_with_projects)
+                    available_after_10.append(staff_label(name_with_projects, eid))
 
             # Η τρίτη λίστα περιλαμβάνει ΟΛΟΥΣ όσους έχουν ανατεθεί
             # σε τουλάχιστον μία ενεργή βάρδια, ανεξάρτητα από ώρα λήξης.
@@ -838,9 +866,10 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 hours_label = f"{hours} ώρ." + (f" {minutes} λ." if minutes else "")
                 if any(row.get("conflicting_hours") for row in shifts):
                     hours_label = f"{hours_label} · ώρες προς έλεγχο" if total_minutes else "ώρες προς έλεγχο"
-                declared_label = " · δηλωμένη μη διαθεσιμότητα" if entire_day_blocked else ""
+                has_reason = gantt_daily_availability.day_reason(daily_rules.get((str(eid), day_key)))
+                declared_label = " · δηλωμένη μη διαθεσιμότητα" if entire_day_blocked and not has_reason else ""
                 unavailable_staff.append(
-                    f"{name_with_projects} "
+                    f"{staff_label(name_with_projects, eid)} "
                     f"<small style='font-size: 9px; font-weight: normal;'>"
                     f"({hours_label}{declared_label})</small>"
                 )
@@ -1204,6 +1233,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
     if linked_menu:
         html += gantt_linked_visits.LINK
+    if daily_availability:
+        html += gantt_daily_availability.LINK
     if history_menu:
         html += gantt_history.HISTORY_LINK
     if dee_menu:
@@ -1289,6 +1320,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var deeEvent = document.querySelector('[data-gantt-dee-event]');
       var deleteEvent = document.querySelector('[data-gantt-delete-event]');
       var linkedEvent = document.querySelector('[data-gantt-linked-event]');
+      var dailyEvent = document.querySelector('[data-gantt-daily-event]');
       var actionTimer;
       var preview = null;
       var previewAnchor = null;
@@ -1399,6 +1431,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       function onMouseDown(e) {
         if (e.button !== 0) return;
         moved = false;
+        if (e.target.closest('[data-gantt-daily]')) return;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
         if (e.target.closest('.gantt-transfer-worker')) return;
@@ -1429,6 +1462,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       function onTouchStart(e) {
         if (!e.touches || !e.touches[0]) return;
         moved = false;
+        if (e.target.closest('[data-gantt-daily]')) return;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
         isDown = true;
@@ -1930,6 +1964,16 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onClickCapture(e) {
+        var dailyButton = e.target.closest('[data-gantt-daily]');
+        if (dailyButton && dailyEvent && dailyEvent.onclick) {
+          e.preventDefault();
+          e.stopPropagation();
+          saveScroll(dailyButton.closest('[data-gantt-day]'));
+          var dailyNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
+          dailyEvent.id = dailyEvent.dataset.ganttDailyEvent + dailyButton.dataset.ganttDaily + ':' + dailyNonce;
+          dailyEvent.click();
+          return;
+        }
         if (e.target === actionButton) {
           e.preventDefault();
           e.stopPropagation();

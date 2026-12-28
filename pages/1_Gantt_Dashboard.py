@@ -33,6 +33,7 @@ import config
 import utils
 import gantt_bar_delete
 import gantt_bulk_edit
+import gantt_daily_availability
 import gantt_html
 import gantt_linked_visits
 import gantt_live_view
@@ -183,6 +184,15 @@ start_of_week, zoom_level, zoom_factor, presentation_mode, gantt_height_px = gan
 install_stylesheet("gantt-height", f".st-key-gantt_chart_frame {{ --gantt-chart-height: {gantt_height_px}px; }}")
 delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
 gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
+
+def daily_availability_changed(name, day, unavailable):
+    utils.touch_app_sync_state()
+    action = "ΔΗΛΩΣΗ ΜΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑΣ" if unavailable else "ΑΡΣΗ ΜΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑΣ"
+    utils.log_activity(action, "employee_availability_rules", f"{name} · {day:%d/%m/%Y}")
+
+
+if delete_menu:
+    gantt_daily_availability.show_pending(utils.supabase, daily_availability_changed)
 
 # --- ΦΙΛΤΡΟ ΟΡΑΤΟΤΗΤΑΣ ΕΠΑΝΑΛΑΜΒΑΝΟΜΕΝΩΝ ΕΡΓΩΝ ---
 # Κρύβει/εμφανίζει μόνο τις μπάρες που προέρχονται από επαναλαμβανόμενες εργασίες.
