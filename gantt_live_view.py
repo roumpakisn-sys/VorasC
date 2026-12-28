@@ -8,6 +8,7 @@ from st_click_detector import click_detector
 
 import gantt_bar_delete
 import gantt_bulk_edit
+import gantt_daily_availability
 import gantt_dee
 import gantt_engine
 import gantt_export
@@ -103,6 +104,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
     def build(*, first_render):
         search_target = state.get(f"{search_prefix}_search_target")
         delete_menu = on_click is not None and not presentation_mode and gantt_bar_delete.can_delete(state)
+        daily_availability = desktop and delete_menu and utils.supabase is not None
         if first_render and initial_week is not None:
             _, groups, export_data = initial_week
         else:
@@ -137,6 +139,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 history_menu=gantt_history.can_view(state), delete_menu=delete_menu, dee_menu=dee_menu,
                 stadium_absences=absences, day_notes_html=day_notes, linked_menu=linked_visits and delete_menu,
                 staff_drag_token=staff_drag_token, time_drag_token=time_drag_token, time_drag_data=drag_data,
+                daily_availability=daily_availability,
             )
 
         def transfer_focus():
@@ -162,7 +165,8 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
             else:
                 clicked = click_detector(html, key=detector_key)
             handled = (
-                gantt_dee.handle_click(clicked, click_map, visible_groups, enabled=dee_menu)
+                gantt_daily_availability.handle_click(clicked, start_of_week, enabled=daily_availability)
+                or gantt_dee.handle_click(clicked, click_map, visible_groups, enabled=dee_menu)
                 or gantt_history.handle_click(clicked, click_map, visible_groups)
                 or gantt_linked_visits.handle_click(clicked, click_map, visible_groups,
                                                    enabled=linked_visits and delete_menu)

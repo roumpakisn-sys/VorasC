@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from gantt_bar_delete import without_delete_menu
+from gantt_daily_availability import without_controls as without_daily_availability
 from gantt_dee import without_dee_menu
 from gantt_linked_visits import without_menu as without_linked_visit_menu
 from gantt_email import without_email_menu
@@ -45,6 +46,7 @@ def render_gantt_exports(html_chart, export_data, start_of_week):
 
 def create_gantt_html(html_chart, start_of_week):
     html_chart = re.sub(r"<aside class='gantt-day-notes'[^>]*>.*?</aside>", "", html_chart, flags=re.DOTALL)
+    html_chart = without_daily_availability(html_chart)
     downloadable_gantt_html = f"""<!doctype html>
 <html lang="el">
 <head>
