@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from availability_rules import as_day
+from availability_rules import as_day, mins
 import periodic_visits
 import placement_company
 import placement_details
@@ -15,10 +15,13 @@ LABELS = {
     "supplement": "Συμπληρωματική εργασία",
     "transfer": "Μεταφορά ακυρωμένης εργασίας",
 }
+MOVE_LABEL = "Μεταφορά εργασίας"
 
 
 def source_available(group, kind):
     link = group.get("LinkedVisit") or {}
+    if kind == "move":
+        return not group.get("is_cancelled") and not link.get("transfer_to")
     if kind == "transfer":
         return bool(group.get("is_cancelled")) and not link.get("transfer_to")
     return kind in LABELS
@@ -50,7 +53,7 @@ def _reference(row):
 
 
 def plan(before, group, kind, day, start, end, arrival, employees, description, owner):
-    if not source_available(group, kind):
+    if kind not in LABELS or not source_available(group, kind):
         raise ValueError("Η μπάρα έχει ήδη μεταφερθεί ή έχει αλλάξει.")
     if start == end:
         raise ValueError("Η ώρα λήξης πρέπει να διαφέρει από την ώρα έναρξης.")
@@ -90,6 +93,22 @@ def plan(before, group, kind, day, start, end, arrival, employees, description, 
     new_rows = [{**template, "id": str(uuid4()), "employeeId": employee}
                 for employee in (employees or [""])]
     return [{**row, "visit_link": source_link} for row in before] + new_rows, new_rows[0]["id"]
+
+
+def plan_move(before, group, day, start, end, arrival):
+    """Move the existing bar using the same rows and retaining worker details."""
+    if not source_available(group, "move") or not before:
+        raise ValueError("Επίλεξε ενεργή μπάρα για μεταφορά.")
+    start_minute, end_minute = mins(start), mins(end)
+    if (day is None or start_minute is None or end_minute is None
+            or start_minute == end_minute
+            or (end_minute < start_minute and group["StartTime"] <= group["EndTime"])):
+        raise ValueError("Επίλεξε έγκυρη ημερομηνία και ώρα λήξης μετά την έναρξη.")
+    if (day, start, end, arrival) == (
+        group["Date"], group["StartTime"], group["EndTime"], group.get("ArrivalTime") or "",
+    ):
+        raise ValueError("Επίλεξε νέα ημερομηνία ή νέο ωράριο για τη μεταφορά.")
+    return [dict(row, date=day, startTime=start, endTime=end, arrivalTime=arrival) for row in before]
 
 
 def badge(link):
