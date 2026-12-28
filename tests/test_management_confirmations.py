@@ -64,6 +64,30 @@ class ManagementPageTests(unittest.TestCase):
         next(b for b in self.app.button if b.label == "Δημιουργία").click().run()
         self.assertFalse(self.app.exception)
 
+    def test_project_placement_defaults_save_only_selected_project_metadata(self):
+        project = dict(id="p1", name="Έργο Α", color="#6aa84f", placement_defaults=None)
+        other = dict(id="p2", name="Έργο Β", color="#4a86e8")
+        self.app.session_state["projects"] = [project, other]
+        self.projects.update.return_value.eq.return_value.execute.return_value.data = [{"id": "p1"}]
+        self.app.run()
+        self.app.selectbox(key="project_defaults_project").set_value("p1").run()
+        self.app.text_input(key="project_defaults_p1_details_address").set_value("Οδός Δοκιμής")
+        next(w for w in self.app.text_input if w.label == "Υπεύθυνος έργου").set_value("Ελένη")
+        next(w for w in self.app.text_area if w.label == "Οδηγίες πρόσβασης").set_value("Πίσω είσοδος")
+        next(w for w in self.app.multiselect if w.label == "Συνηθισμένο συνεργείο").set_value(["a"])
+        next(b for b in self.app.button if b.label == "Αποθήκευση προεπιλογών").click().run()
+        self.assertFalse(self.app.exception)
+        saved, untouched = self.app.session_state["projects"]
+        self.assertEqual(untouched, other)
+        values = saved["placement_defaults"]
+        self.assertEqual(values["address"], "Οδός Δοκιμής")
+        self.assertEqual(values["contact"], "Ελένη")
+        self.assertEqual(values["access"], "Πίσω είσοδος")
+        self.assertEqual(values["employee_ids"], ["a"])
+        self.projects.update.assert_called_once_with({"placement_defaults": values})
+        self.projects.update.return_value.eq.assert_called_once_with("id", "p1")
+        self.assertEqual(len(self.app.session_state["undo_stack"]), 1)
+
     def test_duplicate_leave_and_annual_balance_survive_month_selection(self):
         self.menu = "Σύνολο Αδειών"
         self.app.session_state["leaves"] = [

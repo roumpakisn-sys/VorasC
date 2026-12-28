@@ -54,12 +54,14 @@ class PostgresTests(unittest.TestCase):
         cls.db.execute((root / 'sql/prevent_overlapping_leaves.sql').read_text())
         cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
         cls.db.execute((root / 'sql/reconcile_legacy_assignment_duplicates.sql').read_text())
+        cls.db.execute((root / 'sql/project_placement_defaults.sql').read_text())
         # Migration must be safe to apply again.
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
         cls.db.execute((root / 'sql/extend_recurring_series.sql').read_text())
         cls.db.execute((root / 'sql/reconcile_legacy_assignment_duplicates.sql').read_text())
+        cls.db.execute((root / 'sql/project_placement_defaults.sql').read_text())
 
     @classmethod
     def tearDownClass(cls):
@@ -76,6 +78,16 @@ class PostgresTests(unittest.TestCase):
 
     def rows(self):
         return self.db.execute('select to_jsonb(a) from assignments a order by id').fetchall()
+
+    def test_project_placement_defaults_preserve_existing_assignments(self):
+        before = self.rows()
+        self.assertEqual(self.db.execute("select placement_defaults from projects where id='p'").fetchone(),
+                         (None,))
+        values = {"address": "Οδός Δοκιμής", "employee_ids": ["e"], "start_time": "09:00", "end_time": "12:00"}
+        self.db.execute("update projects set placement_defaults=%s::jsonb where id='p'", (json.dumps(values),))
+        self.assertEqual(self.db.execute("select name,color,placement_defaults from projects where id='p'").fetchone(),
+                         ("Project", "#aaa", values))
+        self.assertEqual(self.rows(), before)
 
     def expected(self):
         return [r[0] for r in self.rows()]
@@ -358,6 +370,8 @@ class PostgresTests(unittest.TestCase):
 
     def test_project_rename_preserves_ids_and_rejects_duplicate_or_stale_names(self):
         self.db.execute("insert into projects values ('other', 'ΥΦΑΝΤΗΣ', '#fff')")
+        defaults = {"address": "Οδός Δοκιμής", "employee_ids": ["e"]}
+        self.db.execute("update projects set placement_defaults=%s::jsonb where id='p'", (json.dumps(defaults),))
         before = self.expected()
         for existing, new in (
             ('ΥΦΑΝΤΗΣ', ' υφαντης '),
@@ -374,7 +388,7 @@ class PostgresTests(unittest.TestCase):
         with self.assertRaises(self.pg.errors.NoDataFound):
             self.db.execute("select rename_project('p', 'Old name', 'GOODYS')")
         result = self.db.execute("select rename_project('p', 'Project', ' GOODYS ')").fetchone()[0]
-        self.assertEqual(result, {'id': 'p', 'name': 'GOODYS', 'color': '#aaa'})
+        self.assertEqual(result, {'id': 'p', 'name': 'GOODYS', 'color': '#aaa', 'placement_defaults': defaults})
         self.assertEqual(self.expected(), before)
         self.assertEqual(self.db.execute("select count(*) from projects").fetchone()[0], 2)
         for role in ('anon', 'authenticated'):
