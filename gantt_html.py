@@ -404,6 +404,12 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           border-radius:5px; padding:0 0.35rem; background:var(--gantt-day-chip, #e9f0fa);
           color:var(--gantt-day-accent, #24466f); font-size:12px; font-variant-numeric:tabular-nums;
       }
+      :is(.gantt-availability-switch, .gantt-daily-availability) {
+          appearance:none; box-shadow:none; outline:none; -webkit-tap-highlight-color:transparent;
+      }
+      :is(.gantt-availability-switch, .gantt-daily-availability):focus-visible {
+          outline:2px solid var(--gantt-day-accent, #24466f); outline-offset:2px;
+      }
       .gantt-availability-switch {
           position:relative; flex:0 0 28px; height:20px; align-self:center; margin-inline-start:auto;
           padding:0; border:0; border-radius:5px; background:none; cursor:pointer;
@@ -450,8 +456,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           background:var(--gantt-menu-bg, #fff); color:var(--gantt-text, #334155);
           font:700 12px/1 system-ui;
       }
-      .gantt-daily-availability:hover, .gantt-daily-availability:focus-visible {
-          background:var(--gantt-header, #f1f5f9); outline:1px solid currentColor;
+      .gantt-daily-availability:hover {
+          background:var(--gantt-header, #f1f5f9);
       }
       [data-gantt-daily-reason] { font-size:9px; font-weight:normal; overflow-wrap:anywhere; }
       .gantt-staff-leaves { --gantt-staff-ink:var(--gantt-leave, #b91c1c); }
@@ -1361,6 +1367,23 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         row.querySelectorAll('[data-gantt-daily]').forEach(function(button) { button.hidden = !show; });
       }
 
+      function setAvailabilityDay(row) {
+        if (row === activeAvailabilityDay) return;
+        if (activeAvailabilityDay) showAvailabilityActions(activeAvailabilityDay, false);
+        activeAvailabilityDay = row;
+        if (row) showAvailabilityActions(row, true);
+        try {
+          if (row) sessionStorage.setItem('ganttAvailabilityEditDay', row.dataset.ganttDay);
+          else sessionStorage.removeItem('ganttAvailabilityEditDay');
+        } catch (e) {
+          // The switch works without storage.
+        }
+      }
+
+      function dismissAvailabilityFromPage(e) {
+        if (!e.target.closest('[role="dialog"]')) setAvailabilityDay(null);
+      }
+
       if (dailyEvent) {
         try {
           var rememberedDay = sessionStorage.getItem('ganttAvailabilityEditDay');
@@ -1969,7 +1992,14 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           return;
         }
         if (!menu) {
-          if (e.key === 'Escape' && previewAnchor) hidePreview();
+          if (e.key === 'Escape') {
+            if (previewAnchor) hidePreview();
+            if (activeAvailabilityDay) {
+              var availabilitySwitch = activeAvailabilityDay.querySelector('[data-gantt-daily-switch]');
+              setAvailabilityDay(null);
+              availabilitySwitch.focus({preventScroll:true});
+            }
+          }
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) onBarContextMenu(e);
           return;
         }
@@ -2011,33 +2041,28 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onClickCapture(e) {
+        if (e.target === dailyEvent) return;
         var dailySwitch = e.target.closest('[data-gantt-daily-switch]');
         if (dailySwitch) {
           e.preventDefault();
           e.stopPropagation();
           var dayRow = dailySwitch.closest('[data-gantt-day]');
-          var enable = dayRow !== activeAvailabilityDay;
-          if (activeAvailabilityDay) showAvailabilityActions(activeAvailabilityDay, false);
-          activeAvailabilityDay = enable ? dayRow : null;
-          if (enable) showAvailabilityActions(dayRow, true);
-          try {
-            if (enable) sessionStorage.setItem('ganttAvailabilityEditDay', dayRow.dataset.ganttDay);
-            else sessionStorage.removeItem('ganttAvailabilityEditDay');
-          } catch (e) {
-            // The switch works without storage.
-          }
+          if (e.detail) dailySwitch.blur();
+          setAvailabilityDay(dayRow === activeAvailabilityDay ? null : dayRow);
           return;
         }
         var dailyButton = e.target.closest('[data-gantt-daily]');
         if (dailyButton && !dailyButton.hidden && dailyEvent && dailyEvent.onclick) {
           e.preventDefault();
           e.stopPropagation();
+          if (e.detail) dailyButton.blur();
           saveScroll(dailyButton.closest('[data-gantt-day]'));
           var dailyNonce = Date.now().toString(36) + Math.random().toString(36).slice(2);
           dailyEvent.id = dailyEvent.dataset.ganttDailyEvent + dailyButton.dataset.ganttDaily + ':' + dailyNonce;
           dailyEvent.click();
           return;
         }
+        setAvailabilityDay(null);
         if (e.target === actionButton) {
           e.preventDefault();
           e.stopPropagation();
@@ -2144,9 +2169,19 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       // Follow the app theme in the live iframe. Downloaded HTML keeps its light palette.
       var themeObserver;
+      var availabilityPageEvents;
+      function detachAvailabilityPageEvents() {
+        if (availabilityPageEvents) availabilityPageEvents.abort();
+      }
       try {
         if (window.parent !== window) {
           const appDoc = window.parent.document;
+          if (dailyEvent) {
+            availabilityPageEvents = new AbortController();
+            appDoc.addEventListener('click', dismissAvailabilityFromPage,
+                                    { capture:true, signal:availabilityPageEvents.signal });
+            window.addEventListener('pagehide', detachAvailabilityPageEvents, { once:true });
+          }
           const appRoot = appDoc.documentElement;
           if (window.frameElement?.closest('.st-key-gantt_chart_frame')) {
             s.setAttribute('data-gantt-animate', '');
@@ -2180,6 +2215,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
       window.ganttDragCleanup = function () {
         if (themeObserver) themeObserver.disconnect();
+        detachAvailabilityPageEvents();
+        window.removeEventListener('pagehide', detachAvailabilityPageEvents);
         clearTimeout(onScroll._t);
         hideBarActions();
         s.removeEventListener('scroll', onScroll);
