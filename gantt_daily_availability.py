@@ -1,12 +1,14 @@
 """Edit whole-day availability from the Gantt staff list."""
 
 from datetime import date, timedelta
+from functools import lru_cache, partial
 from html import escape
+from pathlib import Path
 import re
 from urllib.parse import quote, unquote
-from uuid import NAMESPACE_URL, uuid5
+from uuid import uuid4
 
-from availability_rules import TABLE, as_day
+from availability_rules import as_day, mins
 from gantt_bar_delete import can_delete as can_edit
 
 
@@ -53,46 +55,64 @@ def without_controls(html):
                   "<small>(δηλωμένη μη διαθεσιμότητα)</small>", html).replace(LINK, "")
 
 
-def fetch_day_rule(client, employee_id, day):
-    rows = (client.table(TABLE).select("*").eq("employee_id", employee_id)
-            .eq("rule_date", day.isoformat()).eq("scope", "date").eq("kind", "unavailable")
-            .eq("is_active", True).execute().data)
-    rules = [row for row in rows if whole_day_rule(row)]
+def review_day(client, employee_id, day):
+    previous_day = day - timedelta(days=1)
+    context = client.rpc("assignment_validation_context", {
+        "p_employee_ids": [employee_id],
+        "p_first": previous_day.isoformat(),
+        "p_last": day.isoformat(),
+    }).execute().data
+    rules = [row for row in context["rules"] if whole_day_rule(row) and as_day(row["rule_date"]) == day]
     if len(rules) > 1:
         raise ValueError("Υπάρχουν πολλοί κανόνες για την ίδια ημέρα. Έλεγξέ τους στη «Διαθεσιμότητα Προσωπικού».")
-    return next(iter(rules), None)
+    rows = []
+    for row in context["assignments"]:
+        if row.get("is_cancelled"):
+            continue
+        shift_day = as_day(row["date"])
+        start, end = mins(row["startTime"]), mins(row["endTime"])
+        overnight = shift_day == previous_day and start is not None and end is not None and 0 < end < start
+        if shift_day == day or overnight:
+            rows.append(row)
+    return next(iter(rules), None), rows
 
 
-def apply_choice(client, employee_id, day, original, unavailable, reason):
+def apply_choice(client, employee_id, day, review, unavailable, reason):
     reason = reason.strip()
     if unavailable and (len(reason.split()) != 1 or len(reason) > 250):
         raise ValueError("Γράψε τον λόγο με μία λέξη.")
-    if fetch_day_rule(client, employee_id, day) != original:
-        raise ValueError("Η διαθεσιμότητα άλλαξε. Άνοιξε ξανά την ημέρα για να δεις την τρέχουσα κατάσταση.")
-    if original is None:
-        if not unavailable:
+    original, rows = review
+    request_id = str(uuid4())
+    params = {
+        "p_request_id": request_id, "p_employee_id": employee_id, "p_day": day.isoformat(),
+        "p_reason": reason if unavailable else None, "p_expected_rule": original,
+        "p_expected_rows": rows if unavailable else [],
+    }
+
+    def confirmed(result):
+        if not isinstance(result, dict) or result.get("request_id") != request_id:
             return False
-        rule_id = str(uuid5(NAMESPACE_URL, f"staffpro:daily-availability:{day.isoformat()}:{employee_id}"))
-        result = client.table(TABLE).insert({
-            "id": rule_id, "employee_id": employee_id, "scope": "date", "rule_date": day.isoformat(),
-            "kind": "unavailable", "note": reason, "is_active": True,
-        }).execute()
-    else:
-        if unavailable and reason == original["note"]:
-            return False
-        rule_id = original["id"]
-        table = client.table(TABLE)
-        request = table.update({"note": reason}) if unavailable else table.delete()
-        request = (request.eq("id", rule_id).eq("employee_id", employee_id).eq("scope", "date")
-                   .eq("rule_date", day.isoformat()).eq("kind", "unavailable").eq("is_active", True)
-                   .eq("note", original["note"]).eq("created_at", original["created_at"]))
-        for field in ("start_time", "end_time"):
-            value = original.get(field)
-            request = request.is_(field, "null") if value is None else request.eq(field, value)
-        result = request.execute()
-    if {str(row.get("id")) for row in (result.data or [])} != {rule_id}:
-        raise ValueError("Η αλλαγή δεν επιβεβαιώθηκε. Άνοιξε ξανά τη διαθεσιμότητα της ημέρας.")
-    return True
+        expected = {row["id"] for row in params["p_expected_rows"]}
+        saved = result.get("rows")
+        return (isinstance(result.get("changed"), bool) and isinstance(saved, list)
+                and len(saved) == len(expected) and {row.get("id") for row in saved} == expected
+                and all(row.get("employeeId") == "" for row in saved))
+
+    try:
+        result = client.rpc("save_gantt_daily_availability", params).execute().data
+        if confirmed(result):
+            return result
+    except Exception as exc:
+        if getattr(exc, "message", "") in ("Daily assignments changed", "Daily availability changed",
+                                            "Employee is no longer active"):
+            raise ValueError("Το πρόγραμμα ή η διαθεσιμότητα άλλαξε. Κλείσε και άνοιξε ξανά την ημέρα.") from exc
+    try:
+        result = client.rpc("assignment_write_result", {"p_request_id": request_id}).execute().data
+        if confirmed(result):
+            return result
+    except Exception:
+        pass
+    raise ValueError("Η αλλαγή δεν επιβεβαιώθηκε. Άνοιξε ξανά τη διαθεσιμότητα της ημέρας.")
 
 
 def _employee(state, employee_id, day):
@@ -132,6 +152,15 @@ def handle_click(event, start_of_week, *, enabled):
     return True
 
 
+@lru_cache(maxsize=1)
+def _component():
+    import streamlit as st
+
+    source = Path(__file__)
+    html, css, js = (source.with_suffix(f".{ext}").read_text(encoding="utf-8") for ext in ("html", "css", "js"))
+    return st.components.v2.component("gantt_daily_availability", html=html, css=css, js=js)
+
+
 def show_pending(client, on_change):
     import streamlit as st
 
@@ -146,7 +175,7 @@ def show_pending(client, on_change):
     if not employee or state.current_user != owner:
         return
     try:
-        original = fetch_day_rule(client, employee_id, day)
+        review = review_day(client, employee_id, day)
     except ValueError as exc:
         st.warning(str(exc))
         return
@@ -154,27 +183,52 @@ def show_pending(client, on_change):
         st.error("Η διαθεσιμότητα της ημέρας δεν φορτώθηκε.")
         return
 
-    @st.dialog("Διαθεσιμότητα ημέρας")
-    def dialog():
-        st.caption(f"{employee['name']} · {day:%d/%m/%Y}")
-        with st.form(f"gantt_availability_{employee_id}_{day.isoformat()}"):
-            unavailable = st.checkbox("Δεν μπορεί να δουλέψει αυτή την ημέρα", value=True)
-            reason = st.text_input("Λόγος (μία λέξη)", value=(original or {}).get("note") or "",
-                                   placeholder="π.χ. Ραντεβού", max_chars=250)
-            saved = st.form_submit_button("Αποθήκευση", type="primary")
-        if not saved or not can_edit(state) or state.current_user != owner or not _employee(state, employee_id, day):
-            return
-        try:
-            changed = apply_choice(client, employee_id, day, original, unavailable, reason)
-        except ValueError as exc:
-            st.error(str(exc))
-            return
-        except Exception:
-            st.error("Η αλλαγή δεν επιβεβαιώθηκε. Άνοιξε ξανά τη διαθεσιμότητα της ημέρας.")
-            return
-        if changed:
-            on_change(employee["name"], day, unavailable)
-            state[NOTICE] = "Η μη διαθεσιμότητα καταχωρήθηκε." if unavailable else "Η δήλωση για την ημέρα αφαιρέθηκε."
-        st.rerun()
+    original, rows = review
+    projects = {p["id"]: p["name"] for p in state.get("projects", ())}
+    shifts = [{
+        "project": projects.get(row["projectId"], "Έργο"),
+        "day": as_day(row["date"]).strftime("%d/%m"),
+        "hours": f"{str(row['startTime'])[:5]}–{str(row['endTime'])[:5]}",
+    } for row in rows]
+    key = "gantt_daily_availability_" + uuid4().hex
+    events = []
+    closed = changed = finished = False
 
-    dialog()
+    def receive(widget):
+        events.append(state[widget].get("request"))
+
+    @st.fragment
+    def render():
+        nonlocal closed, changed, finished
+        if closed or not can_edit(state) or state.current_user != owner:
+            return
+        event = events.pop(0) if events else None
+        response = {}
+        if isinstance(event, dict):
+            action = event.get("action")
+            if action == "close":
+                closed = True
+                if changed:
+                    st.rerun()
+                return
+            unavailable, reason = event.get("unavailable"), event.get("reason")
+            if (action == "save" and not finished and isinstance(unavailable, bool)
+                    and isinstance(reason, str) and _employee(state, employee_id, day)):
+                response["response"] = event.get("request_id")
+                try:
+                    result = apply_choice(client, employee_id, day, review, unavailable, reason)
+                except ValueError as exc:
+                    response["error"] = str(exc)
+                else:
+                    changed = result["changed"]
+                    finished = True
+                    if changed:
+                        on_change(employee["name"], day, unavailable, result["rows"])
+                        state[NOTICE] = ("Η μη διαθεσιμότητα καταχωρήθηκε."
+                                         if unavailable else "Η δήλωση για την ημέρα αφαιρέθηκε.")
+                    response["saved"] = True
+        _component()(key=key, on_request_change=partial(receive, key),
+                     data={"employee": employee["name"], "date": day.strftime("%d/%m/%Y"),
+                           "reason": (original or {}).get("note") or "", "shifts": shifts, **response})
+
+    render()

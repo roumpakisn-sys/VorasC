@@ -185,10 +185,28 @@ install_stylesheet("gantt-height", f".st-key-gantt_chart_frame {{ --gantt-chart-
 delete_menu = is_full_admin and not presentation_mode and gantt_bar_delete.can_delete(st.session_state)
 gantt_bar_delete.show_pending("gantt", clear_bar_selection, enabled=delete_menu)
 
-def daily_availability_changed(name, day, unavailable):
+def daily_availability_changed(name, day, unavailable, rows):
+    if rows:
+        from gantt_bar_identity import bar_fields
+
+        updated = {row["id"]: dict(row, date=utils.safe_date_parse(row["date"])) for row in rows}
+        selected = st.session_state.get("clicked_key")
+        for row in st.session_state.assignments:
+            if selected and row["id"] in updated:
+                project = st.session_state.proj_map.get(row["projectId"])
+                if bar_fields(row, row["date"], project)["Key"] == selected:
+                    st.session_state.pop("edit_form_prefill", None)
+                    st.session_state.edit_form_revision = st.session_state.get("edit_form_revision", 0) + 1
+                    break
+        st.session_state.assignments = [row for row in st.session_state.assignments if row["id"] not in updated]
+        st.session_state.assignments.extend(updated.values())
+        utils.mark_data_changed()
     utils.touch_app_sync_state()
     action = "ΔΗΛΩΣΗ ΜΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑΣ" if unavailable else "ΑΡΣΗ ΜΗ ΔΙΑΘΕΣΙΜΟΤΗΤΑΣ"
-    utils.log_activity(action, "employee_availability_rules", f"{name} · {day:%d/%m/%Y}")
+    detail = f"{name} · {day:%d/%m/%Y}"
+    if rows:
+        detail += f" · Αφαίρεση από {len(rows)} βάρδιες"
+    utils.log_activity(action, "employee_availability_rules", detail)
 
 
 if delete_menu:
