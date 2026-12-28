@@ -402,6 +402,35 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(saved[0]["visit_link"], source["visit_link"])
         self.assertEqual(saved[1]["visit_link"], child["visit_link"])
 
+    def test_linked_transfer_cancels_active_source_only_if_new_bar_is_saved(self):
+        from datetime import date
+        from assignment_store import serial
+        from gantt_bar_identity import bar_fields
+        from placement_links import plan
+
+        before = self.expected()[:1]
+        source = self.proposed()[0]
+        group = bar_fields(source, date.fromisoformat(source["date"]), {"name": "Project"})
+        proposed, child_id = plan(
+            [source], group, "transfer", date(2026, 11, 13), "09:00", "12:00",
+            "", ["e"], "Rescheduled", "office",
+        )
+        self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime")
+                           values ('duplicate','e','p','2026-11-13','09:00','12:00')''')
+        with self.assertRaises(self.pg.errors.UniqueViolation):
+            self.save(before, serial(proposed), context=self.context())
+        self.assertEqual(self.expected()[:1], before)
+
+        self.db.execute("delete from assignments where id='duplicate'")
+        result = self.save(before, serial(proposed), context=self.context())
+        self.assertEqual(result["deleted_ids"], [])
+        rows = {row["id"]: row for row in result["rows"]}
+        self.assertEqual(rows["a"]["date"], "2026-11-12")
+        self.assertEqual(rows["a"]["notes"], "old")
+        self.assertTrue(rows["a"]["is_cancelled"])
+        self.assertFalse(rows[child_id]["is_cancelled"])
+        self.assertEqual(rows["a"]["visit_link"]["transfer_to"], rows[child_id]["visit_link"]["id"])
+
     def test_bulk_delete_only_reviewed_rows_with_single_receipt(self):
         expected = self.expected()
         request = str(uuid.uuid4())
