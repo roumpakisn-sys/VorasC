@@ -62,6 +62,7 @@ class Rules:
 
 
 st.set_page_config(layout="wide")
+st.caption("Δοκιμή έξω από το διάγραμμα")
 state = st.session_state
 state.authenticated = True
 state.current_user = "test"
