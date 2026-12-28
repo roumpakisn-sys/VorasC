@@ -136,7 +136,7 @@ if is_full_admin and (linked_target := st.session_state.pop(gantt_linked_visits.
     st.session_state.gantt_staff_transfer_mode = False
     open_search_result(*linked_target)
 
-gantt_linked_visits.show_pending()
+gantt_linked_visits.show_pending(utils.save_assignment_batch)
 
 if proposal := st.session_state.pop("reverse_placement", None):
     if is_full_admin and config.REVERSE_SCHEDULE_ENABLED:

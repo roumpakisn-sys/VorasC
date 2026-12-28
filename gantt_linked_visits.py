@@ -1,6 +1,6 @@
 """Gantt actions and history for linked work visits."""
 
-from datetime import timedelta
+from datetime import time, timedelta
 import re
 
 from gantt_helpers import clean_conflict_leave_notes, get_local_today
@@ -9,7 +9,7 @@ import gantt_bar_delete
 import periodic_visits
 import placement_links
 import placement_roles
-from availability_rules import as_day
+from availability_rules import as_day, mins
 
 
 EVENT_PREFIX = "gantt_linked_visit:"
@@ -20,8 +20,11 @@ LINK = ("<a href='javascript:void(0);' id='gantt-linked-visit' "
 
 
 def menu_options(group):
-    items = [(kind, label) for kind, label in placement_links.LABELS.items()
-             if placement_links.source_available(group, kind)]
+    actions = [("repeat", placement_links.LABELS["repeat"]),
+               ("supplement", placement_links.LABELS["supplement"]),
+               ("move", placement_links.MOVE_LABEL),
+               ("transfer", placement_links.LABELS["transfer"])]
+    items = [(kind, label) for kind, label in actions if placement_links.source_available(group, kind)]
     if group.get("LinkedVisit"):
         items.append(("view", "Συνδεδεμένες εργασίες"))
     return "".join(f"<button type='button' data-gantt-linked='{kind}'>{label}</button>" for kind, label in items)
@@ -131,7 +134,48 @@ def _edit_link(selection, group, before, kind):
     st.rerun()
 
 
-def show_pending():
+def _move_work(selection, group, before, save):
+    import streamlit as st
+
+    def clock(value):
+        minute = mins(value)
+        return time(*divmod(minute, 60)) if minute is not None else None
+
+    key = f"linked_move_{before[0]['id']}"
+    with st.form(key):
+        day = st.date_input("Νέα ημερομηνία", value=group["Date"], format="DD/MM/YYYY")
+        start_col, end_col = st.columns(2)
+        start = start_col.time_input("Έναρξη", value=clock(group["StartTime"]), step=300)
+        end = end_col.time_input("Λήξη", value=clock(group["EndTime"]), step=300)
+        arrival = st.time_input("Προσέλευση", value=clock(group.get("ArrivalTime")), step=300)
+        submit = st.form_submit_button("Επιβεβαίωση μεταφοράς", type="primary")
+        override = periodic_visits.spacing_review_control(key)
+    if not (submit or override) or not gantt_bar_delete.can_delete(st.session_state):
+        return
+    state = st.session_state
+    if state.current_user != selection[0]:
+        return
+    try:
+        after = placement_links.plan_move(
+            before, group, day,
+            start.strftime("%H:%M") if start else "",
+            end.strftime("%H:%M") if end else "",
+            arrival.strftime("%H:%M") if arrival else "",
+        )
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    state[PENDING] = selection
+    periodic_visits.confirm_spacing(before, after, key, override=override)
+    state.pop(PENDING, None)
+    if save(before, after) is None:
+        return
+    state["gantt_linked_visit_notice"] = "Η εργασία μεταφέρθηκε."
+    state[TARGET] = (day, before[0]["id"])
+    st.rerun()
+
+
+def show_pending(save):
     import streamlit as st
 
     state = st.session_state
@@ -142,8 +186,10 @@ def show_pending():
     if not selection or not gantt_bar_delete.can_delete(state) or selection[0] != state.current_user:
         return
     _, kind, group = selection
+    title = ("Συνδεδεμένες εργασίες" if kind == "view" else
+             placement_links.MOVE_LABEL if kind == "move" else placement_links.LABELS[kind])
 
-    @st.dialog("Συνδεδεμένες εργασίες" if kind == "view" else placement_links.LABELS[kind], width="large")
+    @st.dialog(title, width="large")
     def dialog():
         st.caption(f"{group['Project']} · {group['Date']:%d/%m/%Y} · "
                    f"{group['StartTime']}–{group['EndTime']}")
@@ -154,6 +200,9 @@ def show_pending():
             before = placement_links.rows_for_group(group, state.assignments)
         except ValueError as exc:
             st.warning(str(exc))
+            return
+        if kind == "move":
+            _move_work(selection, group, before, save)
             return
         if kind == "transfer":
             st.caption(f"Ακυρωμένη επίσκεψη · {group.get('cancel_reason') or 'Χωρίς καταχωρισμένη αιτία'}")
