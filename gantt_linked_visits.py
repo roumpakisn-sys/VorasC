@@ -20,11 +20,8 @@ LINK = ("<a href='javascript:void(0);' id='gantt-linked-visit' "
 
 
 def menu_options(group):
-    actions = [("repeat", placement_links.LABELS["repeat"]),
-               ("supplement", placement_links.LABELS["supplement"]),
-               ("move", placement_links.MOVE_LABEL),
-               ("transfer", placement_links.LABELS["transfer"])]
-    items = [(kind, label) for kind, label in actions if placement_links.source_available(group, kind)]
+    items = [(kind, label) for kind, label in placement_links.LABELS.items()
+             if placement_links.source_available(group, kind)]
     if group.get("LinkedVisit"):
         items.append(("view", "Συνδεδεμένες εργασίες"))
     return "".join(f"<button type='button' data-gantt-linked='{kind}'>{label}</button>" for kind, label in items)
@@ -88,90 +85,66 @@ def _show_history(group):
                 st.rerun()
 
 
-def _edit_link(selection, group, before, kind):
+def _edit_link(selection, group, before, save):
     import streamlit as st
-    import utils
 
     state = st.session_state
+    owner, kind, _ = selection
+    transfer = kind == "transfer"
     key = f"linked_{kind}_{before[0]['id']}"
     origin_day = group["Date"]
+    cancelled = group.get("is_cancelled")
+    default_day = origin_day if transfer and not cancelled else max(
+        get_local_today(), origin_day + timedelta(days=1),
+    )
     staff = {employee["id"]: employee["name"] for employee in state.employees
              if employee.get("id") and employee.get("status", "Ενεργός") == "Ενεργός"}
     default_staff = list(dict.fromkeys(row["employeeId"] for row in before if row.get("employeeId") in staff))
     text, _ = placement_roles.split_notes(group.get("Notes", ""))
     text = clean_conflict_leave_notes(text)
-    with st.form(key):
-        day = st.date_input("Νέα ημερομηνία", value=max(get_local_today(), origin_day + timedelta(days=1)),
-                            format="DD/MM/YYYY")
-        start_col, end_col = st.columns(2)
-        start = start_col.time_input("Έναρξη", value=group["Start"].time(), step=300)
-        end = end_col.time_input("Λήξη", value=group["End"].time(), step=300)
-        arrival = st.time_input("Προσέλευση", value=group.get("ArrivalTime") or None, step=300)
-        employees = st.multiselect("Προσωπικό", staff, default=default_staff, format_func=staff.get)
-        description = st.text_area("Περιγραφή συμπληρωματικής εργασίας" if kind == "supplement" else "Παρατηρήσεις",
-                                   value="" if kind == "supplement" else text)
-        submit = st.form_submit_button("Δημιουργία συνδεδεμένης εργασίας", type="primary")
-        override = periodic_visits.spacing_review_control(key)
-
-    if not (submit or override):
-        return
-    try:
-        after, child_id = placement_links.plan(
-            before, group, kind, day, start.strftime("%H:%M"), end.strftime("%H:%M"),
-            arrival.strftime("%H:%M") if arrival else "", employees, description.strip(), state.current_user,
-        )
-    except ValueError as exc:
-        st.error(str(exc))
-        return
-    if kind == "transfer":
-        state[PENDING] = selection
-        periodic_visits.confirm_spacing(before, after, key, override=override)
-        state.pop(PENDING, None)
-    if utils.save_assignment_batch(before, after) is None:
-        return
-    state["gantt_linked_visit_notice"] = "Η συνδεδεμένη εργασία αποθηκεύτηκε."
-    state[TARGET] = (day, child_id)
-    st.rerun()
-
-
-def _move_work(selection, group, before, save):
-    import streamlit as st
 
     def clock(value):
         minute = mins(value)
         return time(*divmod(minute, 60)) if minute is not None else None
 
-    key = f"linked_move_{before[0]['id']}"
     with st.form(key):
-        day = st.date_input("Νέα ημερομηνία", value=group["Date"], format="DD/MM/YYYY")
+        day = st.date_input("Νέα ημερομηνία", value=default_day, format="DD/MM/YYYY")
         start_col, end_col = st.columns(2)
         start = start_col.time_input("Έναρξη", value=clock(group["StartTime"]), step=300)
         end = end_col.time_input("Λήξη", value=clock(group["EndTime"]), step=300)
         arrival = st.time_input("Προσέλευση", value=clock(group.get("ArrivalTime")), step=300)
-        submit = st.form_submit_button("Επιβεβαίωση μεταφοράς", type="primary")
+        employees = st.multiselect("Προσωπικό", staff, default=default_staff, format_func=staff.get)
+        description = st.text_area("Περιγραφή συμπληρωματικής εργασίας" if kind == "supplement" else "Παρατηρήσεις",
+                                   value="" if kind == "supplement" else text)
+        cancel_reason = ""
+        if transfer and not cancelled:
+            cancel_reason = st.text_input("Λόγος ακύρωσης αρχικής εργασίας", value="Μεταφορά εργασίας")
+        submit = st.form_submit_button("Επιβεβαίωση μεταφοράς" if transfer else "Δημιουργία συνδεδεμένης εργασίας",
+                                       type="primary")
         override = periodic_visits.spacing_review_control(key)
-    if not (submit or override) or not gantt_bar_delete.can_delete(st.session_state):
-        return
-    state = st.session_state
-    if state.current_user != selection[0]:
+
+    if not (submit or override) or not gantt_bar_delete.can_delete(state) or state.current_user != owner:
         return
     try:
-        after = placement_links.plan_move(
-            before, group, day,
-            start.strftime("%H:%M") if start else "",
-            end.strftime("%H:%M") if end else "",
-            arrival.strftime("%H:%M") if arrival else "",
+        after, child_id = placement_links.plan(
+            before, group, kind, day, start.strftime("%H:%M") if start else "", end.strftime("%H:%M") if end else "",
+            arrival.strftime("%H:%M") if arrival else "", employees, description.strip(), state.current_user,
+            cancel_reason=cancel_reason,
         )
     except ValueError as exc:
         st.error(str(exc))
         return
-    state[PENDING] = selection
-    periodic_visits.confirm_spacing(before, after, key, override=override)
-    state.pop(PENDING, None)
+    if transfer:
+        state[PENDING] = selection
+        periodic_visits.confirm_spacing(before, after, key, override=override)
+        state.pop(PENDING, None)
     if save(before, after) is None:
         return
-    state["gantt_linked_visit_notice"] = "Η εργασία μεταφέρθηκε."
-    state[TARGET] = (day, before[0]["id"])
+    state["gantt_linked_visit_notice"] = (
+        "Η νέα εργασία καταχωρήθηκε και συνδέθηκε με την αρχική ακυρωμένη."
+        if transfer else "Η συνδεδεμένη εργασία αποθηκεύτηκε."
+    )
+    state[TARGET] = (day, child_id)
     st.rerun()
 
 
@@ -186,8 +159,7 @@ def show_pending(save):
     if not selection or not gantt_bar_delete.can_delete(state) or selection[0] != state.current_user:
         return
     _, kind, group = selection
-    title = ("Συνδεδεμένες εργασίες" if kind == "view" else
-             placement_links.MOVE_LABEL if kind == "move" else placement_links.LABELS[kind])
+    title = "Συνδεδεμένες εργασίες" if kind == "view" else placement_links.LABELS[kind]
 
     @st.dialog(title, width="large")
     def dialog():
@@ -201,11 +173,11 @@ def show_pending(save):
         except ValueError as exc:
             st.warning(str(exc))
             return
-        if kind == "move":
-            _move_work(selection, group, before, save)
-            return
         if kind == "transfer":
-            st.caption(f"Ακυρωμένη επίσκεψη · {group.get('cancel_reason') or 'Χωρίς καταχωρισμένη αιτία'}")
-        _edit_link(selection, group, before, kind)
+            st.info("Η αρχική μπάρα μένει στο ίδιο σημείο ως ακυρωμένη. "
+                    "Η νέα εργασία θα συνδεθεί μαζί της.")
+            if group.get("is_cancelled"):
+                st.caption(f"Ακυρωμένη επίσκεψη · {group.get('cancel_reason') or 'Χωρίς καταχωρισμένη αιτία'}")
+        _edit_link(selection, group, before, save)
 
     dialog()

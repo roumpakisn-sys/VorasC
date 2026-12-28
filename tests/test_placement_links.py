@@ -31,7 +31,7 @@ class LinkedVisitsTests(unittest.TestCase):
         return placement_links.plan(rows, group, kind, day, "09:00", "11:00", "",
                                     ["worker"], "Εξωτερικά", "office")
 
-    def test_move_preserves_original_and_periodic_occurrence(self):
+    def test_transfer_preserves_already_cancelled_source_and_periodic_occurrence(self):
         before = placement_links.rows_for_group(self.group, [self.original])
         (source, child), selected_id = self.plan(before, self.group, "transfer", NEXT_DAY)
 
@@ -80,35 +80,46 @@ class LinkedVisitsTests(unittest.TestCase):
         self.assertIn("data-gantt-linked='repeat'", active_menu)
         self.assertIn(
             "Συμπληρωματική εργασία</button>"
-            "<button type='button' data-gantt-linked='move'>Μεταφορά εργασίας</button>",
+            "<button type='button' data-gantt-linked='transfer'>Μεταφορά εργασίας</button>",
             active_menu,
         )
-        self.assertNotIn("data-gantt-linked='transfer'", active_menu)
         self.assertIn("data-gantt-linked='transfer'", cancelled_menu)
-        self.assertNotIn("data-gantt-linked='move'", cancelled_menu)
         html = gantt_linked_visits.LINK + active_menu + cancelled_menu
         self.assertEqual(gantt_linked_visits.without_menu(html), "")
 
-    def test_move_keeps_the_same_crew_rows_and_preserves_metadata(self):
+    def test_transfer_cancels_the_original_in_place_and_links_the_new_crew_rows(self):
         source = {**self.original, "is_cancelled": False, "cancel_reason": "", "arrivalTime": "08:45"}
         other = {**source, "id": "second", "employeeId": "worker-2", "notes": "Άλλες οδηγίες"}
         group = {**self.bar(source), "AssignmentIds": ["source", "second"]}
         before = placement_links.rows_for_group(group, [source, other])
-        after = placement_links.plan_move(before, group, NEXT_DAY, "13:00", "15:00", "12:45")
-
-        self.assertEqual(after, [
-            dict(row, date=NEXT_DAY, startTime="13:00", endTime="15:00", arrivalTime="12:45")
-            for row in before
+        after, new_id = placement_links.plan(
+            before, group, "transfer", NEXT_DAY, "13:00", "15:00", "12:45",
+            ["worker", "worker-2"], "Νέο ωράριο", "office", cancel_reason="Αίτημα πελάτη",
+        )
+        old_first, old_second, new_first, new_second = after
+        old_link = old_first["visit_link"]
+        new_link = new_first["visit_link"]
+        self.assertEqual([old_first, old_second], [
+            dict(row, is_cancelled=True, cancel_reason="Αίτημα πελάτη", visit_link=old_link) for row in before
         ])
         self.assertEqual(before, [dict(source, visit_link=None), dict(other, visit_link=None)])
-        with self.assertRaisesRegex(ValueError, "νέα ημερομηνία"):
-            placement_links.plan_move(before, group, DAY, "09:00", "11:00", "08:45")
-        with self.assertRaisesRegex(ValueError, "λήξης"):
-            placement_links.plan_move(before, group, NEXT_DAY, "15:00", "13:00", "")
-        with self.assertRaisesRegex(ValueError, "ενεργή"):
-            placement_links.plan_move([self.original], self.group, NEXT_DAY, "09:00", "11:00", "")
+        self.assertEqual(new_id, new_first["id"])
+        self.assertEqual(len({row["id"] for row in after}), 4)
+        self.assertEqual([row["employeeId"] for row in (new_first, new_second)], ["worker", "worker-2"])
+        for row in (new_first, new_second):
+            self.assertEqual((row["date"], row["startTime"], row["endTime"]), (NEXT_DAY, "13:00", "15:00"))
+            self.assertFalse(row["is_cancelled"])
+            self.assertEqual(row["visit_link"], new_link)
+        self.assertEqual(new_link["parent"], old_link["id"])
+        self.assertEqual(old_link["transfer_to"], new_link["id"])
+        self.assertEqual(new_link["origin"]["cancel_reason"], "Αίτημα πελάτη")
+        for row in (old_first, new_first):
+            self.assertIn("Συνδεδεμένες εργασίες", gantt_linked_visits.menu_options(self.bar(row)))
+            self.assertEqual(placement_links.related_visits(after, row["visit_link"]["chain"]),
+                             [old_first, new_first])
+        self.assertNotIn("data-gantt-linked='transfer'", gantt_linked_visits.menu_options(self.bar(old_first)))
 
-    def test_move_dialog_saves_once_on_confirmation_and_targets_new_day(self):
+    def test_transfer_dialog_saves_both_bars_once_on_confirmation(self):
         try:
             from streamlit.testing.v1 import AppTest
         except ImportError:
@@ -123,7 +134,7 @@ def save(before, after):
     return after
 
 if not st.session_state.save_calls:
-    event = gantt_linked_visits.EVENT_PREFIX + "bar_1:move:1"
+    event = gantt_linked_visits.EVENT_PREFIX + "bar_1:transfer:1"
     gantt_linked_visits.handle_click(event, {"bar_1": "group"},
                                    {"group": st.session_state.group}, enabled=True)
 gantt_linked_visits.show_pending(save)
@@ -131,18 +142,26 @@ gantt_linked_visits.show_pending(save)
         for key, value in {
             "authenticated": True, "current_user": "test", "assignments": [source],
             "save_calls": [], "group": self.bar(source),
+            "employees": [{"id": "worker", "name": "Δοκιμή"}],
         }.items():
             app.session_state[key] = value
         app.run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state.save_calls, [])
         self.assertEqual(app.date_input[0].value, DAY)
+        self.assertIn("Η αρχική μπάρα μένει στο ίδιο σημείο ως ακυρωμένη", app.info[0].value)
         # Replay the pending selection for AppTest's full-script run of the dialog widgets.
-        app.session_state[gantt_linked_visits.PENDING] = ("test", "move", self.bar(source))
+        app.session_state[gantt_linked_visits.PENDING] = ("test", "transfer", self.bar(source))
         app.date_input[0].set_value(NEXT_DAY)
         app.button[0].click().run()
         self.assertFalse(app.exception)
         (before, after), = app.session_state.save_calls
-        self.assertEqual(after, [dict(before[0], date=NEXT_DAY, arrivalTime="")])
-        self.assertEqual(app.session_state[gantt_linked_visits.TARGET], (NEXT_DAY, "source"))
-        self.assertEqual(app.success[0].value, "Η εργασία μεταφέρθηκε.")
+        old, new = after
+        self.assertEqual(old, dict(before[0], is_cancelled=True, cancel_reason="Μεταφορά εργασίας",
+                                   visit_link=old["visit_link"]))
+        self.assertEqual(new["date"], NEXT_DAY)
+        self.assertEqual(new["employeeId"], old["employeeId"])
+        self.assertEqual(new["visit_link"]["parent"], old["visit_link"]["id"])
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertEqual(app.session_state[gantt_linked_visits.TARGET], (NEXT_DAY, new["id"]))
+        self.assertIn("συνδέθηκε με την αρχική ακυρωμένη", app.success[0].value)
