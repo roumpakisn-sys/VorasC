@@ -42,6 +42,7 @@ class PostgresTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
+        cls.db.execute((root / 'sql/save_gantt_daily_availability.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
         cls.db.execute((root / 'sql/periodic_month_delete.sql').read_text())
@@ -97,6 +98,57 @@ class PostgresTests(unittest.TestCase):
     def delete_gantt_bars(self, rows, request=None):
         return self.db.execute('select delete_gantt_bars(%s::uuid,%s::jsonb)',
                                (request or str(uuid.uuid4()), json.dumps(rows))).fetchone()[0]
+
+    def save_daily_availability(self, rows, reason="Ραντεβού", rule=None, request=None):
+        return self.db.execute(
+            "select save_gantt_daily_availability(%s::uuid,%s,%s::date,%s,%s::jsonb,%s::jsonb)",
+            (request or str(uuid.uuid4()), "e", "2026-11-12", reason, json.dumps(rule), json.dumps(rows)),
+        ).fetchone()[0]
+
+    def test_daily_availability_releases_only_overlapping_shifts_and_keeps_the_work(self):
+        from assignment_policy import validate_changes
+
+        self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime",is_cancelled)
+            values ('overnight','e','p','2026-11-11','22:00','02:00',false),
+                   ('midnight','e','p','2026-11-11','20:00','00:00',false),
+                   ('next-day','e','p','2026-11-13','10:00','12:00',false),
+                   ('cancelled','e','p','2026-11-12','10:00','12:00',true)''')
+        before = self.expected()
+        reviewed = [row for row in before if row["id"] in {"a", "overnight"}]
+        request = str(uuid.uuid4())
+        result = self.save_daily_availability(reviewed, request=request)
+        self.assertEqual(self.save_daily_availability(reviewed, request=request), result)
+        self.assertEqual({row["id"] for row in result["rows"]}, {"a", "overnight"})
+        for old, new in zip(before, self.expected()):
+            if old["id"] in {"a", "overnight"}:
+                self.assertEqual(new, dict(old, employeeId="", updated_at=new["updated_at"]))
+            else:
+                self.assertEqual(new, old)
+        ctx = self.context()
+        rule, = ctx["rules"]
+        self.assertEqual(rule["note"], "Ραντεβού")
+        restored = dict(reviewed[0], id="new-slot")
+        self.assertTrue(any("μη διαθεσιμότητα" in problem for problem in validate_changes([], [restored], ctx)))
+        self.assertTrue(self.save_daily_availability([], reason=None, rule=rule)["changed"])
+        self.assertEqual(self.context()["rules"], [])
+        self.assertEqual(self.expected()[0]["employeeId"], "")
+        self.assertEqual(self.db.execute("select count(*) from deleted_records").fetchone()[0], 0)
+
+    def test_daily_availability_rejects_stale_review_and_rolls_back_on_failed_release(self):
+        before = self.expected()
+        self.db.execute('''insert into assignments(id,"employeeId","projectId",date,"startTime","endTime")
+                           values ('new-shift','e','p','2026-11-12','15:00','17:00')''')
+        with self.assertRaisesRegex(self.pg.Error, 'Daily assignments changed'):
+            self.save_daily_availability(before[:1])
+        current = self.expected()
+        self.db.execute('''create or replace function inject_failure() returns trigger language plpgsql as $$
+            begin if new.id='a' then raise exception 'injected failure'; end if; return new; end $$;
+            create trigger injected_failure before update on assignments for each row execute function inject_failure();''')
+        with self.assertRaisesRegex(self.pg.Error, 'injected failure'):
+            self.save_daily_availability([row for row in current if row["employeeId"] == "e"])
+        self.assertEqual(self.expected(), current)
+        self.assertEqual(self.context()["rules"], [])
+        self.assertEqual(self.db.execute('select count(*) from assignment_write_receipts').fetchone()[0], 0)
 
     def recurring_pattern(self):
         self.db.execute("""insert into recurring_patterns values

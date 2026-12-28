@@ -1,0 +1,61 @@
+.daily-availability-dialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 32px));
+  max-height: 90dvh;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--staff-border, #cbc6de);
+  border-radius: var(--staff-placement-radius, 14px);
+  background: var(--staff-surface, #f3f2f7);
+  color: var(--staff-text, #2d2943);
+  color-scheme: var(--staff-color-scheme, light);
+  font: 14px/1.45 var(--staff-ui-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 18px 60px #17142c40;
+}
+.daily-availability-dialog[open], .daily-availability-dialog::backdrop {
+  animation: daily-availability-in 220ms ease-out both;
+}
+.daily-availability-dialog::backdrop { background: rgb(17 26 54 / 42%); }
+.daily-availability-dialog.closing, .daily-availability-dialog.closing::backdrop {
+  animation: daily-availability-out 170ms ease-in both;
+  pointer-events: none;
+}
+@keyframes daily-availability-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes daily-availability-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .daily-availability-dialog[open], .daily-availability-dialog::backdrop,
+  .daily-availability-dialog.closing::backdrop { animation: none; }
+}
+.daily-availability-dialog [hidden] { display: none !important; }
+.daily-availability-dialog header, .daily-availability-dialog footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.daily-availability-dialog header {
+  padding: 14px 18px; border-bottom: 1px solid var(--staff-line, #dcd8e9);
+}
+.daily-availability-dialog h2 { margin: 0; font-size: 17px; }
+.daily-availability-dialog p { margin: 0; }
+.daily-availability-dialog [data-person] { margin-top: 3px; }
+.daily-availability-dialog form { display: grid; gap: 14px; padding: 16px 18px; }
+.daily-choice { display: flex; align-items: center; gap: 7px; }
+.daily-reason { display: grid; gap: 5px; }
+.daily-reason input, .daily-availability-dialog button {
+  box-sizing: border-box; padding: 7px 12px; min-height: 35px;
+  border: 1px solid var(--staff-border, #cbc6de);
+  background: var(--staff-surface, #f3f2f7); color: inherit; font: inherit;
+}
+.daily-reason input { border-radius: 8px; }
+.daily-availability-dialog button {
+  border-radius: var(--staff-control-radius, 999px); cursor: pointer;
+  box-shadow: var(--staff-control-raised, 0 2px 6px #211a4022);
+}
+.daily-availability-dialog button:hover, .daily-availability-dialog button[type="submit"] {
+  background: var(--staff-nav-current, #e1def1);
+}
+.daily-availability-dialog header button { width: 35px; padding: 0; font-size: 23px; }
+.daily-availability-dialog footer { justify-content: flex-end; flex-wrap: wrap; }
+.daily-availability-dialog button:disabled { opacity: .65; cursor: default; }
+.daily-availability-dialog :focus-visible { outline: 2px solid var(--staff-nav-accent, #5d578f); outline-offset: 2px; }
+.daily-shifts { padding: 10px; border-radius: 8px; background: var(--staff-surface-muted, #eceaf5); }
+.daily-shifts ul { margin: 6px 0 0; padding-inline-start: 20px; }
+.daily-error { color: var(--staff-danger, #9d2929); }

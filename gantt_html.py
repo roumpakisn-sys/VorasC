@@ -1381,7 +1381,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function dismissAvailabilityFromPage(e) {
-        if (!e.target.closest('[role="dialog"]')) setAvailabilityDay(null);
+        if (!e.composedPath().some(node => node.matches?.('dialog, [role="dialog"]'))) {
+          setAvailabilityDay(null);
+        }
       }
 
       if (dailyEvent) {

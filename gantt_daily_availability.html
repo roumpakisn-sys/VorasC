@@ -1,0 +1,28 @@
+<dialog class="daily-availability-dialog" aria-labelledby="daily-availability-title">
+  <header>
+    <div>
+      <h2 id="daily-availability-title">Διαθεσιμότητα ημέρας</h2>
+      <p data-person></p>
+    </div>
+    <button type="button" data-dismiss aria-label="Κλείσιμο">×</button>
+  </header>
+  <form>
+    <label class="daily-choice">
+      <input type="checkbox" name="unavailable" checked>
+      Δεν μπορεί να δουλέψει αυτή την ημέρα
+    </label>
+    <label class="daily-reason">
+      Λόγος (μία λέξη)
+      <input name="reason" type="text" maxlength="250" placeholder="π.χ. Ραντεβού" required>
+    </label>
+    <section class="daily-shifts" data-shifts hidden>
+      <p>Ο εργαζόμενος θα αφαιρεθεί από τις παρακάτω βάρδιες. Τα έργα παραμένουν στο πρόγραμμα.</p>
+      <ul></ul>
+    </section>
+    <p class="daily-error" role="alert" hidden></p>
+    <footer>
+      <button type="button" data-dismiss>Κλείσιμο</button>
+      <button type="submit">Αποθήκευση</button>
+    </footer>
+  </form>
+</dialog>
