@@ -404,6 +404,29 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           border-radius:5px; padding:0 0.35rem; background:var(--gantt-day-chip, #e9f0fa);
           color:var(--gantt-day-accent, #24466f); font-size:12px; font-variant-numeric:tabular-nums;
       }
+      .gantt-availability-switch {
+          position:relative; flex:0 0 28px; height:20px; align-self:center; margin-inline-start:auto;
+          padding:0; border:0; border-radius:5px; background:none; cursor:pointer;
+      }
+      .gantt-availability-switch::before, .gantt-availability-switch::after {
+          content:''; position:absolute; border-radius:999px;
+      }
+      .gantt-availability-switch::before {
+          inset:4px 1px; border:1px solid var(--gantt-line, #cbd5e1);
+          background:var(--gantt-header, #f1f5f9);
+      }
+      .gantt-availability-switch::after {
+          inset:7px auto auto 5px; width:6px; height:6px; background:var(--gantt-text, #475569);
+      }
+      .gantt-availability-switch[aria-checked='true']::before {
+          border-color:var(--gantt-day-accent, #24466f); background:var(--gantt-day-chip, #e9f0fa);
+      }
+      .gantt-availability-switch[aria-checked='true']::after {
+          transform:translateX(12px); background:var(--gantt-day-accent, #24466f);
+      }
+      .gantt-availability-switch:hover::before, .gantt-availability-switch:focus-visible::before {
+          border-color:var(--gantt-day-accent, #24466f);
+      }
       .gantt-calendar-row[data-today] .gantt-day-heading {
           border-inline-start:3px solid var(--gantt-day-accent, #3b6ea8); padding-inline-start:6px;
       }
@@ -715,13 +738,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
     for i, curr_date in enumerate(week_days):
         day_label = f"{day_names_gr[i]} {curr_date:%d/%m}"
         day_key = curr_date.isoformat()
+        has_availability_controls = False
 
         def staff_label(label, eid):
+            nonlocal has_availability_controls
             employee = employee_details_by_id.get(eid, {})
+            editable = (daily_availability and employee.get("status", "Ενεργός") == "Ενεργός"
+                        and bool(employee.get("name")))
+            has_availability_controls |= editable
             return gantt_daily_availability.staff_markup(
                 label, eid, employee.get("name", ""), curr_date, daily_rules.get((str(eid), day_key)),
-                editable=daily_availability and employee.get("status", "Ενεργός") == "Ενεργός"
-                         and bool(employee.get("name")),
+                editable=editable,
             )
 
         leaves_today = []
@@ -876,7 +903,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
 
         label_html = (
             f"<div class='gantt-day-heading'>{day_names_gr[i]} "
-            f"<time datetime='{curr_date.isoformat()}'>{curr_date:%d/%m}</time></div>"
+            f"<time datetime='{day_key}'>{curr_date:%d/%m}</time>"
+            + (gantt_daily_availability.day_switch(curr_date) if has_availability_controls else "")
+            + "</div>"
         )
         if holiday := week_holidays.get(curr_date):
             label_html += (
@@ -1321,10 +1350,28 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       var deleteEvent = document.querySelector('[data-gantt-delete-event]');
       var linkedEvent = document.querySelector('[data-gantt-linked-event]');
       var dailyEvent = document.querySelector('[data-gantt-daily-event]');
+      var activeAvailabilityDay = null;
       var actionTimer;
       var preview = null;
       var previewAnchor = null;
       var previewTimer;
+
+      function showAvailabilityActions(row, show) {
+        row.querySelector('[data-gantt-daily-switch]').setAttribute('aria-checked', String(show));
+        row.querySelectorAll('[data-gantt-daily]').forEach(function(button) { button.hidden = !show; });
+      }
+
+      if (dailyEvent) {
+        try {
+          var rememberedDay = sessionStorage.getItem('ganttAvailabilityEditDay');
+          activeAvailabilityDay = Array.from(s.querySelectorAll('[data-gantt-day]')).find(function(row) {
+            return row.dataset.ganttDay === rememberedDay && row.querySelector('[data-gantt-daily-switch]');
+          }) || null;
+        } catch (e) {
+          // The switch works without storage.
+        }
+        if (activeAvailabilityDay) showAvailabilityActions(activeAvailabilityDay, true);
+      }
 
       // Pick locally so clicking several bars never reruns Streamlit.
       var bulk = document.getElementById('gantt-bulk-tools');
@@ -1431,7 +1478,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       function onMouseDown(e) {
         if (e.button !== 0) return;
         moved = false;
-        if (e.target.closest('[data-gantt-daily]')) return;
+        if (e.target.closest('[data-gantt-daily], [data-gantt-daily-switch]')) return;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
         if (e.target.closest('.gantt-transfer-worker')) return;
@@ -1462,7 +1509,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       function onTouchStart(e) {
         if (!e.touches || !e.touches[0]) return;
         moved = false;
-        if (e.target.closest('[data-gantt-daily]')) return;
+        if (e.target.closest('[data-gantt-daily], [data-gantt-daily-switch]')) return;
         if (e.target.closest('.gantt-transfer-roster')) return;
         if (e.target.closest('[data-gantt-time]')) return;
         isDown = true;
@@ -1964,8 +2011,25 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
 
       function onClickCapture(e) {
+        var dailySwitch = e.target.closest('[data-gantt-daily-switch]');
+        if (dailySwitch) {
+          e.preventDefault();
+          e.stopPropagation();
+          var dayRow = dailySwitch.closest('[data-gantt-day]');
+          var enable = dayRow !== activeAvailabilityDay;
+          if (activeAvailabilityDay) showAvailabilityActions(activeAvailabilityDay, false);
+          activeAvailabilityDay = enable ? dayRow : null;
+          if (enable) showAvailabilityActions(dayRow, true);
+          try {
+            if (enable) sessionStorage.setItem('ganttAvailabilityEditDay', dayRow.dataset.ganttDay);
+            else sessionStorage.removeItem('ganttAvailabilityEditDay');
+          } catch (e) {
+            // The switch works without storage.
+          }
+          return;
+        }
         var dailyButton = e.target.closest('[data-gantt-daily]');
-        if (dailyButton && dailyEvent && dailyEvent.onclick) {
+        if (dailyButton && !dailyButton.hidden && dailyEvent && dailyEvent.onclick) {
           e.preventDefault();
           e.stopPropagation();
           saveScroll(dailyButton.closest('[data-gantt-day]'));
