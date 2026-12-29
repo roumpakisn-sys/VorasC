@@ -42,17 +42,19 @@ class GanttSearchTests(unittest.TestCase):
             dict(row, id="evening", projectId="p2", recurring_id="series2", startTime="21:00", endTime="23:00"),
             dict(row, id="manual", projectId="p1"),
             dict(row, id="moved", projectId="p3", recurring_id="series1"),
+            dict(row, id="current-project", projectId="p4", recurring_id="series1", startTime="10:00", endTime="12:00"),
         ]}
         projects = {"p1": {"name": "Παλιά πρωινή ονομασία"}, "p2": {"name": "Παλιά βραδινή ονομασία"},
-                    "p3": {"name": "Άλλο έργο"}}
+                    "p3": {"name": "Άλλο έργο"}, "p4": {"name": "Τρέχον έργο της σειράς"}}
         employees = {"e": {"name": "Άννα"}}
         patterns = [
-            dict(id=series, common_project_link=dict(name="ALTER LIFE ΤΣΙΜΙΣΚΗ", shift=shift, source_project_id=pid))
-            for series, shift, pid in (("series1", "Πρωινή", "p1"), ("series2", "Βραδινή", "p2"))
+            dict(id=series, projectId=current,
+                 common_project_link=dict(name="ALTER LIFE ΤΣΙΜΙΣΚΗ", shift=shift, source_project_id=pid))
+            for series, shift, pid, current in (("series1", "Πρωινή", "p1", "p4"), ("series2", "Βραδινή", "p2", "p2"))
         ]
         matches = find_placements(assignments, projects, employees, "alter τσιμισκη", recurring_patterns=patterns)
-        self.assertEqual([ident for _, ident, _ in matches], ["morning", "evening"])
-        self.assertIn("ALTER LIFE ΤΣΙΜΙΣΚΗ · Βραδινή", matches[1][2])
+        self.assertEqual([ident for _, ident, _ in matches], ["morning", "current-project", "evening"])
+        self.assertIn("ALTER LIFE ΤΣΙΜΙΣΚΗ · Βραδινή", matches[2][2])
         one_shift = find_placements(assignments, projects, employees, "τσιμισκη βραδινη αννα",
                                     recurring_patterns=patterns)
         self.assertEqual([ident for _, ident, _ in one_shift], ["evening"])

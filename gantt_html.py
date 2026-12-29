@@ -529,7 +529,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .mygantt-bar[data-gantt-shifts] { container:gantt-shift-bar / inline-size; }
       .gantt-shift-strip {
-          display:flex; flex:0 0 auto; align-items:center; justify-content:safe center; gap:2px;
+          display:flex; flex:0 0 auto; align-items:center; justify-content:flex-start; gap:2px;
           max-width:100%; overflow:hidden; white-space:nowrap; margin-bottom:1px;
       }
       .gantt-shift-badge, .gantt-shift-marker {

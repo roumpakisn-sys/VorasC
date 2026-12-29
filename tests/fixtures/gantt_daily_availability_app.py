@@ -36,17 +36,20 @@ patterns = []
 show_badges = st.query_params.get("shift_badges") == "1"
 if show_badges:
     state.projects = [dict(id=pid, name=f"Έργο {index}") for index, pid in enumerate(("p", "q", "r"), 1)]
+    state.projects.append(dict(id="manual", name="Έργο ΠΡΩΙΝΟ"))
     scheduled = [
         ("morning1", "p", week, "08:00", "12:00", "Πρωινή"),
         ("morning2", "q", week, "08:00", "12:00", "Πρωινή"),
         ("noon", "r", week, "11:00", "14:00", "Μεσημεριανή"),
         ("short", "p", week + timedelta(days=1), "19:00", "19:15", "Βραδινή"),
+        ("manual", "manual", week, "08:00", "11:00", None),
     ]
     state.assignments = [dict(id=ident, employeeId="worker", projectId=pid, recurring_id=ident,
                               date=day.isoformat(), startTime=start, endTime=end)
                          for ident, pid, day, start, end, _ in scheduled]
-    patterns = [dict(id=ident, common_project_link=dict(name="Κοινό δοκιμής", shift=kind, source_project_id=pid))
-                for ident, pid, _, _, _, kind in scheduled]
+    patterns = [dict(id=ident, projectId=pid,
+                     common_project_link=dict(name="Κοινό δοκιμής", shift=kind, source_project_id=f"original-{pid}"))
+                for ident, pid, _, _, _, kind in scheduled if kind]
 
 
 def rpc(name, params):

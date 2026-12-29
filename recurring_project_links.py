@@ -7,11 +7,10 @@ import unicodedata
 FIELD = "common_project_link"
 SHIFTS = ("Πρωινή", "Μεσημεριανή", "Βραδινή")
 DASHES = str.maketrans("‐‑‒–—―−", "-------")
-SHIFT_WORDS = {
-    "πρωι": "Πρωινή", "πρωινο": "Πρωινή", "πρωινη": "Πρωινή", "πρωινος": "Πρωινή",
-    "μεσημερι": "Μεσημεριανή", "μεσημεριανο": "Μεσημεριανή", "μεσημεριανη": "Μεσημεριανή",
-    "βραδυ": "Βραδινή", "βραδινο": "Βραδινή", "βραδινη": "Βραδινή", "βραδυνο": "Βραδινή",
-}
+SHIFT_WORDS = (
+    "πρωι", "πρωινο", "πρωινη", "πρωινος", "μεσημερι", "μεσημεριανο", "μεσημεριανη",
+    "βραδυ", "βραδινο", "βραδινη", "βραδυνο",
+)
 SHIFT_SUFFIX = re.compile(rf"(?:\s+|-)(?:{'|'.join(SHIFT_WORDS)})(?:[ -]+\d+)?$")
 
 
@@ -27,11 +26,6 @@ def _name_key(value):
     return re.sub(r"\s*-\s*", "-", folded.translate(DASHES))
 
 
-def shift_from_title(value):
-    kinds = {SHIFT_WORDS[word] for word in re.findall(r"[^\W\d_]+", _name_key(value)) if word in SHIFT_WORDS}
-    return next(iter(kinds)) if len(kinds) == 1 else None
-
-
 def series_link(pattern):
     link = pattern.get(FIELD)
     if (isinstance(link, dict) and _name(link.get("name")) and link.get("shift") in SHIFTS
@@ -41,21 +35,24 @@ def series_link(pattern):
 
 
 def index_links(patterns):
-    """Keep links scoped to the series and the project it was linked from."""
+    """Keep a series link on its original and current project after a reassignment."""
     links = {}
     names = {}
     for pattern in patterns or ():
         if isinstance(pattern, dict) and (link := series_link(pattern)) and pattern.get("id"):
             name = _name(link["name"])
             name = names.setdefault(_name_key(name), name)
-            links[pattern["id"], link["source_project_id"]] = (name, link["shift"])
+            for project_id in (link["source_project_id"], pattern.get("projectId")):
+                if project_id:
+                    links[pattern["id"], project_id] = (name, link["shift"])
     return links
 
 
 def common_project_names(projects, patterns):
     links = index_links(patterns)
     names = {_name_key(name): name for name, _ in links.values()}
-    sources = {pid for _, pid in links}
+    sources = {link["source_project_id"] for pattern in patterns or ()
+               if isinstance(pattern, dict) and (link := series_link(pattern))}
     project_names = {}
     for project in projects:
         if isinstance(project, dict) and (name := _name(project.get("name"))):
