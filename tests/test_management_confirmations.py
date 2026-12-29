@@ -138,6 +138,44 @@ class ManagementPageTests(unittest.TestCase):
         self.assertFalse(self.app.session_state["assignments"])
         self.assertFalse(self.app.session_state["undo_stack"])
 
+    def test_recurring_common_project_saves_and_clears_only_the_link(self):
+        from recurring_project_links import FIELD
+
+        self.menu = "Επαναλαμβανόμενες Εργασίες"
+        state = self.app.session_state
+        pattern = dict(id="s", projectId="old", type="Εβδομαδιαία", startDate=date.today(),
+                       startTime="08:00", endTime="10:00", notes="Ίδιες οδηγίες",
+                       updated_at="2026-12-01T10:00:00+00:00")
+        existing = dict(id="existing", recurring_id="s", projectId="old", employeeId="a",
+                        date=date.today(), notes="Χειροκίνητη σημείωση")
+        state["recurring_patterns"] = [dict(pattern)]
+        state["projects"] = [dict(id="old", name="Παλιά ονομασία"), dict(id="p", name="ALTER LIFE ΤΣΙΜΙΣΚΗ")]
+        state["assignments"] = [existing]
+        link = dict(name="ALTER LIFE ΤΣΙΜΙΣΚΗ", shift="Πρωινή", source_project_id="old")
+        query = self.projects.update.return_value
+        query.eq.return_value = query
+        query.execute.side_effect = [
+            SimpleNamespace(data=[dict(pattern, **{FIELD: link})]),
+            SimpleNamespace(data=[dict(pattern, **{FIELD: None})]),
+        ]
+        with patch("utils.db_insert_bulk_background") as background:
+            self.app.run()
+            next(w for w in self.app.selectbox if w.label == "Κοινό έργο").set_value("ALTER LIFE ΤΣΙΜΙΣΚΗ")
+            next(w for w in self.app.selectbox if w.label == "Βάρδια").set_value("Πρωινή")
+            next(w for w in self.app.button if w.label == "Αποθήκευση σύνδεσης").click().run()
+            self.assertFalse(self.app.exception)
+            self.projects.update.assert_called_once_with({FIELD: link})
+            query.eq.assert_any_call("updated_at", pattern["updated_at"])
+            self.assertEqual(state["recurring_patterns"], [dict(pattern, **{FIELD: link})])
+            self.assertEqual(state["assignments"], [existing])
+            next(w for w in self.app.button if w.label == "Αφαίρεση σύνδεσης").click().run()
+            self.assertFalse(self.app.exception)
+            self.assertEqual(state["recurring_patterns"], [dict(pattern, **{FIELD: None})])
+            self.assertEqual(state["assignments"], [existing])
+            background.assert_not_called()
+        self.assertEqual([call.args for call in self.client.table.call_args_list],
+                         [("recurring_patterns",), ("recurring_patterns",)])
+
     def test_recurring_address_round_trip_and_clear_keep_manual_edits(self):
         self.menu = "Επαναλαμβανόμενες Εργασίες"
         state = self.app.session_state

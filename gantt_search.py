@@ -2,6 +2,8 @@
 
 import unicodedata
 
+from recurring_project_links import index_links
+
 
 def _search_text(value):
     return ''.join(c for c in unicodedata.normalize('NFD', str(value or '').casefold())
@@ -17,7 +19,7 @@ def _name_masks(names, words):
     return masks
 
 
-def _matching_rows(assignments_by_date, projects, employees, query, from_date):
+def _matching_rows(assignments_by_date, projects, employees, query, from_date, recurring_patterns=()):
     words = _search_text(query).split()
     if not words:
         return []
@@ -25,6 +27,9 @@ def _matching_rows(assignments_by_date, projects, employees, query, from_date):
     employee_names = {eid: row.get('name') or 'Άγνωστος εργαζόμενος' for eid, row in employees.items()}
     project_masks = _name_masks(project_names, words)
     employee_masks = _name_masks(employee_names, words)
+    links = index_links(recurring_patterns)
+    link_names = {key: f"{name} · {shift}" for key, (name, shift) in links.items()}
+    link_masks = _name_masks(link_names, words)
     required = (1 << len(words)) - 1
     results = []
     for day in sorted(assignments_by_date):
@@ -36,9 +41,10 @@ def _matching_rows(assignments_by_date, projects, employees, query, from_date):
             if not assignment_id:
                 continue
             pid, eid = row.get('projectId'), row.get('employeeId')
-            if (project_masks.get(pid, 0) | employee_masks.get(eid, 0)) != required:
+            series_key = (row.get('recurring_id'), pid)
+            if (project_masks.get(pid, 0) | employee_masks.get(eid, 0) | link_masks.get(series_key, 0)) != required:
                 continue
-            project = project_names.get(pid, 'Άγνωστο έργο')
+            project = link_names.get(series_key) or project_names.get(pid, 'Άγνωστο έργο')
             employee = employee_names.get(eid, 'Άγνωστος εργαζόμενος' if eid else 'Χωρίς προσωπικό')
             start = str(row.get('startTime') or '')[:5]
             end = str(row.get('endTime') or '')[:5]
@@ -55,8 +61,8 @@ def _labelled(rows):
         yield day, ident, f'{day:%d/%m/%Y} · {start}–{end} · {project} · {employee}{suffix}'
 
 
-def find_placements(assignments_by_date, projects, employees, query, from_date=None):
-    rows = _matching_rows(assignments_by_date, projects, employees, query, from_date)
+def find_placements(assignments_by_date, projects, employees, query, from_date=None, *, recurring_patterns=()):
+    rows = _matching_rows(assignments_by_date, projects, employees, query, from_date, recurring_patterns)
     return list(_labelled(rows))
 
 
@@ -67,7 +73,8 @@ def _session_matches(state, query, from_date):
     cached = state.get('schedule_search_cache')
     if version is not None and cached is not None and cached[0] == key:
         return cached[1]
-    matches = _matching_rows(state.assignments_by_date, state.proj_map, state.emp_map, query, from_date)
+    matches = _matching_rows(state.assignments_by_date, state.proj_map, state.emp_map, query, from_date,
+                             state.get('recurring_patterns', ()))
     if version is not None:
         state['schedule_search_cache'] = (key, matches)
     return matches

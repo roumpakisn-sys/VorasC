@@ -585,6 +585,8 @@ elif menu == periodic_visits.MENU:
     periodic_visits.render_management(is_full_admin)
 
 elif menu == background_saves.RECURRING_MENU:
+    import recurring_project_links
+
     st.title("🔄 Επαναλαμβανόμενες Εργασίες")
     if not is_full_admin:
         st.info("🔒 Έχετε δικαιώματα μόνο για ανάγνωση.")
@@ -806,6 +808,7 @@ elif menu == background_saves.RECURRING_MENU:
 
                 if selected_pattern_id:
                     pat = next(p for p in st.session_state.recurring_patterns if p['id'] == selected_pattern_id)
+                    recurring_project_links.render(pat, rc)
                     pat_emp_ids = safe_eval(pat.get('employeeIds'), [])
                     pat_weekdays = safe_eval(pat.get('weekdays'), [])
 
@@ -1171,6 +1174,7 @@ elif menu == background_saves.RECURRING_MENU:
 
                                 old_pat = dict(pat)
                                 updated_pat = dict(pat)
+                                updated_pat.pop(recurring_project_links.FIELD, None)
                                 updated_pat.update({
                                     'projectId': final_r_proj_id,
                                     'employeeIds': final_employee_ids,
