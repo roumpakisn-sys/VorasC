@@ -643,6 +643,23 @@ def check_gantt_daily_availability(browser, url):
         page.close()
 
 
+def check_gantt_shift_badges(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url + "/?shift_badges=1")
+        frame = page.frame_locator("iframe").first
+        lead = frame.locator("#bar-morning1 .gantt-shift-strip")
+        expect(lead.get_by_text("Πρωινή 1", exact=True)).to_be_visible(timeout=20000)
+        expect(lead.get_by_text("Ίδιο · Πρωινή 2", exact=True)).to_be_visible()
+        expect(lead.get_by_text("Κοινές · Μεσημεριανή", exact=True)).to_be_visible()
+        short = frame.locator("#bar-short .gantt-shift-strip")
+        expect(short.get_by_text("Β", exact=True)).to_be_visible()
+        expect(short.get_by_text("Βραδινή", exact=True)).to_be_hidden()
+        print("PASS Gantt shift and overlap labels appear inside the bar, with compact text on narrow bars")
+    finally:
+        page.close()
+
+
 def main():
     with sync_playwright() as playwright:
         executable = os.environ.get("VORASC_TEST_BROWSER")
@@ -660,6 +677,7 @@ def main():
                 check_gantt(browser, url)
             with serve("gantt_daily_availability_app.py") as url:
                 check_gantt_daily_availability(browser, url)
+                check_gantt_shift_badges(browser, url)
             with serve("directory_app.py") as url:
                 check_directory(browser, url)
             with serve("finder_app.py") as url:

@@ -7,7 +7,8 @@ import re
 from types import SimpleNamespace
 import unittest
 
-from recurring_shift_details import bar_preview_details
+from recurring_project_links import common_project_names
+from recurring_shift_details import bar_shift_details
 from test_placement_details import chart
 from test_regression_smoke import get_source_functions
 
@@ -35,13 +36,16 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         ]
         before = deepcopy(rows)
         groups = {"bar": {"Date": DAY, "AssignmentIds": ["a", "teammate", "b"]}}
-        details = dict(bar_preview_details(
+        info = bar_shift_details(
             groups, {DAY: rows}, DAY, [pattern("m1", "p"), pattern("m2", "p")],
             {"p": {"name": NAME}},
-        )["bar"])
+        )["bar"]
+        details = dict(info.preview)
         self.assertEqual(details["Κοινό έργο"], NAME)
-        self.assertEqual(details["Βάρδια"], "Πρωινή (2 βάρδιες)")
-        self.assertEqual(details["Ίδιο ωράριο"], f"Πρωινή · 08:00–12:00 · {NAME} (2 βάρδιες)")
+        self.assertEqual(details["Βάρδια"], "Πρωινή 1 · Πρωινή 2")
+        self.assertEqual([badge.compact for badge in info.own], ["Π1", "Π2"])
+        self.assertTrue(info.same_inside)
+        self.assertEqual(info.same, [])
         self.assertEqual(rows, before)
 
     def test_exact_and_partial_matches_are_distinct_and_can_include_filtered_bars(self):
@@ -57,13 +61,16 @@ class RecurringShiftDetailsTests(unittest.TestCase):
                     pattern("m4", "d"), pattern("m5", "e"), pattern("m6", "f", name="Άλλο έργο")]
         groups = {"visible": {"Date": DAY, "AssignmentIds": ["a"]},
                   "cancelled": {"Date": DAY, "AssignmentIds": ["e"]}}
-        previews = bar_preview_details(groups, {DAY: rows}, DAY, patterns,
-                                       {"b": {"name": "Δεύτερη ομάδα"}, "c": {"name": "Μεσημέρι"}})
-        self.assertEqual(dict(previews["visible"]), {
-            "Κοινό έργο": NAME, "Βάρδια": "Πρωινή", "Ίδιο ωράριο": "Πρωινή · 08:00–11:00 · Δεύτερη ομάδα",
+        previews = bar_shift_details(groups, {DAY: rows}, DAY, patterns,
+                                     {"b": {"name": "Δεύτερη ομάδα"}, "c": {"name": "Μεσημέρι"}})
+        visible = previews["visible"]
+        self.assertEqual(dict(visible.preview), {
+            "Κοινό έργο": NAME, "Βάρδια": "Πρωινή 1", "Ίδιο ωράριο": "Πρωινή 2 · 08:00–11:00 · Δεύτερη ομάδα",
             "Επικαλυπτόμενες βάρδιες": "Μεσημεριανή · 10:00–14:00 · Μεσημέρι (κοινές ώρες 10:00–11:00)",
         })
-        self.assertEqual(dict(previews["cancelled"]), {"Κοινό έργο": NAME, "Βάρδια": "Πρωινή"})
+        self.assertEqual([label.text for label in visible.same], ["Πρωινή 2"])
+        self.assertEqual([label.text for label in visible.overlapping], ["Μεσημεριανή"])
+        self.assertEqual(dict(previews["cancelled"].preview), {"Κοινό έργο": NAME, "Βάρδια": "Πρωινή"})
 
     def test_overnight_overlap_across_the_start_and_end_of_the_week(self):
         sunday = DAY + timedelta(days=6)
@@ -77,13 +84,35 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         }
         groups = {"mon": {"Date": DAY, "AssignmentIds": ["monday"]},
                   "sun": {"Date": sunday, "AssignmentIds": ["sunday"]}}
-        details = bar_preview_details(groups, assignments, DAY,
-                                      [pattern("early", "m"), pattern("night", "n", "Βραδινή")], {})
-        self.assertIn("κοινές ώρες 01:00–02:00", dict(details["mon"])["Επικαλυπτόμενες βάρδιες"])
+        details = bar_shift_details(groups, assignments, DAY,
+                                    [pattern("early", "m"), pattern("night", "n", "Βραδινή")], {})
+        self.assertIn("κοινές ώρες 01:00–02:00", dict(details["mon"].preview)["Επικαλυπτόμενες βάρδιες"])
         self.assertIn("κοινές ώρες 23/11 00:30–23/11 01:00",
-                      dict(details["sun"])["Επικαλυπτόμενες βάρδιες"])
+                      dict(details["sun"].preview)["Επικαλυπτόμενες βάρδιες"])
 
-    def test_shift_information_is_escaped_in_the_preview_only(self):
+    def test_old_titles_supply_a_shift_only_when_unambiguous(self):
+        examples = {"m": f"{NAME} ΠΡΩΙΝΟ", "a": f"{NAME} ΜΕΣΗΜΕΡΙ", "e": f"{NAME} ΒΡΑΔΥΝΟ 2",
+                    "ambiguous": f"{NAME} ΠΡΩΙΝΟ ΚΑΙ ΒΡΑΔΥ"}
+        rows = [shift(pid, "series", pid, "09:00", "11:00") for pid in examples]
+        groups = {pid: {"Date": DAY, "AssignmentIds": [pid]} for pid in examples}
+        details = bar_shift_details(groups, {DAY: rows}, DAY, (),
+                                    {pid: {"name": title} for pid, title in examples.items()})
+        self.assertEqual({pid: info.own[0].kind for pid, info in details.items()},
+                         {"m": "Πρωινή", "a": "Μεσημεριανή", "e": "Βραδινή"})
+        self.assertTrue(all(not info.same for info in details.values()))
+
+    def test_common_project_choices_deduplicate_spellings_and_known_shift_variants(self):
+        projects = [
+            {"id": "p", "name": NAME}, {"id": "duplicate", "name": "Alter Life Τσιμισκή\u200b"},
+            {"id": "m", "name": f"{NAME} – ΠΡΩΙΝΟ"}, {"id": "a", "name": f"{NAME} ΜΕΣΗΜΕΡΙ"},
+            {"id": "e", "name": f"{NAME} ΒΡΑΔΥΝΟ 2"}, {"id": "s", "name": f"{NAME} ΣΑΒΒΑΤΟ ΠΡΩΙΝΟ"},
+            {"id": "alias", "name": "Παλιά ανεξάρτητη ονομασία"},
+            {"id": "dock", "name": "Κτίριο – Β"}, {"id": "dock2", "name": "ΚΤΙΡΙΟ-Β"},
+        ]
+        options = common_project_names(projects, [pattern("v", "alias", "Βραδινή")])
+        self.assertCountEqual(options, [NAME, f"{NAME} ΣΑΒΒΑΤΟ ΠΡΩΙΝΟ", "Κτίριο – Β"])
+
+    def test_shift_information_is_inside_the_bar_and_keeps_its_position_and_action(self):
         _, groups, _ = chart([shift("a", "series", "p", "09:00", "11:00")])
         build = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
             "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
@@ -94,10 +123,21 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         })["build_html_gantt"]
         keys = {key: "bar-fixture" for key in groups}
         original = build(groups, DAY, 1, keys, 500)
-        linked = build(groups, DAY, 1, keys, 500,
-                       shift_details={key: [("Κοινό έργο", "<έργο>"), ("Βάρδια", "Πρωινή")] for key in keys})
-        attrs = r"<a [^>]+class='mygantt-bar'[^>]+>"
-        original_bars = re.findall(attrs, original)
-        self.assertEqual(len(original_bars), 1)
-        self.assertEqual(original_bars, re.findall(attrs, linked))
-        self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Βάρδια</dt><dd>Πρωινή</dd>", linked)
+        details = bar_shift_details(groups, {DAY: [
+            shift("a", "series", "p", "09:00", "11:00"),
+            shift("another", "one", "other", "09:00", "11:00"),
+            shift("partial", "two", "other", "10:00", "12:00"),
+        ]}, DAY, [pattern("series", "p", name="<έργο>"), pattern("one", "other", name="<έργο>"),
+                  pattern("two", "other", kind="Μεσημεριανή", name="<έργο>")],
+                                    {"p": {"name": "Α"}, "other": {"name": "Β"}})
+        linked = build(groups, DAY, 1, keys, 500, shift_details=details)
+        attrs = r"<a [^>]+id='bar-fixture'[^>]*style='([^']+)'"
+        original_styles = re.findall(attrs, original)
+        self.assertEqual(len(original_styles), 1)
+        self.assertEqual(original_styles, re.findall(attrs, linked))
+        strip, = re.findall(r"<div class='gantt-bar-content'>(.*?)<template class='gantt-action-options'>", linked)
+        self.assertIn("gantt-shift-strip", strip)
+        self.assertIn("Πρωινή 1", strip)
+        self.assertIn("Ίδιο · Πρωινή 2", strip)
+        self.assertIn("Κοινές · Μεσημεριανή", strip)
+        self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Βάρδια</dt><dd>Πρωινή 1</dd>", linked)

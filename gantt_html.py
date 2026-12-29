@@ -46,8 +46,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if group.get("ArrivalTime"):
             schedule += f" · Προσέλευση {group['ArrivalTime']}"
 
+        shifts = (shift_details or {}).get(group.get("Key"))
         details = [
-            *((shift_details or {}).get(group.get("Key"), ())),
+            *(shifts.preview if shifts else ()),
             ("Προσωπικό", ", ".join(employee_names) or "Χωρίς προσωπικό"),
             ("Επόπτης", (group.get("SupportRoles") or {}).get("supervisor")),
             ("Κατάσταση", status),
@@ -66,6 +67,23 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f" · <b>{html_utils.escape(schedule)}</b></div></div></div>"
             f"<dl>{rows}</dl></template>"
         )
+
+    def _shift_strip(shifts):
+        if not shifts:
+            return ""
+
+        def badge(label, full_prefix="", compact_prefix=""):
+            return (f"<span class='gantt-shift-badge' data-kind='{html_utils.escape(label.kind, quote=True)}'>"
+                    f"<span class='gantt-shift-full'>{html_utils.escape(full_prefix + label.text)}</span>"
+                    f"<span class='gantt-shift-compact'>{html_utils.escape(compact_prefix + label.compact)}</span>"
+                    "</span>")
+
+        own = "".join(badge(label) for label in shifts.own)
+        if shifts.same_inside:
+            own += "<span class='gantt-shift-marker' title='Ίδιο ωράριο'>=</span>"
+        same = "".join(badge(label, "Ίδιο · ", "=") for label in shifts.same)
+        common = "".join(badge(label, "Κοινές · ", "↔") for label in shifts.overlapping)
+        return f"<span class='gantt-shift-strip' aria-hidden='true'>{own}{same}{common}</span>"
 
     def _staff_preview_html(full_name, day_label, shifts):
         projects = []
@@ -508,6 +526,27 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           box-sizing:border-box; padding:0 3px; line-height:1.15;
           pointer-events:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
           overflow-wrap:anywhere;
+      }
+      .mygantt-bar[data-gantt-shifts] { container:gantt-shift-bar / inline-size; }
+      .gantt-shift-strip {
+          display:flex; flex:0 0 auto; align-items:center; justify-content:safe center; gap:2px;
+          max-width:100%; overflow:hidden; white-space:nowrap; margin-bottom:1px;
+      }
+      .gantt-shift-badge, .gantt-shift-marker {
+          display:inline-flex; flex:0 0 auto; align-items:center; padding:1px 3px; border-radius:3px;
+          font:750 9px/1.1 var(--staff-ui-font, system-ui, sans-serif);
+          background:#f1f5f9; color:#1e293b;
+      }
+      .gantt-shift-badge[data-kind='Πρωινή'] { background:#fff0c2; color:#633800; }
+      .gantt-shift-badge[data-kind='Μεσημεριανή'] { background:#d0f0eb; color:#134e4a; }
+      .gantt-shift-badge[data-kind='Βραδινή'] { background:#e5e9ff; color:#312e81; }
+      .gantt-shift-compact { display:none; }
+      @container gantt-shift-bar (max-width: 154px) {
+          .gantt-shift-full { display:none; }
+          .gantt-shift-compact { display:inline; }
+      }
+      @container gantt-shift-bar (max-width: 52px) {
+          .gantt-shift-badge, .gantt-shift-marker { padding-inline:1px; }
       }
       .gantt-handoff-source {
           --gantt-name-color:#f3e8ff; color:var(--gantt-name-color);
@@ -1140,7 +1179,11 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                     f"<span class='gantt-company-logo' data-company='{company}' role='img' "
                     f"aria-label='{html_utils.escape(company_name, quote=True)}'></span>"
                 )
-            tooltip = html_utils.escape(base_text_plain, quote=True)
+            shifts = (shift_details or {}).get(g["Key"])
+            tooltip_text = base_text_plain
+            if shifts:
+                tooltip_text += " | " + " | ".join(f"{label} · {value}" for label, value in shifts.preview)
+            tooltip = html_utils.escape(tooltip_text, quote=True)
             project_copy_attr = html_utils.escape(str(g["Project"]), quote=True)
             full_bar_copy_attr = html_utils.escape(base_text_plain, quote=True)
 
@@ -1249,14 +1292,15 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 )
 
             content_class = "gantt-bar-content gantt-bar-handoffs" if handoffs else "gantt-bar-content"
+            shift_attr = " data-gantt-shifts" if shifts else ""
             html += (
-                f"<a href='javascript:void(0);' id='{safe_id}' draggable='false' class='mygantt-bar' aria-keyshortcuts='Shift+F10'{focus_attr}{drop_attr}{stacked_attr}{transfer_attr} "
+                f"<a href='javascript:void(0);' id='{safe_id}' draggable='false' class='mygantt-bar' aria-keyshortcuts='Shift+F10'{focus_attr}{drop_attr}{stacked_attr}{transfer_attr}{shift_attr} "
                 f"style='position: absolute; left: {left_pct}%; width: {width_pct}%; top: {top_px}px; height: {BAR_HEIGHT_PX}px; "
                 f"background-color: {bg_color}; border: {bar_border}; border-radius: 6px; "
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
                 f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
                 f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' aria-label='{tooltip}' title='{tooltip}'>"
-                f"{company_logo}<div class='{content_class}'>{base_text}</div>"
+                f"{company_logo}<div class='{content_class}'>{_shift_strip(shifts)}{base_text}</div>"
                 f"{actions}{preview_html}</a>"
             )
 
