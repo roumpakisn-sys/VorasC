@@ -109,7 +109,10 @@ class ActualHoursTests(unittest.TestCase):
         self.assertEqual(rows[1]['notes'], 'Παρατήρηση Β')
 
     def test_employee_project_summary_groups_series_after_the_existing_hours_calculation(self):
-        import pandas as pd
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("Pandas is required for the employee hours report")
 
         morning = dict(self.row, recurring_id="m", projectId="p1", startTime="06:00", endTime="09:00",
                        notes=hours.combine_notes("Ίδιες οδηγίες", 2.5))
