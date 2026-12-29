@@ -25,7 +25,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                      *, focused_key=None, scroll_to_focus=False, staff_drag_token=None, email_menu=False,
                      time_drag_token=None, time_drag_data=None, bar_click_events=False, history_menu=False, dee_menu=False,
                      delete_menu=False, day_notes_html=None, stadium_absences=(), linked_menu=False,
-                     daily_availability=False):
+                     daily_availability=False, shift_details=None):
     import gantt_bar_delete
     import gantt_daily_availability
     import gantt_dee
@@ -47,6 +47,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             schedule += f" · Προσέλευση {group['ArrivalTime']}"
 
         details = [
+            *((shift_details or {}).get(group.get("Key"), ())),
             ("Προσωπικό", ", ".join(employee_names) or "Χωρίς προσωπικό"),
             ("Επόπτης", (group.get("SupportRoles") or {}).get("supervisor")),
             ("Κατάσταση", status),

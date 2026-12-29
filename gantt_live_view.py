@@ -23,6 +23,7 @@ import gantt_staff_transfer
 import gantt_time_drag
 import maintenance
 import placement_confirmation
+import recurring_shift_details
 import stadium_tracking
 import utils
 from gantt_helpers import assignment_color
@@ -130,6 +131,10 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         absences = stadium_absences(start_of_week)
         day_notes = gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None
         drag_data = gantt_time_drag.drag_metadata(visible_groups, state.assignments) if time_drag_token else None
+        shift_details = recurring_shift_details.bar_preview_details(
+            visible_groups, state.get("assignments_by_date", {}), start_of_week, state.get("recurring_patterns", ()),
+            state.get("proj_map", {}),
+        )
 
         def chart_html(focused, *, scroll_to_focus=False):
             return gantt_html.build_html_gantt(
@@ -140,6 +145,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
                 stadium_absences=absences, day_notes_html=day_notes, linked_menu=linked_visits and delete_menu,
                 staff_drag_token=staff_drag_token, time_drag_token=time_drag_token, time_drag_data=drag_data,
                 daily_availability=daily_availability,
+                shift_details=shift_details,
             )
 
         def transfer_focus():
