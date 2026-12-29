@@ -42,6 +42,7 @@ class PostgresTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         cls.db.execute((root / 'sql/employee_availability_rules.sql').read_text())
         cls.db.execute((root / 'sql/atomic_assignment_changes.sql').read_text())
+        cls.db.execute((root / 'sql/recurring_common_project_link.sql').read_text())
         cls.db.execute((root / 'sql/save_gantt_daily_availability.sql').read_text())
         cls.db.execute((root / 'sql/rename_project.sql').read_text())
         cls.db.execute((root / 'sql/reassign_periodic_project.sql').read_text())
@@ -154,6 +155,22 @@ class PostgresTests(unittest.TestCase):
         self.db.execute("""insert into recurring_patterns values
             ('series', 'p', 'Εβδομαδιαία', '', '2026-11-12')""")
         return self.db.execute("select to_jsonb(p) from recurring_patterns p where id='series'").fetchone()[0]
+
+    def test_recurring_common_project_link_is_only_presentation_metadata(self):
+        pattern = self.recurring_pattern()
+        self.db.execute("update assignments set recurring_id='series' where id='a'")
+        before = self.expected()
+        context = self.context()
+        column = Path(__file__).resolve().parents[1] / "sql/recurring_common_project_link.sql"
+        self.db.execute(column.read_text())
+        link = {"name": "ALTER LIFE ΤΣΙΜΙΣΚΗ", "shift": "Πρωινή", "source_project_id": "p"}
+        changed = self.db.execute(
+            "update recurring_patterns set common_project_link=%s::jsonb where id='series' returning to_jsonb(recurring_patterns)",
+            (json.dumps(link),),
+        ).fetchone()[0]
+        self.assertEqual(changed, dict(pattern, common_project_link=link))
+        self.assertEqual(self.expected(), before)
+        self.assertEqual(self.context(), context)
 
     def extend(self, pattern, latest, rows, context=None, request=None, db=None):
         return (db or self.db).execute(

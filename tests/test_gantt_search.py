@@ -33,3 +33,28 @@ class GanttSearchTests(unittest.TestCase):
                   'matched-bar': {'Date': day, 'AssignmentIds': ['c', 'b']}}
         self.assertEqual(find_search_bar(groups, target), 'matched-bar')
         self.assertIsNone(find_search_bar(groups, (day, 'd')))
+
+    def test_common_project_search_combines_only_linked_series_and_keeps_bar_ids(self):
+        day = date(2026, 11, 25)
+        row = dict(employeeId="e", startTime="08:00", endTime="10:00")
+        assignments = {day: [
+            dict(row, id="morning", projectId="p1", recurring_id="series1"),
+            dict(row, id="evening", projectId="p2", recurring_id="series2", startTime="21:00", endTime="23:00"),
+            dict(row, id="manual", projectId="p1"),
+            dict(row, id="moved", projectId="p3", recurring_id="series1"),
+        ]}
+        projects = {"p1": {"name": "Παλιά πρωινή ονομασία"}, "p2": {"name": "Παλιά βραδινή ονομασία"},
+                    "p3": {"name": "Άλλο έργο"}}
+        employees = {"e": {"name": "Άννα"}}
+        patterns = [
+            dict(id=series, common_project_link=dict(name="ALTER LIFE ΤΣΙΜΙΣΚΗ", shift=shift, source_project_id=pid))
+            for series, shift, pid in (("series1", "Πρωινή", "p1"), ("series2", "Βραδινή", "p2"))
+        ]
+        matches = find_placements(assignments, projects, employees, "alter τσιμισκη", recurring_patterns=patterns)
+        self.assertEqual([ident for _, ident, _ in matches], ["morning", "evening"])
+        self.assertIn("ALTER LIFE ΤΣΙΜΙΣΚΗ · Βραδινή", matches[1][2])
+        one_shift = find_placements(assignments, projects, employees, "τσιμισκη βραδινη αννα",
+                                    recurring_patterns=patterns)
+        self.assertEqual([ident for _, ident, _ in one_shift], ["evening"])
+        old_query = find_placements(assignments, projects, employees, "παλια πρωινη", recurring_patterns=patterns)
+        self.assertCountEqual([ident for _, ident, _ in old_query], ["morning", "manual"])

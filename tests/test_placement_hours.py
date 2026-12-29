@@ -108,6 +108,34 @@ class ActualHoursTests(unittest.TestCase):
         self.assertEqual(result[1]['actual_hours'], 0)
         self.assertEqual(rows[1]['notes'], 'Παρατήρηση Β')
 
+    def test_employee_project_summary_groups_series_after_the_existing_hours_calculation(self):
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("Pandas is required for the employee hours report")
+
+        morning = dict(self.row, recurring_id="m", projectId="p1", startTime="06:00", endTime="09:00",
+                       notes=hours.combine_notes("Ίδιες οδηγίες", 2.5))
+        evening = dict(self.row, id="late", recurring_id="v", projectId="p2", startTime="21:00", endTime="01:00")
+        series = [
+            dict(id="m", common_project_link=dict(name="ALTER LIFE ΤΣΙΜΙΣΚΗ", shift="Πρωινή", source_project_id="p1")),
+            dict(id="v", common_project_link=dict(name="Alter Life Τσιμισκή", shift="Βραδινή", source_project_id="p2")),
+        ]
+        projects = {"p1": "Αρχικό πρωινό", "p2": "Αρχικό βραδινό"}
+        env = get_source_functions(ROOT / 'pages/6_Employee_Hours.py',
+            ('_get_employee_assignments', '_project_summary', '_format_hours'), {
+                'st': SimpleNamespace(session_state=dict(
+                    assignments=[morning, dict(morning, id="legacy-duplicate"), evening], recurring_patterns=series,
+                )),
+                '_safe_date': date.fromisoformat, '_project_name': projects.__getitem__, 'pd': pd,
+            })
+        shifts = hours.combine_duplicate_shifts(env['_get_employee_assignments']('e'))
+        self.assertEqual([row["project"] for row in shifts], ["Αρχικό πρωινό", "Αρχικό βραδινό"])
+        self.assertEqual([row["hours"] for row in shifts], [2.5, 4])
+        self.assertEqual(env['_project_summary'](shifts).to_dict("records"), [
+            {"Έργο": "ALTER LIFE ΤΣΙΜΙΣΚΗ", "Σύνολο Ωρών": "6.50", "Αριθμός Βαρδιών": 2},
+        ])
+
     def test_employee_report_does_not_choose_between_conflicting_actual_hours(self):
         scheduled = dict(date=date(2026, 11, 16), project_id='p', start='08:00', end='10:00',
                          hours=2, actual_hours=None, notes='', arrival='')

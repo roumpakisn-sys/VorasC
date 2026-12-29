@@ -115,6 +115,9 @@ def _get_employee_assignments(employee_id):
     import placement_confirmation
     import placement_hours
     import periodic_visits
+    from recurring_project_links import index_links
+
+    links = index_links(st.session_state.get("recurring_patterns", ()))
     rows = []
 
     for assignment in st.session_state.get("assignments", []):
@@ -136,6 +139,8 @@ def _get_employee_assignments(employee_id):
             continue
 
         row["project"] = _project_name(row["project_id"])
+        if linked := links.get((assignment.get("recurring_id"), row["project_id"])):
+            row["report_project"] = linked[0]
         row["hours"] = round(row["hours"], 2)
         row["notes"] = placement_confirmation.split_notes(
             periodic_visits.split_notes(row["notes"])[0]
@@ -188,7 +193,7 @@ def _project_summary(rows):
     if not rows:
         return pd.DataFrame(columns=["Έργο", "Σύνολο Ωρών", "Αριθμός Βαρδιών"])
 
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame([dict(row, project=row.get("report_project") or row["project"]) for row in rows])
     summary = (
         df.groupby("project", as_index=False)
         .agg(
