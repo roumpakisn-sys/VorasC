@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from availability_rules import matches, rule_window
 import gantt_daily_availability as daily
 from gantt_engine import generate_gantt_chart
+from placement_details import combine_notes
 from recurring_shift_details import bar_shift_details
 from test_regression_smoke import get_source_functions
 
@@ -38,18 +39,20 @@ if show_badges:
     state.projects = [dict(id=pid, name=f"Έργο {index}") for index, pid in enumerate(("p", "q", "r"), 1)]
     state.projects.append(dict(id="manual", name="Έργο ΠΡΩΙΝΟ"))
     scheduled = [
-        ("morning1", "p", week, "08:00", "12:00", "Πρωινή"),
-        ("morning2", "q", week, "08:00", "12:00", "Πρωινή"),
-        ("noon", "r", week, "11:00", "14:00", "Μεσημεριανή"),
-        ("short", "p", week + timedelta(days=1), "19:00", "19:15", "Βραδινή"),
-        ("manual", "manual", week, "08:00", "11:00", None),
+        ("morning1", "p", week, "08:00", "12:00", "Πρωινή", "Τούμπα"),
+        ("morning2", "q", week, "08:00", "12:00", "Πρωινή", "Τούμπα"),
+        ("noon", "r", week, "11:00", "14:00", "Μεσημεριανή", "Τούμπα"),
+        ("other-site", "p", week, "08:00", "12:00", "Πρωινή", "Γιαννιτσών"),
+        ("short", "p", week + timedelta(days=1), "19:00", "19:15", "Βραδινή", "Τούμπα"),
+        ("manual", "manual", week, "08:00", "11:00", None, ""),
     ]
     state.assignments = [dict(id=ident, employeeId="worker", projectId=pid, recurring_id=ident,
-                              date=day.isoformat(), startTime=start, endTime=end)
-                         for ident, pid, day, start, end, _ in scheduled]
+                              date=day.isoformat(), startTime=start, endTime=end,
+                              notes=combine_notes("", {"address": address}))
+                         for ident, pid, day, start, end, _, address in scheduled]
     patterns = [dict(id=ident, projectId=pid,
                      common_project_link=dict(name="Κοινό δοκιμής", shift=kind, source_project_id=f"original-{pid}"))
-                for ident, pid, _, _, _, kind in scheduled if kind]
+                for ident, pid, _, _, _, kind, _ in scheduled if kind]
 
 
 def rpc(name, params):

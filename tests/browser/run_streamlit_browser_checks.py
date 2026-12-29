@@ -651,6 +651,12 @@ def check_gantt_shift_badges(browser, url):
         lead = frame.locator("#bar-morning1 .gantt-shift-strip")
         expect(lead.get_by_text("Πρωινή 1", exact=True)).to_be_visible(timeout=20000)
         expect(lead.get_by_text("Ίδιο · Πρωινή 2", exact=True)).to_be_visible()
+        other_site = frame.locator("#bar-other-site")
+        expect(other_site.locator(".gantt-shift-strip").get_by_text("Πρωινή", exact=True)).to_be_visible()
+        expect(other_site.locator(".gantt-shift-strip")).not_to_contain_text("Ίδιο")
+        assert other_site.locator(".gantt-preview-template").evaluate(
+            """preview => [...preview.content.querySelectorAll('dt')].map(term => term.textContent)"""
+        ) == ["Κοινό έργο", "Διεύθυνση", "Βάρδια", "Προσωπικό"]
         expect(lead).not_to_contain_text("Κοινές")
         expect(lead).not_to_contain_text("Μεσημεριανή")
         assert lead.evaluate("""strip => Math.abs(strip.firstElementChild.getBoundingClientRect().left

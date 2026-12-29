@@ -3,6 +3,8 @@
 import re
 import unicodedata
 
+import placement_details
+
 
 FIELD = "common_project_link"
 SHIFTS = ("Πρωινή", "Μεσημεριανή", "Βραδινή")
@@ -24,6 +26,11 @@ def _name_key(value):
     folded = "".join(char for char in unicodedata.normalize("NFKD", _name(value).casefold())
                      if not unicodedata.combining(char))
     return re.sub(r"\s*-\s*", "-", folded.translate(DASHES))
+
+
+def site_key(address, project_id):
+    normalized = " ".join(_name_key(address).replace(",", " ").split())
+    return ("address", normalized) if normalized else ("project", project_id)
 
 
 def series_link(pattern):
@@ -99,6 +106,13 @@ def render(pattern, revision):
     if notice:
         st.success(notice)
     with st.expander("Σύνδεση με κοινό έργο"):
+        _, details = placement_details.split_notes(pattern.get("notes"))
+        address = details["address"]
+        if address:
+            st.text(f"Διεύθυνση εγκατάστασης · {address}")
+        st.caption("Οι βάρδιες του κοινού έργου συγκρίνονται ανά διεύθυνση. "
+                   "Για σειρές της ίδιας εγκατάστασης, χρησιμοποίησε την ίδια διεύθυνση στο πεδίο παρακάτω. "
+                   "Με κενή διεύθυνση, η σύγκριση περιορίζεται στην ίδια καρτέλα έργου.")
         with st.form(f"{prefix}_{pattern.get('updated_at')}", enter_to_submit=False):
             name = st.selectbox(
                 "Κοινό έργο", names, index=index, accept_new_options=True,
