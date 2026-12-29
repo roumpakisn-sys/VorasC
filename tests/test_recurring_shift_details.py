@@ -66,10 +66,9 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         visible = previews["visible"]
         self.assertEqual(dict(visible.preview), {
             "Κοινό έργο": NAME, "Βάρδια": "Πρωινή 1", "Ίδιο ωράριο": "Πρωινή 2 · 08:00–11:00 · Δεύτερη ομάδα",
-            "Επικαλυπτόμενες βάρδιες": "Μεσημεριανή · 10:00–14:00 · Μεσημέρι (κοινές ώρες 10:00–11:00)",
+            "Επικαλυπτόμενες βάρδιες": "Μεσημεριανή · 10:00–14:00 · Μεσημέρι (επικάλυψη 10:00–11:00)",
         })
         self.assertEqual([label.text for label in visible.same], ["Πρωινή 2"])
-        self.assertEqual([label.text for label in visible.overlapping], ["Μεσημεριανή"])
         self.assertEqual(dict(previews["cancelled"].preview), {"Κοινό έργο": NAME, "Βάρδια": "Πρωινή"})
 
     def test_overnight_overlap_across_the_start_and_end_of_the_week(self):
@@ -86,8 +85,8 @@ class RecurringShiftDetailsTests(unittest.TestCase):
                   "sun": {"Date": sunday, "AssignmentIds": ["sunday"]}}
         details = bar_shift_details(groups, assignments, DAY,
                                     [pattern("early", "m"), pattern("night", "n", "Βραδινή")], {})
-        self.assertIn("κοινές ώρες 01:00–02:00", dict(details["mon"].preview)["Επικαλυπτόμενες βάρδιες"])
-        self.assertIn("κοινές ώρες 23/11 00:30–23/11 01:00",
+        self.assertIn("επικάλυψη 01:00–02:00", dict(details["mon"].preview)["Επικαλυπτόμενες βάρδιες"])
+        self.assertIn("επικάλυψη 23/11 00:30–23/11 01:00",
                       dict(details["sun"].preview)["Επικαλυπτόμενες βάρδιες"])
 
     def test_old_titles_without_a_link_have_no_shift_info(self):
@@ -118,8 +117,9 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         self.assertEqual(set(details), {"previous", "morning1", "morning2"})
         self.assertEqual(details["previous"].own[0].text, "Πρωινή")
         for current, other in (("morning1", "Πρωινή 2"), ("morning2", "Πρωινή 1")):
-            self.assertEqual(details[current].overlapping[0].text, other)
-            self.assertIn("κοινές ώρες 07:00–10:00", dict(details[current].preview)["Επικαλυπτόμενες βάρδιες"])
+            preview = dict(details[current].preview)["Επικαλυπτόμενες βάρδιες"]
+            self.assertIn(other, preview)
+            self.assertIn("επικάλυψη 07:00–10:00", preview)
 
     def test_common_project_choices_deduplicate_spellings_and_known_shift_variants(self):
         projects = [
@@ -155,9 +155,15 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         original_styles = re.findall(attrs, original)
         self.assertEqual(len(original_styles), 1)
         self.assertEqual(original_styles, re.findall(attrs, linked))
-        strip, = re.findall(r"<div class='gantt-bar-content'>(.*?)<template class='gantt-action-options'>", linked)
+        markup = r"<div class='gantt-bar-content'>(.*?)</div>(.*?)<template class='gantt-action-options'>"
+        (body, original_strip), = re.findall(markup, original)
+        (linked_body, strip), = re.findall(markup, linked)
+        self.assertEqual(linked_body, body)
+        self.assertEqual(original_strip, "")
         self.assertIn("gantt-shift-strip", strip)
         self.assertIn("Πρωινή 1", strip)
         self.assertIn("Ίδιο · Πρωινή 2", strip)
-        self.assertIn("Κοινές · Μεσημεριανή", strip)
+        self.assertNotIn("Κοινές", strip)
+        self.assertNotIn("Μεσημεριανή", strip)
         self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Βάρδια</dt><dd>Πρωινή 1</dd>", linked)
+        self.assertIn("(επικάλυψη 10:00–11:00)", linked)

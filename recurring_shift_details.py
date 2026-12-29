@@ -33,7 +33,6 @@ class ShiftLabel:
 class BarShiftDetails:
     own: list[ShiftLabel]
     same: list[ShiftLabel]
-    overlapping: list[ShiftLabel]
     same_inside: bool
     preview: list[tuple[str, str]]
 
@@ -101,7 +100,7 @@ def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
                 by_project[shift.common_project].add(shift)
         if not by_project:
             continue
-        rows, own, same, overlapping = [], [], [], []
+        rows, own, same = [], [], []
         same_inside = False
         day = group["Date"]
         for name, members in by_project.items():
@@ -128,11 +127,10 @@ def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
                 else:
                     common = {(max(s.start, other.start), min(s.end, other.end)) for s in coinciding}
                     common_times = ", ".join(_span(start, end, day) for start, end in sorted(common))
-                    partial.append(f"{label} (κοινές ώρες {common_times})")
-                    overlapping.append(shift_label)
+                    partial.append(f"{label} (επικάλυψη {common_times})")
             if same_hours:
                 rows.append(("Ίδιο ωράριο", _with_counts(same_hours, " | ")))
             if partial:
                 rows.append(("Επικαλυπτόμενες βάρδιες", _with_counts(partial, " | ")))
-        details[key] = BarShiftDetails(own, same, overlapping, same_inside, rows)
+        details[key] = BarShiftDetails(own, same, same_inside, rows)
     return details
