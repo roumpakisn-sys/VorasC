@@ -90,16 +90,36 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         self.assertIn("κοινές ώρες 23/11 00:30–23/11 01:00",
                       dict(details["sun"].preview)["Επικαλυπτόμενες βάρδιες"])
 
-    def test_old_titles_supply_a_shift_only_when_unambiguous(self):
+    def test_old_titles_without_a_link_have_no_shift_info(self):
         examples = {"m": f"{NAME} ΠΡΩΙΝΟ", "a": f"{NAME} ΜΕΣΗΜΕΡΙ", "e": f"{NAME} ΒΡΑΔΥΝΟ 2",
                     "ambiguous": f"{NAME} ΠΡΩΙΝΟ ΚΑΙ ΒΡΑΔΥ"}
         rows = [shift(pid, "series", pid, "09:00", "11:00") for pid in examples]
         groups = {pid: {"Date": DAY, "AssignmentIds": [pid]} for pid in examples}
-        details = bar_shift_details(groups, {DAY: rows}, DAY, (),
+        details = bar_shift_details(groups, {DAY: rows}, DAY, [pattern("other-series", "m")],
                                     {pid: {"name": title} for pid, title in examples.items()})
-        self.assertEqual({pid: info.own[0].kind for pid, info in details.items()},
-                         {"m": "Πρωινή", "a": "Μεσημεριανή", "e": "Βραδινή"})
-        self.assertTrue(all(not info.same for info in details.values()))
+        self.assertEqual(details, {})
+
+    def test_explicit_morning_links_follow_the_current_project_of_each_series(self):
+        previous = DAY - timedelta(days=1)
+        assignments = {
+            previous: [shift("previous", "m1", "old1", "06:00", "10:00", day=previous)],
+            DAY: [
+                shift("morning1", "m1", "current", "06:00", "10:00"),
+                shift("morning2", "m2", "current", "07:00", "11:00"),
+                shift("manual", None, "current", "08:00", "11:00"),
+                shift("other", "m1", "unrelated", "06:00", "10:00"),
+            ],
+        }
+        groups = {row["id"]: {"Date": row["date"], "AssignmentIds": [row["id"]]}
+                  for rows in assignments.values() for row in rows}
+        patterns = [dict(pattern("m1", "old1", name="ALTERLIFE"), projectId="current"),
+                    dict(pattern("m2", "old2", name="ALTERLIFE"), projectId="current")]
+        details = bar_shift_details(groups, assignments, DAY, patterns, {"current": {"name": "ALTER LIFE"}})
+        self.assertEqual(set(details), {"previous", "morning1", "morning2"})
+        self.assertEqual(details["previous"].own[0].text, "Πρωινή")
+        for current, other in (("morning1", "Πρωινή 2"), ("morning2", "Πρωινή 1")):
+            self.assertEqual(details[current].overlapping[0].text, other)
+            self.assertIn("κοινές ώρες 07:00–10:00", dict(details[current].preview)["Επικαλυπτόμενες βάρδιες"])
 
     def test_common_project_choices_deduplicate_spellings_and_known_shift_variants(self):
         projects = [

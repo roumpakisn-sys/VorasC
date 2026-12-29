@@ -655,7 +655,10 @@ def check_gantt_shift_badges(browser, url):
         short = frame.locator("#bar-short .gantt-shift-strip")
         expect(short.get_by_text("Β", exact=True)).to_be_visible()
         expect(short.get_by_text("Βραδινή", exact=True)).to_be_hidden()
-        print("PASS Gantt shift and overlap labels appear inside the bar, with compact text on narrow bars")
+        manual = frame.locator("#bar-manual")
+        expect(manual).to_contain_text("ΕΡΓΟ ΠΡΩΙΝΟ", ignore_case=True)
+        expect(manual.locator(".gantt-shift-strip")).to_have_count(0)
+        print("PASS Gantt badges follow linked series to the current project and stay hidden for unlinked bars")
     finally:
         page.close()
 
