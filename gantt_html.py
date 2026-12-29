@@ -68,23 +68,32 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             f"<dl>{rows}</dl></template>"
         )
 
+    shift_icons = {
+        "Πρωινή": ("<path d='M6.8 15a5.2 5.2 0 0 1 10.4 0z'/>"
+                   "<path d='M3 15h18M7 19h10M12 3.5v3M4.6 7.3l2.1 2.1m12.7-2.1-2.1 2.1'/>"),
+        "Μεσημεριανή": ("<circle cx='12' cy='12' r='4.3'/>"
+                        "<path d='M12 2.8v2.5m0 13.4v2.5M2.8 12h2.5m13.4 0h2.5"
+                        "M5.5 5.5l1.8 1.8m9.4 9.4 1.8 1.8m0-13-1.8 1.8m-9.4 9.4-1.8 1.8'/>"),
+        "Βραδινή": ("<path d='M12.6 3.4a7 7 0 0 0 8 10.4 8.7 8.7 0 1 1-8-10.4z'/>"
+                    "<path d='M18.5 3.7v5.2m-2.6-2.6h5.2'/>"),
+    }
+
     def _shift_strip(shifts):
         if not shifts:
             return ""
 
-        def badge(label, prefix=""):
-            compact = label.compact
-            if label.kind == "Μεσημεριανή" and not prefix:
-                compact = "Μεσημ." + label.text[len(label.kind):]
+        def badge(label, same=False):
+            number = str(label.number) if label.number is not None else ""
+            note = f"={number}" if same else number
+            note_html = f"<span class='gantt-shift-note'>{note}</span>" if note else ""
             return (f"<span class='gantt-shift-badge' data-kind='{html_utils.escape(label.kind, quote=True)}'>"
-                    f"<span class='gantt-shift-full'>{html_utils.escape(prefix + label.text)}</span>"
-                    f"<span class='gantt-shift-compact'>{html_utils.escape(prefix + compact)}</span>"
-                    "</span>")
+                    f"<span class='gantt-shift-icon'><svg viewBox='0 0 24 24' focusable='false'>"
+                    f"{shift_icons[label.kind]}</svg></span>{note_html}</span>")
 
         own = "".join(badge(label) for label in shifts.own)
         if shifts.same_inside:
-            own += "<span class='gantt-shift-marker' title='Ίδιο ωράριο'>=</span>"
-        same = "".join(badge(label, "=") for label in shifts.same)
+            own += "<span class='gantt-shift-note'>=</span>"
+        same = "".join(badge(label, same=True) for label in shifts.same)
         kind = html_utils.escape(shifts.own[0].kind, quote=True)
         return (f"<span class='gantt-shift-strip' data-position='edge' aria-hidden='true'>"
                 f"{own}{same}<span class='gantt-shift-edge' data-kind='{kind}'></span></span>")
@@ -532,35 +541,45 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           overflow-wrap:anywhere;
       }
       .gantt-shift-strip {
-          position:absolute; inset-block:1px; inset-inline-start:var(--gantt-shift-left, 5px);
-          block-size:max-content; max-block-size:calc(100% - 2px); margin-block:auto;
+          --gantt-shift-size:26px;
+          position:absolute; inset-block-start:2px; inset-inline-start:var(--gantt-shift-left, 5px);
           max-inline-size:calc(100% - var(--gantt-shift-left, 5px) - 2px);
           display:flex; align-items:center; gap:2px; overflow:hidden; white-space:nowrap;
           pointer-events:none; z-index:1;
       }
-      .gantt-shift-strip[data-position='top'] { inset-block-end:auto; }
-      .gantt-shift-strip[data-position='bottom'] { inset-block-start:auto; }
       .gantt-shift-strip[data-position='edge'] {
-          inset-block:0; inset-inline-start:0; inline-size:3px; block-size:auto; max-block-size:none;
+          inset-block:0; inset-inline-start:0; inline-size:3px;
       }
-      .gantt-shift-edge, .gantt-shift-strip[data-position='edge'] :is(.gantt-shift-badge, .gantt-shift-marker) {
+      .gantt-shift-edge, .gantt-shift-strip[data-position='edge'] > :not(.gantt-shift-edge),
+      .gantt-shift-strip[data-primary-only] > :is(.gantt-shift-badge, .gantt-shift-note):not(:first-child) {
           display:none;
       }
       .gantt-shift-strip[data-position='edge'] .gantt-shift-edge {
-          display:block; inline-size:100%; block-size:100%;
+          display:block; inline-size:100%; block-size:100%; background:var(--gantt-shift-ink);
       }
-      .gantt-shift-badge, .gantt-shift-marker {
-          display:block; flex:0 0 auto; padding:1px 2px; border-radius:3px;
-          writing-mode:vertical-rl; text-orientation:sideways;
-          font:750 8px/1.1 var(--staff-ui-font, system-ui, sans-serif);
-          background:#f1f5f9; color:#1e293b;
+      .gantt-shift-badge { display:flex; flex:0 0 auto; align-items:center; gap:2px; }
+      .gantt-shift-icon {
+          box-sizing:border-box; display:grid; place-items:center;
+          inline-size:var(--gantt-shift-size); block-size:var(--gantt-shift-size);
+          border:1px solid color-mix(in srgb, var(--gantt-shift-ink) 60%, var(--gantt-surface, #fff));
+          border-radius:50%; color:var(--gantt-shift-ink); background:var(--gantt-surface, #fff);
       }
-      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Πρωινή'] { background:#fff0c2; color:#633800; }
-      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Μεσημεριανή'] { background:#d0f0eb; color:#134e4a; }
-      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Βραδινή'] { background:#e5e9ff; color:#312e81; }
-      .gantt-shift-compact { display:none; }
-      .gantt-shift-badge[data-compact] .gantt-shift-full { display:none; }
-      .gantt-shift-badge[data-compact] .gantt-shift-compact { display:inline; }
+      .gantt-shift-icon svg {
+          inline-size:76%; block-size:76%; display:block;
+          fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round;
+      }
+      .gantt-shift-note {
+          flex:none; padding:1px 3px; border-radius:4px;
+          color:var(--gantt-shift-ink, var(--gantt-text, #334155));
+          background:var(--gantt-surface, #fff);
+          font:750 9px/1.1 var(--staff-ui-font, system-ui, sans-serif);
+      }
+      .gantt-shift-strip [data-kind='Πρωινή'] { --gantt-shift-ink:#985008; }
+      .gantt-shift-strip [data-kind='Μεσημεριανή'] { --gantt-shift-ink:#006063; }
+      .gantt-shift-strip [data-kind='Βραδινή'] { --gantt-shift-ink:#4e40a5; }
+      :root[data-staff-theme='dark'] .gantt-shift-strip [data-kind='Πρωινή'] { --gantt-shift-ink:#ffd48d; }
+      :root[data-staff-theme='dark'] .gantt-shift-strip [data-kind='Μεσημεριανή'] { --gantt-shift-ink:#92e8de; }
+      :root[data-staff-theme='dark'] .gantt-shift-strip [data-kind='Βραδινή'] { --gantt-shift-ink:#d0c3ff; }
       .gantt-handoff-source {
           --gantt-name-color:#f3e8ff; color:var(--gantt-name-color);
           background:#4c1d95; border-radius:2px; pointer-events:auto;
@@ -2304,28 +2323,23 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           var roster = content.querySelector('.gantt-transfer-roster');
           if (roster) occupied.push(roster.getBoundingClientRect());
 
-          function fits(position) {
-            strip.dataset.position = position;
+          function fits(size) {
+            strip.style.setProperty('--gantt-shift-size', size + 'px');
             var badge = strip.getBoundingClientRect();
             return badge.width > 0 && badge.height > 0 && strip.scrollWidth <= strip.clientWidth + 1
-              && strip.scrollHeight <= strip.clientHeight + 1
+              && badge.bottom <= bounds.bottom - bar.clientTop
               && !occupied.some(function (rect) {
                 return rect.left < badge.right + 1 && rect.right > badge.left - 1
                   && rect.top < badge.bottom && rect.bottom > badge.top;
               });
           }
 
-          strip.dataset.position = 'center';
-          var badges = strip.querySelectorAll('.gantt-shift-badge');
-          badges.forEach(function (badge) {
-            badge.removeAttribute('data-compact');
-            if (badge.getBoundingClientRect().height > strip.clientHeight + 1) {
-              badge.setAttribute('data-compact', '');
-            }
-          });
-          if (fits('center') || fits('top') || fits('bottom')) return;
-          badges.forEach(function (badge) { badge.setAttribute('data-compact', ''); });
-          if (!fits('center') && !fits('top') && !fits('bottom')) strip.dataset.position = 'edge';
+          var sizes = [26, 20, 16, 12];
+          strip.dataset.position = 'top';
+          strip.removeAttribute('data-primary-only');
+          if (sizes.some(fits)) return;
+          strip.setAttribute('data-primary-only', '');
+          if (!sizes.some(fits)) strip.dataset.position = 'edge';
         });
       }
 

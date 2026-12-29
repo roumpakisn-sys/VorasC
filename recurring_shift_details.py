@@ -9,9 +9,6 @@ from assignment_policy import interval
 from recurring_project_links import index_links, site_key
 
 
-SHORT_LABELS = {"Πρωινή": "Π", "Μεσημεριανή": "Μ", "Βραδινή": "Β"}
-
-
 @dataclass(frozen=True)
 class Shift:
     series_id: str
@@ -33,7 +30,7 @@ class Shift:
 class ShiftLabel:
     kind: str
     text: str
-    compact: str
+    number: int | None = None
 
 
 @dataclass
@@ -100,12 +97,11 @@ def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
             by_kind[shift.start.date(), shift.kind].append(shift)
         for (_, kind), matching in by_kind.items():
             for index, shift in enumerate(matching, start=1):
-                numbered = len(matching) > 1
-                labels[shift] = ShiftLabel(kind, f"{kind} {index}" if numbered else kind,
-                                           f"{SHORT_LABELS[kind]}{index}" if numbered else SHORT_LABELS[kind])
+                number = index if len(matching) > 1 else None
+                labels[shift] = ShiftLabel(kind, f"{kind} {number}" if number else kind, number)
 
     def label_for(shift):
-        return labels.get(shift) or ShiftLabel(shift.kind, shift.kind, SHORT_LABELS[shift.kind])
+        return labels.get(shift) or ShiftLabel(shift.kind, shift.kind)
 
     details = {}
     for key, group in groups.items():

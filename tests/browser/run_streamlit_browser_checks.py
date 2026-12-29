@@ -649,18 +649,28 @@ def check_gantt_shift_badges(browser, url):
         page.goto(url + "/?shift_badges=1")
         frame = page.frame_locator("iframe").first
         lead = frame.locator("#bar-morning1 .gantt-shift-strip")
-        expect(lead.get_by_text(re.compile(r"^=(Πρωινή 2|Π2)$")).filter(visible=True)).to_be_visible(timeout=20000)
-        for bar_id, kind, text in (
-            ("morning1", "Πρωινή", r"^(Πρωινή 1|Π1)$"),
-            ("noon", "Μεσημεριανή", r"^(Μεσημεριανή|Μεσημ\.)$"),
-            ("evening", "Βραδινή", r"^Βραδινή$"),
+        expect(lead.get_by_text("=2", exact=True)).to_be_visible(timeout=20000)
+        for bar_id, kind in (
+            ("morning1", "Πρωινή"),
+            ("noon", "Μεσημεριανή"),
+            ("evening", "Βραδινή"),
         ):
             badge = frame.locator(f"#bar-{bar_id} .gantt-shift-badge[data-kind='{kind}']").first
-            expect(badge.get_by_text(re.compile(text)).filter(visible=True)).to_be_visible()
-            expect(badge).to_have_css("writing-mode", "vertical-rl")
-            expect(badge).to_have_css("text-orientation", "sideways")
+            icon = badge.locator(".gantt-shift-icon")
+            expect(icon).to_be_visible()
+            expect(icon).to_have_css("border-radius", "50%")
+            expect(icon.locator("svg")).to_have_css("fill", "none")
+            assert icon.evaluate("""icon => {
+                const logo = icon.getBoundingClientRect();
+                const bar = icon.closest('.mygantt-bar').getBoundingClientRect();
+                return logo.top >= bar.top && logo.top - bar.top < 6
+                    && logo.left >= bar.left && logo.left - bar.left < 8
+                    && logo.right <= bar.right && logo.bottom <= bar.bottom
+                    && icon.querySelector('svg').getBBox().width > 0;
+            }""")
+        expect(lead.locator(".gantt-shift-icon").first).to_have_css("width", "26px")
         other_site = frame.locator("#bar-other-site")
-        expect(other_site.locator(".gantt-shift-strip").get_by_text("Πρωινή", exact=True)).to_be_visible()
+        expect(other_site.locator(".gantt-shift-icon")).to_be_visible()
         expect(other_site.locator(".gantt-shift-badge")).to_have_count(1)
         assert other_site.locator(".gantt-preview-template").evaluate(
             """preview => [...preview.content.querySelectorAll('dt')].map(term => term.textContent)"""
@@ -685,13 +695,13 @@ def check_gantt_shift_badges(browser, url):
             return JSON.stringify(withShift) === JSON.stringify(withoutShift);
         }""")
         short = frame.locator("#bar-short .gantt-shift-strip")
-        expect(short.get_by_text(re.compile(r"^(Β|Βραδινή)$")).or_(
+        expect(short.locator(".gantt-shift-icon").or_(
             short.locator(".gantt-shift-edge")
         ).filter(visible=True)).to_be_visible()
         manual = frame.locator("#bar-manual")
         expect(manual).to_contain_text("ΈΡΓΟ ΠΡΩΙΝΟ")
         expect(manual.locator(".gantt-shift-strip")).to_have_count(0)
-        print("PASS Gantt linked badges read vertically on the left and leave the bar text centered")
+        print("PASS Gantt linked shift icons sit inside the top-left corner and keep the bar text centered")
     finally:
         page.close()
 
