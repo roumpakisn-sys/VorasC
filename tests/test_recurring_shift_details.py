@@ -7,6 +7,7 @@ import re
 from types import SimpleNamespace
 import unittest
 
+from placement_details import combine_notes
 from recurring_project_links import common_project_names
 from recurring_shift_details import bar_shift_details
 from test_placement_details import chart
@@ -16,15 +17,18 @@ from test_regression_smoke import get_source_functions
 DAY = date(2026, 11, 16)
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "ALTER LIFE ΤΣΙΜΙΣΚΗ"
+ADDRESS = "Τσιμισκή 25"
 
 
-def pattern(series, project, kind="Πρωινή", name=NAME):
-    return dict(id=series, common_project_link=dict(name=name, source_project_id=project, shift=kind))
+def pattern(series, project, kind="Πρωινή", name=NAME, *, address=""):
+    return dict(id=series, notes=combine_notes("", {"address": address}),
+                common_project_link=dict(name=name, source_project_id=project, shift=kind))
 
 
-def shift(ident, series, project, start, end, *, day=DAY, cancelled=False, worker="e"):
+def shift(ident, series, project, start, end, *, day=DAY, cancelled=False, worker="e", address=""):
     return dict(id=ident, recurring_id=series, projectId=project, date=day, employeeId=worker,
-                startTime=start, endTime=end, is_cancelled=cancelled)
+                startTime=start, endTime=end, is_cancelled=cancelled,
+                notes=combine_notes("", {"address": address}))
 
 
 class RecurringShiftDetailsTests(unittest.TestCase):
@@ -57,19 +61,65 @@ class RecurringShiftDetailsTests(unittest.TestCase):
             shift("e", "m5", "e", "08:00", "11:00", cancelled=True),
             shift("f", "m6", "f", "08:00", "11:00"),
         ]
-        patterns = [pattern("m1", "a"), pattern("m2", "b"), pattern("m3", "c", "Μεσημεριανή"),
-                    pattern("m4", "d"), pattern("m5", "e"), pattern("m6", "f", name="Άλλο έργο")]
+        patterns = [pattern(f"m{i}", pid, kind, name, address=ADDRESS)
+                    for i, (pid, kind, name) in enumerate((
+                        ("a", "Πρωινή", NAME), ("b", "Πρωινή", NAME), ("c", "Μεσημεριανή", NAME),
+                        ("d", "Πρωινή", NAME), ("e", "Πρωινή", NAME), ("f", "Πρωινή", "Άλλο έργο"),
+                    ), 1)]
         groups = {"visible": {"Date": DAY, "AssignmentIds": ["a"]},
                   "cancelled": {"Date": DAY, "AssignmentIds": ["e"]}}
         previews = bar_shift_details(groups, {DAY: rows}, DAY, patterns,
                                      {"b": {"name": "Δεύτερη ομάδα"}, "c": {"name": "Μεσημέρι"}})
         visible = previews["visible"]
         self.assertEqual(dict(visible.preview), {
-            "Κοινό έργο": NAME, "Βάρδια": "Πρωινή 1", "Ίδιο ωράριο": "Πρωινή 2 · 08:00–11:00 · Δεύτερη ομάδα",
+            "Κοινό έργο": NAME, "Διεύθυνση": ADDRESS, "Βάρδια": "Πρωινή 1",
+            "Ίδιο ωράριο": "Πρωινή 2 · 08:00–11:00 · Δεύτερη ομάδα",
             "Επικαλυπτόμενες βάρδιες": "Μεσημεριανή · 10:00–14:00 · Μεσημέρι (επικάλυψη 10:00–11:00)",
         })
         self.assertEqual([label.text for label in visible.same], ["Πρωινή 2"])
-        self.assertEqual(dict(previews["cancelled"].preview), {"Κοινό έργο": NAME, "Βάρδια": "Πρωινή"})
+        self.assertEqual(dict(previews["cancelled"].preview),
+                         {"Κοινό έργο": NAME, "Διεύθυνση": ADDRESS, "Βάρδια": "Πρωινή"})
+
+    def test_same_company_matches_only_within_the_location_of_each_placement(self):
+        company = "ALTER LIFE"
+        rows = [
+            shift("toumba1", "t1", "p", "06:00", "10:00", address="Τούμπα, 12"),
+            shift("giannitson", "g", "p", "06:00", "10:00"),
+            shift("toumba2", "t2", "q", "07:00", "11:00"),
+            shift("other-number", "n", "p", "06:00", "10:00", address="Τούμπα 14"),
+        ]
+        patterns = [
+            pattern("t1", "p", name=company, address="Γιαννιτσών"),
+            pattern("g", "p", name=company, address="Γιαννιτσών"),
+            pattern("t2", "q", name=company, address="ΤΟΥΜΠΑ  12"),
+            pattern("n", "p", name=company, address="Τούμπα 12"),
+        ]
+        groups = {row["id"]: {"Date": DAY, "AssignmentIds": [row["id"]]} for row in rows}
+
+        details = bar_shift_details(groups, {DAY: rows}, DAY, patterns, {})
+        first = dict(details["toumba1"].preview)
+        self.assertEqual(first["Διεύθυνση"], "Τούμπα, 12")
+        self.assertEqual(first["Βάρδια"], "Πρωινή 1")
+        self.assertIn("Πρωινή 2", first["Επικαλυπτόμενες βάρδιες"])
+        self.assertNotIn("Ίδιο ωράριο", first)
+        self.assertEqual(dict(details["toumba2"].preview)["Βάρδια"], "Πρωινή 2")
+        for key, address in (("giannitson", "Γιαννιτσών"), ("other-number", "Τούμπα 14")):
+            self.assertEqual(dict(details[key].preview),
+                             {"Κοινό έργο": company, "Διεύθυνση": address, "Βάρδια": "Πρωινή"})
+            self.assertEqual(details[key].same, [])
+
+    def test_no_address_does_not_match_another_project_card_or_known_address(self):
+        rows = [
+            shift("a", "m1", "p", "08:00", "12:00"),
+            shift("b", "m2", "q", "08:00", "12:00"),
+            shift("c", "m3", "p", "08:00", "12:00", address=ADDRESS),
+        ]
+        patterns = [pattern("m1", "p"), pattern("m2", "q"), pattern("m3", "p")]
+        groups = {row["id"]: {"Date": DAY, "AssignmentIds": [row["id"]]} for row in rows}
+        details = bar_shift_details(groups, {DAY: rows}, DAY, patterns, {})
+        for detail in details.values():
+            self.assertEqual([label.text for label in detail.own], ["Πρωινή"])
+            self.assertEqual(detail.same, [])
 
     def test_overnight_overlap_across_the_start_and_end_of_the_week(self):
         sunday = DAY + timedelta(days=6)
@@ -84,7 +134,8 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         groups = {"mon": {"Date": DAY, "AssignmentIds": ["monday"]},
                   "sun": {"Date": sunday, "AssignmentIds": ["sunday"]}}
         details = bar_shift_details(groups, assignments, DAY,
-                                    [pattern("early", "m"), pattern("night", "n", "Βραδινή")], {})
+                                    [pattern("early", "m", address=ADDRESS),
+                                     pattern("night", "n", "Βραδινή", address=ADDRESS)], {})
         self.assertIn("επικάλυψη 01:00–02:00", dict(details["mon"].preview)["Επικαλυπτόμενες βάρδιες"])
         self.assertIn("επικάλυψη 23/11 00:30–23/11 01:00",
                       dict(details["sun"].preview)["Επικαλυπτόμενες βάρδιες"])
@@ -147,8 +198,9 @@ class RecurringShiftDetailsTests(unittest.TestCase):
             shift("a", "series", "p", "09:00", "11:00"),
             shift("another", "one", "other", "09:00", "11:00"),
             shift("partial", "two", "other", "10:00", "12:00"),
-        ]}, DAY, [pattern("series", "p", name="<έργο>"), pattern("one", "other", name="<έργο>"),
-                  pattern("two", "other", kind="Μεσημεριανή", name="<έργο>")],
+        ]}, DAY, [pattern("series", "p", name="<έργο>", address=ADDRESS),
+                  pattern("one", "other", name="<έργο>", address=ADDRESS),
+                  pattern("two", "other", kind="Μεσημεριανή", name="<έργο>", address=ADDRESS)],
                                     {"p": {"name": "Α"}, "other": {"name": "Β"}})
         linked = build(groups, DAY, 1, keys, 500, shift_details=details)
         attrs = r"<a [^>]+id='bar-fixture'[^>]*style='([^']+)'"
@@ -165,5 +217,6 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         self.assertIn("Ίδιο · Πρωινή 2", strip)
         self.assertNotIn("Κοινές", strip)
         self.assertNotIn("Μεσημεριανή", strip)
-        self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Βάρδια</dt><dd>Πρωινή 1</dd>", linked)
+        self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Διεύθυνση</dt><dd>Τσιμισκή 25</dd>"
+                      "<dt>Βάρδια</dt><dd>Πρωινή 1</dd>", linked)
         self.assertIn("(επικάλυψη 10:00–11:00)", linked)

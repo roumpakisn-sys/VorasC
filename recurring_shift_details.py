@@ -1,11 +1,12 @@
 """Read-only shift labels and overlap details for Gantt bars."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+import placement_details
 from assignment_policy import interval
-from recurring_project_links import index_links
+from recurring_project_links import index_links, site_key
 
 
 SHORT_LABELS = {"Πρωινή": "Π", "Μεσημεριανή": "Μ", "Βραδινή": "Β"}
@@ -16,10 +17,16 @@ class Shift:
     series_id: str
     project_id: str
     common_project: str
+    site: tuple[str, str]
+    address: str = field(compare=False)
     kind: str
     start: datetime
     end: datetime
     cancelled: bool
+
+    @property
+    def scope(self):
+        return self.common_project, self.site
 
 
 @dataclass(frozen=True)
@@ -53,10 +60,15 @@ def _with_counts(values, separator=" · "):
 
 
 def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
-    """Keep distinct series even when their assignments share an existing bar."""
+    """Compare linked series within the same site, using each placement's address."""
+    patterns = tuple(patterns or ())
     links = index_links(patterns)
     if not links:
         return {}
+    series_addresses = {
+        pattern["id"]: placement_details.split_notes(pattern.get("notes"))[1]["address"]
+        for pattern in patterns if isinstance(pattern, dict) and pattern.get("id")
+    }
 
     assigned = {}
     active = defaultdict(set)
@@ -72,10 +84,13 @@ def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
             except ValueError:
                 continue
             name, kind = link
-            shift = Shift(series_id, project_id, name, kind, start, end, bool(row.get("is_cancelled")))
+            _, details = placement_details.split_notes(row.get("notes"))
+            address = details["address"] or series_addresses.get(series_id, "")
+            shift = Shift(series_id, project_id, name, site_key(address, project_id), address,
+                          kind, start, end, bool(row.get("is_cancelled")))
             assigned[row["id"]] = shift
             if not shift.cancelled:
-                active[name].add(shift)
+                active[shift.scope].add(shift)
 
     ordered = {scope: sorted(shifts, key=lambda s: _order(s, projects)) for scope, shifts in active.items()}
     labels = {}
@@ -94,23 +109,25 @@ def bar_shift_details(groups, assignments_by_date, week, patterns, projects):
 
     details = {}
     for key, group in groups.items():
-        by_project = defaultdict(set)
+        by_site = defaultdict(set)
         for assignment_id in group["AssignmentIds"]:
             if shift := assigned.get(assignment_id):
-                by_project[shift.common_project].add(shift)
-        if not by_project:
+                by_site[shift.scope].add(shift)
+        if not by_site:
             continue
         rows, own, same = [], [], []
         same_inside = False
         day = group["Date"]
-        for name, members in by_project.items():
+        for scope, members in by_site.items():
             shifts = sorted(members, key=lambda s: _order(s, projects))
             current = [label_for(s) for s in shifts]
             own.extend(current)
-            rows.append(("Κοινό έργο", name))
+            rows.append(("Κοινό έργο", shifts[0].common_project))
+            if shifts[0].address:
+                rows.append(("Διεύθυνση", shifts[0].address))
             rows.append(("Βάρδια", _with_counts(label.text for label in current)))
             same_hours, partial = [], []
-            for other in ordered.get(name, ()):
+            for other in ordered.get(scope, ()):
                 coinciding = [shift for shift in shifts if not shift.cancelled and shift != other
                               and shift.start < other.end and other.start < shift.end]
                 if not coinciding:
