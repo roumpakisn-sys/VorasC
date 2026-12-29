@@ -214,7 +214,8 @@ class RecurringShiftDetailsTests(unittest.TestCase):
         self.assertEqual(original_strip, "")
         self.assertIn("gantt-shift-strip", strip)
         self.assertIn("Πρωινή 1", strip)
-        self.assertIn("Ίδιο · Πρωινή 2", strip)
+        self.assertIn("=Πρωινή 2", strip)
+        self.assertIn("Ίδιο ωράριο", linked)
         self.assertNotIn("Κοινές", strip)
         self.assertNotIn("Μεσημεριανή", strip)
         self.assertIn("<dt>Κοινό έργο</dt><dd>&lt;έργο&gt;</dd><dt>Διεύθυνση</dt><dd>Τσιμισκή 25</dd>"

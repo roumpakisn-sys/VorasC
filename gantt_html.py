@@ -72,16 +72,19 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if not shifts:
             return ""
 
-        def badge(label, full_prefix="", compact_prefix=""):
+        def badge(label, prefix=""):
+            compact = label.compact
+            if label.kind == "Μεσημεριανή" and not prefix:
+                compact = "Μεσημ." + label.text[len(label.kind):]
             return (f"<span class='gantt-shift-badge' data-kind='{html_utils.escape(label.kind, quote=True)}'>"
-                    f"<span class='gantt-shift-full'>{html_utils.escape(full_prefix + label.text)}</span>"
-                    f"<span class='gantt-shift-compact'>{html_utils.escape(compact_prefix + label.compact)}</span>"
+                    f"<span class='gantt-shift-full'>{html_utils.escape(prefix + label.text)}</span>"
+                    f"<span class='gantt-shift-compact'>{html_utils.escape(prefix + compact)}</span>"
                     "</span>")
 
         own = "".join(badge(label) for label in shifts.own)
         if shifts.same_inside:
             own += "<span class='gantt-shift-marker' title='Ίδιο ωράριο'>=</span>"
-        same = "".join(badge(label, "Ίδιο · ", "=") for label in shifts.same)
+        same = "".join(badge(label, "=") for label in shifts.same)
         kind = html_utils.escape(shifts.own[0].kind, quote=True)
         return (f"<span class='gantt-shift-strip' data-position='edge' aria-hidden='true'>"
                 f"{own}{same}<span class='gantt-shift-edge' data-kind='{kind}'></span></span>")
@@ -528,16 +531,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           pointer-events:none; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
           overflow-wrap:anywhere;
       }
-      .mygantt-bar[data-gantt-shifts] { container:gantt-shift-bar / inline-size; }
       .gantt-shift-strip {
-          position:absolute; inset-block-start:2px; inset-inline-start:var(--gantt-shift-left, 5px);
+          position:absolute; inset-block:1px; inset-inline-start:var(--gantt-shift-left, 5px);
+          block-size:max-content; max-block-size:calc(100% - 2px); margin-block:auto;
           max-inline-size:calc(100% - var(--gantt-shift-left, 5px) - 2px);
           display:flex; align-items:center; gap:2px; overflow:hidden; white-space:nowrap;
           pointer-events:none; z-index:1;
       }
-      .gantt-shift-strip[data-position='bottom'] { inset-block-start:auto; inset-block-end:2px; }
+      .gantt-shift-strip[data-position='top'] { inset-block-end:auto; }
+      .gantt-shift-strip[data-position='bottom'] { inset-block-start:auto; }
       .gantt-shift-strip[data-position='edge'] {
-          inset-block:0; inset-inline-start:0; inline-size:3px;
+          inset-block:0; inset-inline-start:0; inline-size:3px; block-size:auto; max-block-size:none;
       }
       .gantt-shift-edge, .gantt-shift-strip[data-position='edge'] :is(.gantt-shift-badge, .gantt-shift-marker) {
           display:none;
@@ -546,23 +550,17 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
           display:block; inline-size:100%; block-size:100%;
       }
       .gantt-shift-badge, .gantt-shift-marker {
-          display:inline-flex; flex:0 0 auto; align-items:center; padding:1px 3px; border-radius:3px;
-          font:750 9px/1.1 var(--staff-ui-font, system-ui, sans-serif);
+          display:block; flex:0 0 auto; padding:1px 2px; border-radius:3px;
+          writing-mode:vertical-rl; text-orientation:sideways;
+          font:750 8px/1.1 var(--staff-ui-font, system-ui, sans-serif);
           background:#f1f5f9; color:#1e293b;
       }
       :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Πρωινή'] { background:#fff0c2; color:#633800; }
       :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Μεσημεριανή'] { background:#d0f0eb; color:#134e4a; }
       :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Βραδινή'] { background:#e5e9ff; color:#312e81; }
       .gantt-shift-compact { display:none; }
-      .gantt-shift-strip[data-compact] .gantt-shift-full { display:none; }
-      .gantt-shift-strip[data-compact] .gantt-shift-compact { display:inline; }
-      @container gantt-shift-bar (max-width: 154px) {
-          .gantt-shift-full { display:none; }
-          .gantt-shift-compact { display:inline; }
-      }
-      @container gantt-shift-bar (max-width: 52px) {
-          .gantt-shift-badge, .gantt-shift-marker { padding-inline:1px; }
-      }
+      .gantt-shift-badge[data-compact] .gantt-shift-full { display:none; }
+      .gantt-shift-badge[data-compact] .gantt-shift-compact { display:inline; }
       .gantt-handoff-source {
           --gantt-name-color:#f3e8ff; color:var(--gantt-name-color);
           background:#4c1d95; border-radius:2px; pointer-events:auto;
@@ -2310,16 +2308,24 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             strip.dataset.position = position;
             var badge = strip.getBoundingClientRect();
             return badge.width > 0 && badge.height > 0 && strip.scrollWidth <= strip.clientWidth + 1
+              && strip.scrollHeight <= strip.clientHeight + 1
               && !occupied.some(function (rect) {
                 return rect.left < badge.right + 1 && rect.right > badge.left - 1
                   && rect.top < badge.bottom && rect.bottom > badge.top;
               });
           }
 
-          strip.removeAttribute('data-compact');
-          if (fits('top') || fits('bottom')) return;
-          strip.setAttribute('data-compact', '');
-          if (!fits('top') && !fits('bottom')) strip.dataset.position = 'edge';
+          strip.dataset.position = 'center';
+          var badges = strip.querySelectorAll('.gantt-shift-badge');
+          badges.forEach(function (badge) {
+            badge.removeAttribute('data-compact');
+            if (badge.getBoundingClientRect().height > strip.clientHeight + 1) {
+              badge.setAttribute('data-compact', '');
+            }
+          });
+          if (fits('center') || fits('top') || fits('bottom')) return;
+          badges.forEach(function (badge) { badge.setAttribute('data-compact', ''); });
+          if (!fits('center') && !fits('top') && !fits('bottom')) strip.dataset.position = 'edge';
         });
       }
 
