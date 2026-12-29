@@ -651,12 +651,27 @@ def check_gantt_shift_badges(browser, url):
         lead = frame.locator("#bar-morning1 .gantt-shift-strip")
         expect(lead.get_by_text("Πρωινή 1", exact=True)).to_be_visible(timeout=20000)
         expect(lead.get_by_text("Ίδιο · Πρωινή 2", exact=True)).to_be_visible()
-        expect(lead.get_by_text("Κοινές · Μεσημεριανή", exact=True)).to_be_visible()
+        expect(lead).not_to_contain_text("Κοινές")
+        expect(lead).not_to_contain_text("Μεσημεριανή")
         assert lead.evaluate("""strip => Math.abs(strip.firstElementChild.getBoundingClientRect().left
-                                                  - strip.getBoundingClientRect().left) < 1""")
+                                                  - strip.getBoundingClientRect().left) < 1
+                                      && strip.getBoundingClientRect().left
+                                         - strip.parentElement.getBoundingClientRect().left < 8""")
         expect(frame.locator("#bar-morning1 .gantt-bar-content")).to_have_css("text-align", "center")
+        assert lead.evaluate("""strip => {
+            const content = strip.parentElement.querySelector('.gantt-bar-content');
+            const range = document.createRange();
+            range.selectNodeContents(content);
+            const boxes = () => [content.getBoundingClientRect(), ...range.getClientRects()]
+                .map(rect => [rect.x, rect.y, rect.width, rect.height]);
+            const withShift = boxes();
+            strip.style.display = 'none';
+            const withoutShift = boxes();
+            strip.style.removeProperty('display');
+            return JSON.stringify(withShift) === JSON.stringify(withoutShift);
+        }""")
         short = frame.locator("#bar-short .gantt-shift-strip")
-        expect(short.get_by_text("Β", exact=True)).to_be_visible()
+        expect(short.get_by_text("Β", exact=True).or_(short.locator(".gantt-shift-edge")).filter(visible=True)).to_be_visible()
         expect(short.get_by_text("Βραδινή", exact=True)).to_be_hidden()
         manual = frame.locator("#bar-manual")
         expect(manual).to_contain_text("ΈΡΓΟ ΠΡΩΙΝΟ")

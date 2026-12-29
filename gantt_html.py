@@ -82,8 +82,9 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         if shifts.same_inside:
             own += "<span class='gantt-shift-marker' title='Ίδιο ωράριο'>=</span>"
         same = "".join(badge(label, "Ίδιο · ", "=") for label in shifts.same)
-        common = "".join(badge(label, "Κοινές · ", "↔") for label in shifts.overlapping)
-        return f"<span class='gantt-shift-strip' aria-hidden='true'>{own}{same}{common}</span>"
+        kind = html_utils.escape(shifts.own[0].kind, quote=True)
+        return (f"<span class='gantt-shift-strip' data-position='edge' aria-hidden='true'>"
+                f"{own}{same}<span class='gantt-shift-edge' data-kind='{kind}'></span></span>")
 
     def _staff_preview_html(full_name, day_label, shifts):
         projects = []
@@ -529,18 +530,32 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
       }
       .mygantt-bar[data-gantt-shifts] { container:gantt-shift-bar / inline-size; }
       .gantt-shift-strip {
-          display:flex; flex:0 0 auto; align-items:center; justify-content:flex-start; gap:2px;
-          max-width:100%; overflow:hidden; white-space:nowrap; margin-bottom:1px;
+          position:absolute; inset-block-start:2px; inset-inline-start:var(--gantt-shift-left, 5px);
+          max-inline-size:calc(100% - var(--gantt-shift-left, 5px) - 2px);
+          display:flex; align-items:center; gap:2px; overflow:hidden; white-space:nowrap;
+          pointer-events:none; z-index:1;
+      }
+      .gantt-shift-strip[data-position='bottom'] { inset-block-start:auto; inset-block-end:2px; }
+      .gantt-shift-strip[data-position='edge'] {
+          inset-block:0; inset-inline-start:0; inline-size:3px;
+      }
+      .gantt-shift-edge, .gantt-shift-strip[data-position='edge'] :is(.gantt-shift-badge, .gantt-shift-marker) {
+          display:none;
+      }
+      .gantt-shift-strip[data-position='edge'] .gantt-shift-edge {
+          display:block; inline-size:100%; block-size:100%;
       }
       .gantt-shift-badge, .gantt-shift-marker {
           display:inline-flex; flex:0 0 auto; align-items:center; padding:1px 3px; border-radius:3px;
           font:750 9px/1.1 var(--staff-ui-font, system-ui, sans-serif);
           background:#f1f5f9; color:#1e293b;
       }
-      .gantt-shift-badge[data-kind='Πρωινή'] { background:#fff0c2; color:#633800; }
-      .gantt-shift-badge[data-kind='Μεσημεριανή'] { background:#d0f0eb; color:#134e4a; }
-      .gantt-shift-badge[data-kind='Βραδινή'] { background:#e5e9ff; color:#312e81; }
+      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Πρωινή'] { background:#fff0c2; color:#633800; }
+      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Μεσημεριανή'] { background:#d0f0eb; color:#134e4a; }
+      :is(.gantt-shift-badge,.gantt-shift-edge)[data-kind='Βραδινή'] { background:#e5e9ff; color:#312e81; }
       .gantt-shift-compact { display:none; }
+      .gantt-shift-strip[data-compact] .gantt-shift-full { display:none; }
+      .gantt-shift-strip[data-compact] .gantt-shift-compact { display:inline; }
       @container gantt-shift-bar (max-width: 154px) {
           .gantt-shift-full { display:none; }
           .gantt-shift-compact { display:inline; }
@@ -1182,7 +1197,8 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
             shifts = (shift_details or {}).get(g["Key"])
             tooltip_text = base_text_plain
             if shifts:
-                tooltip_text += " | " + " | ".join(f"{label} · {value}" for label, value in shifts.preview)
+                tooltip_text += " | " + " | ".join(f"{label} · {value}" for label, value in shifts.preview
+                                                    if label != "Επικαλυπτόμενες βάρδιες")
             tooltip = html_utils.escape(tooltip_text, quote=True)
             project_copy_attr = html_utils.escape(str(g["Project"]), quote=True)
             full_bar_copy_attr = html_utils.escape(base_text_plain, quote=True)
@@ -1300,7 +1316,7 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
                 f"box-shadow: {bar_shadow}; outline: {bar_outline}; outline-offset: {bar_outline_offset}; display: flex; align-items: center; justify-content: center; "
                 f"font-size: 11px; font-weight: bold; color: black; text-decoration: none; cursor: pointer; transition: all 0.1s; "
                 f"box-sizing: border-box; overflow: hidden; z-index: 10; padding-block: 0; margin-block: 0; text-align: center; {focus_style}' aria-label='{tooltip}' title='{tooltip}'>"
-                f"{company_logo}<div class='{content_class}'>{_shift_strip(shifts)}{base_text}</div>"
+                f"{company_logo}<div class='{content_class}'>{base_text}</div>{_shift_strip(shifts)}"
                 f"{actions}{preview_html}</a>"
             )
 
@@ -2260,8 +2276,64 @@ def build_html_gantt(wk_groups, start_of_week, zoom_factor, key_to_safe_id, gant
         // A standalone chart may be embedded by a page on another origin.
       }
 
+      var shiftBars = s.querySelectorAll?.('a[data-gantt-shifts]') || [];
+      function positionShiftLabels() {
+        var range = document.createRange();
+        shiftBars.forEach(function (bar) {
+          var strip = bar.querySelector('.gantt-shift-strip');
+          var content = bar.querySelector('.gantt-bar-content');
+          var logo = bar.querySelector('.gantt-company-logo');
+          var bounds = bar.getBoundingClientRect();
+          if (!bounds.width || !bounds.height) return;
+          var leftInset = logo ? Math.ceil(logo.getBoundingClientRect().right - bounds.left) + 3 : 5;
+          strip.style.setProperty('--gantt-shift-left', leftInset + 'px');
+
+          // Measure visible text without treating the empty part of its line box as occupied.
+          var contentBounds = content.getBoundingClientRect();
+          var walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          var occupied = [];
+          for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.trim()) continue;
+            range.selectNodeContents(node);
+            for (var rect of range.getClientRects()) {
+              var left = Math.max(contentBounds.left, rect.left);
+              var right = Math.min(contentBounds.right, rect.right);
+              var top = Math.max(contentBounds.top, rect.top);
+              var bottom = Math.min(contentBounds.bottom, rect.bottom);
+              if (right > left && bottom > top) occupied.push({left, right, top, bottom});
+            }
+          }
+          var roster = content.querySelector('.gantt-transfer-roster');
+          if (roster) occupied.push(roster.getBoundingClientRect());
+
+          function fits(position) {
+            strip.dataset.position = position;
+            var badge = strip.getBoundingClientRect();
+            return badge.width > 0 && badge.height > 0 && strip.scrollWidth <= strip.clientWidth + 1
+              && !occupied.some(function (rect) {
+                return rect.left < badge.right + 1 && rect.right > badge.left - 1
+                  && rect.top < badge.bottom && rect.bottom > badge.top;
+              });
+          }
+
+          strip.removeAttribute('data-compact');
+          if (fits('top') || fits('bottom')) return;
+          strip.setAttribute('data-compact', '');
+          if (!fits('top') && !fits('bottom')) strip.dataset.position = 'edge';
+        });
+      }
+
+      if (shiftBars.length) {
+        positionShiftLabels();
+        window.addEventListener('resize', positionShiftLabels);
+        document.fonts?.ready.then(function () {
+          if (s.isConnected) positionShiftLabels();
+        });
+      }
+
       window.ganttDragCleanup = function () {
         if (themeObserver) themeObserver.disconnect();
+        window.removeEventListener('resize', positionShiftLabels);
         detachAvailabilityPageEvents();
         window.removeEventListener('pagehide', detachAvailabilityPageEvents);
         clearTimeout(onScroll._t);
