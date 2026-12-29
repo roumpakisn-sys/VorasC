@@ -1,19 +1,35 @@
 """Presentation-only links for existing recurring series."""
 
+import re
 import unicodedata
 
 
 FIELD = "common_project_link"
 SHIFTS = ("Πρωινή", "Μεσημεριανή", "Βραδινή")
+DASHES = str.maketrans("‐‑‒–—―−", "-------")
+SHIFT_WORDS = {
+    "πρωι": "Πρωινή", "πρωινο": "Πρωινή", "πρωινη": "Πρωινή", "πρωινος": "Πρωινή",
+    "μεσημερι": "Μεσημεριανή", "μεσημεριανο": "Μεσημεριανή", "μεσημεριανη": "Μεσημεριανή",
+    "βραδυ": "Βραδινή", "βραδινο": "Βραδινή", "βραδινη": "Βραδινή", "βραδυνο": "Βραδινή",
+}
+SHIFT_SUFFIX = re.compile(rf"(?:\s+|-)(?:{'|'.join(SHIFT_WORDS)})(?:[ -]+\d+)?$")
 
 
 def _name(value):
-    return " ".join(value.split()) if isinstance(value, str) else ""
+    if not isinstance(value, str):
+        return ""
+    return " ".join("".join(char for char in value if unicodedata.category(char) != "Cf").split())
 
 
 def _name_key(value):
-    return "".join(char for char in unicodedata.normalize("NFD", value.casefold())
-                   if not unicodedata.combining(char))
+    folded = "".join(char for char in unicodedata.normalize("NFKD", _name(value).casefold())
+                     if not unicodedata.combining(char))
+    return re.sub(r"\s*-\s*", "-", folded.translate(DASHES))
+
+
+def shift_from_title(value):
+    kinds = {SHIFT_WORDS[word] for word in re.findall(r"[^\W\d_]+", _name_key(value)) if word in SHIFT_WORDS}
+    return next(iter(kinds)) if len(kinds) == 1 else None
 
 
 def series_link(pattern):
@@ -37,10 +53,19 @@ def index_links(patterns):
 
 
 def common_project_names(projects, patterns):
-    names = {_name_key(name): name for name, _ in index_links(patterns).values()}
+    links = index_links(patterns)
+    names = {_name_key(name): name for name, _ in links.values()}
+    sources = {pid for _, pid in links}
+    project_names = {}
     for project in projects:
         if isinstance(project, dict) and (name := _name(project.get("name"))):
-            names.setdefault(_name_key(name), name)
+            if project.get("id") not in sources:
+                project_names.setdefault(_name_key(name), name)
+    available = names.keys() | project_names.keys()
+    for key, name in project_names.items():
+        suffix = SHIFT_SUFFIX.search(key)
+        if not suffix or key[:suffix.start()].rstrip(" -") not in available:
+            names.setdefault(key, name)
     return sorted(names.values(), key=str.casefold)
 
 

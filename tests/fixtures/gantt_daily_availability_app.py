@@ -14,6 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from availability_rules import matches, rule_window
 import gantt_daily_availability as daily
 from gantt_engine import generate_gantt_chart
+from recurring_shift_details import bar_shift_details
 from test_regression_smoke import get_source_functions
 
 
@@ -31,6 +32,21 @@ state.setdefault("assignments", [
     dict(id="a", employeeId="worker", projectId="p", date=week.isoformat(), startTime="13:00",
          endTime="17:00", notes="Ίδιες οδηγίες"),
 ])
+patterns = []
+show_badges = st.query_params.get("shift_badges") == "1"
+if show_badges:
+    state.projects = [dict(id=pid, name=f"Έργο {index}") for index, pid in enumerate(("p", "q", "r"), 1)]
+    scheduled = [
+        ("morning1", "p", week, "08:00", "12:00", "Πρωινή"),
+        ("morning2", "q", week, "08:00", "12:00", "Πρωινή"),
+        ("noon", "r", week, "11:00", "14:00", "Μεσημεριανή"),
+        ("short", "p", week + timedelta(days=1), "19:00", "19:15", "Βραδινή"),
+    ]
+    state.assignments = [dict(id=ident, employeeId="worker", projectId=pid, recurring_id=ident,
+                              date=day.isoformat(), startTime=start, endTime=end)
+                         for ident, pid, day, start, end, _ in scheduled]
+    patterns = [dict(id=ident, common_project_link=dict(name="Κοινό δοκιμής", shift=kind, source_project_id=pid))
+                for ident, pid, _, _, _, kind in scheduled]
 
 
 def rpc(name, params):
@@ -61,10 +77,15 @@ def on_change(name, day, unavailable, rows):
 
 client = SimpleNamespace(rpc=rpc, get_project_name=lambda _: "Έργο δοκιμής")
 daily.show_pending(client, on_change)
-state.assignments_by_date = {week: [dict(row, date=week) for row in state.assignments]}
+by_date = {}
+for row in state.assignments:
+    day = date.fromisoformat(row["date"])
+    by_date.setdefault(day, []).append(dict(row, date=day))
+state.assignments_by_date = by_date
+projects = {p["id"]: p for p in state.projects}
 _, groups, _ = generate_gantt_chart(
     week, 1, False, 0, state.assignments_by_date, state.leaves, state.employees, state.projects,
-    {"worker": state.employees[0]}, {"p": state.projects[0]},
+    {"worker": state.employees[0]}, projects,
 )
 functions = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "get_local_today"), {
     "datetime": datetime, "timedelta": timedelta, "html_utils": html, "base64": base64,
@@ -72,6 +93,9 @@ functions = get_source_functions(ROOT / "gantt_html.py", ("build_html_gantt", "g
     "config": SimpleNamespace(BLUE_STACK_HEX="#0000ff"),
     "fetch_rules": lambda _: (state.rules, ""), "matches": matches, "rule_window": rule_window,
 })
-chart = functions["build_html_gantt"](groups, week, 1, {key: "bar-fixture" for key in groups}, 650,
-                                      daily_availability=True)
+ids = {key: f"bar-{group['AssignmentIds'][0]}" if show_badges else "bar-fixture" for key, group in groups.items()}
+chart = functions["build_html_gantt"](
+    groups, week, 1, ids, 650, daily_availability=True,
+    shift_details=bar_shift_details(groups, by_date, week, patterns, projects),
+)
 daily.handle_click(click_detector(chart, key="daily_chart"), week, enabled=True)

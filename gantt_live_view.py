@@ -131,7 +131,7 @@ def render(start_of_week, zoom_factor, height, visible_project_ids, *,
         absences = stadium_absences(start_of_week)
         day_notes = gantt_notes.chart_notes(utils.supabase, start_of_week) if not presentation_mode else None
         drag_data = gantt_time_drag.drag_metadata(visible_groups, state.assignments) if time_drag_token else None
-        shift_details = recurring_shift_details.bar_preview_details(
+        shift_details = recurring_shift_details.bar_shift_details(
             visible_groups, state.get("assignments_by_date", {}), start_of_week, state.get("recurring_patterns", ()),
             state.get("proj_map", {}),
         )
