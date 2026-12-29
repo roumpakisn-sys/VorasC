@@ -652,13 +652,16 @@ def check_gantt_shift_badges(browser, url):
         expect(lead.get_by_text("Πρωινή 1", exact=True)).to_be_visible(timeout=20000)
         expect(lead.get_by_text("Ίδιο · Πρωινή 2", exact=True)).to_be_visible()
         expect(lead.get_by_text("Κοινές · Μεσημεριανή", exact=True)).to_be_visible()
+        assert lead.evaluate("""strip => Math.abs(strip.firstElementChild.getBoundingClientRect().left
+                                                  - strip.getBoundingClientRect().left) < 1""")
+        expect(frame.locator("#bar-morning1 .gantt-bar-content")).to_have_css("text-align", "center")
         short = frame.locator("#bar-short .gantt-shift-strip")
         expect(short.get_by_text("Β", exact=True)).to_be_visible()
         expect(short.get_by_text("Βραδινή", exact=True)).to_be_hidden()
         manual = frame.locator("#bar-manual")
         expect(manual).to_contain_text("ΈΡΓΟ ΠΡΩΙΝΟ")
         expect(manual.locator(".gantt-shift-strip")).to_have_count(0)
-        print("PASS Gantt badges follow linked series to the current project and stay hidden for unlinked bars")
+        print("PASS Gantt linked badges align left and leave the bar text centered")
     finally:
         page.close()
 
